@@ -15,7 +15,8 @@ var hud = null
 var enemies: Array = []
 var kills := 0
 var touch_mode := false
-var settings := {"sens": 1.0, "res": 0.75, "fov": 80.0, "vol": 0.8}
+var settings := {"sens": 1.0, "res": 0.75, "fov": 80.0, "vol": 0.8,
+	"assist": 0.6, "ui": 1.0, "vibe": true, "fps": false}
 
 
 func _ready() -> void:
@@ -35,6 +36,11 @@ func save_settings() -> void:
 	for k in settings.keys():
 		cf.set_value("s", k, settings[k])
 	cf.save("user://settings.cfg")
+
+
+func vibrate(ms: int) -> void:
+	if settings.vibe and touch_mode:
+		Input.vibrate_handheld(ms)
 
 
 func alive_player() -> bool:

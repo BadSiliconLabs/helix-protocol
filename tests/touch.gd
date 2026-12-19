@@ -126,12 +126,28 @@ func _ready() -> void:
 	await get_tree().create_timer(2.3).timeout
 	var vb: VBoxContainer = G.hud.overlay.get_child(1)
 	var rb: Button = vb.get_child(3)
-	ok(rb.text == "RESTART", "death screen shows RESTART")
+	ok(rb.text == "RESPAWN AT CHECKPOINT", "death screen offers checkpoint respawn")
 	var dc := rb.get_global_rect().get_center()
 	touch(0, dc, true)
 	await frames(2)
 	touch(0, dc, false)
 	await frames(10)
-	ok(G.main.state == "play" and G.alive_player(), "death-screen RESTART tapped with a finger")
+	ok(G.main.state == "play" and G.alive_player(), "death-screen RESPAWN tapped with a finger")
+	ok(G.hud.touch.visible and G.hud.overlay == null, "touch controls back after respawn")
+	# NADE button throws a grenade
+	p = G.player
+	p.grenades = 2
+	await frames(30)
+	var nade_pos := Vector2(vs.x - 335, vs.y - 232)
+	touch(6, nade_pos, true)
+	touch(6, nade_pos, false)
+	await frames(3)
+	ok(p.grenades == 1, "NADE button throws a grenade")
+	# button size setting scales the layout
+	G.settings.ui = 1.3
+	tc = G.hud.touch
+	tc._layout()
+	ok(is_equal_approx(float(tc.buttons["fire"][1]), 80.0 * 1.3), "button size setting scales buttons")
+	G.settings.ui = 1.0
 	print("RESULT: %d failure(s)" % fails)
 	get_tree().quit(1 if fails > 0 else 0)

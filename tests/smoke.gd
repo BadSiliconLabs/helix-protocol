@@ -102,6 +102,69 @@ func _ready() -> void:
 	w2.alert()
 	await wait(4.0)
 	ok(p.health < 100, "warden AI damages player (hp %d)" % p.health)
+	# hit marker + headshot detection
+	var w3: Enemy = null
+	for e in G.enemies:
+		if e.kind == "warden" and e.alive:
+			w3 = e
+			break
+	w3.take_damage(1.0, w3.global_position + Vector3(0, 1.8, 0), Vector3.FORWARD)
+	ok(w3.last_hit_head, "headshot detected on helmet hit")
+	w3.take_damage(1.0, w3.global_position + Vector3(0, 1.0, 0), Vector3.FORWARD)
+	ok(not w3.last_hit_head, "body shot is not a headshot")
+	G.hud.hitmarker(false, true)
+	ok(G.hud.hm_t > 0.0, "hit marker shows")
+	# grenade: throw at a husk and blow it up
+	var hk: Enemy = null
+	for e in G.enemies:
+		if e.kind == "husk" and e.alive:
+			hk = e
+			break
+	p.health = 100
+	p.grenades = 1
+	p.global_position = hk.global_position + Vector3(0, 0, 7)
+	p.velocity = Vector3.ZERO
+	p.yaw = 0.0
+	p.pitch = -0.25
+	hk.set_physics_process(false)
+	await wait(0.2)
+	p.want_throw = true
+	await wait(0.1)
+	ok(p.grenades == 0, "grenade thrown")
+	ok(get_tree().root.find_children("*", "Grenade", true, false).size() == 1, "grenade in world")
+	await wait(2.6)
+	ok(get_tree().root.find_children("*", "Grenade", true, false).size() == 0, "grenade detonated")
+	ok(not hk.alive, "grenade killed husk")
+	hk.set_physics_process(true)
+	ok(p.try_pickup("grenade") and p.grenades == 2, "grenade pickup gives 2")
+	# aim assist slows look and pulls toward a target in front
+	G.touch_mode = true
+	G.settings.assist = 1.0
+	var w4: Enemy = null
+	for e in G.enemies:
+		if e.kind == "warden" and e.alive:
+			w4 = e
+			break
+	w4.set_physics_process(false)
+	p.global_position = w4.global_position + Vector3(0, 0, 8)
+	p.velocity = Vector3.ZERO
+	await get_tree().physics_frame
+	aim_at(p, w4.global_position + Vector3(0, 1.25, 0))
+	p.yaw += 0.08
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	ok(p.assist_target == w4, "aim assist acquires target near crosshair")
+	var y0 := p.yaw
+	p.add_look(Vector2(0.1, 0))
+	ok(absf(p.yaw - (y0 - 0.1)) > 0.01, "aim assist friction slows look")
+	p.touch_fire = true
+	var err0 := absf(wrapf(p.yaw - atan2(-(w4.global_position - p.global_position).x, -(w4.global_position - p.global_position).z), -PI, PI))
+	await wait(0.3)
+	p.touch_fire = false
+	var err1 := absf(wrapf(p.yaw - atan2(-(w4.global_position - p.global_position).x, -(w4.global_position - p.global_position).z), -PI, PI))
+	ok(err1 < err0, "aim assist pulls toward target while firing (%.3f -> %.3f)" % [err0, err1])
+	G.touch_mode = false
+	w4.set_physics_process(true)
 	# pause
 	G.main.toggle_pause()
 	ok(get_tree().paused, "pause")
@@ -112,6 +175,25 @@ func _ready() -> void:
 	ok(G.main.state == "dead", "death state")
 	await wait(2.2)
 	ok(G.hud.overlay != null, "death screen shown")
+	# respawn at the start checkpoint
+	G.main.respawn()
+	await wait(0.2)
+	ok(G.alive_player() and G.main.state == "play", "respawn at checkpoint")
+	# walk into the warehouse checkpoint
+	p = G.player
+	var lv: Level = G.level
+	p.global_position = lv.cell_center(20, 22) + Vector3(0, 0.1, 0)
+	await wait(0.2)
+	ok(G.main.cp_tier == 1, "warehouse checkpoint reached")
+	p.weapons["pistol"].reserve = 7
+	p.take_damage(999.0, p.global_position)
+	await wait(0.2)
+	G.main.respawn()
+	await wait(0.2)
+	p = G.player
+	ok(p.global_position.distance_to(lv.cell_center(21, 22)) < 1.0, "respawned at warehouse checkpoint")
+	ok(p.weapons["pistol"].reserve != 7, "loadout restored from checkpoint")
+	ok(G.main.deaths == 2, "deaths counted (%d)" % G.main.deaths)
 	# restart and reach exit
 	G.main.start_game()
 	await wait(0.3)

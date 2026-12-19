@@ -49,6 +49,13 @@ var touch_fire := false
 var want_jump := false
 var want_reload := false
 var want_switch := false
+var want_throw := false
+# grenades / aim assist / misc
+var grenades := 1
+var throw_cd := 0.0
+var assist_target = null
+var sprinting := false
+const MAX_GRENADES := 5
 
 
 func setup(pos: Vector3, facing: float) -> void:
@@ -175,6 +182,8 @@ func _unhandled_input(e: InputEvent) -> void:
 func add_look(d: Vector2) -> void:
 	if not alive or frozen:
 		return
+	if assist_target != null and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		d *= 1.0 - 0.5 * float(G.settings.assist)
 	yaw -= d.x
 	pitch = clampf(pitch - d.y, -1.5, 1.5)
 	sway += d
@@ -205,6 +214,7 @@ func _physics_process(dt: float) -> void:
 
 	var inp := (Input.get_vector("move_left", "move_right", "move_forward", "move_back") + touch_move).limit_length(1.0)
 	var sprint := Input.is_action_pressed("sprint") or touch_move.length() > 0.92
+	sprinting = sprint
 	rotation.y = yaw
 	var wish := global_transform.basis * Vector3(inp.x, 0, inp.y)
 	wish.y = 0.0
@@ -244,13 +254,52 @@ func _physics_process(dt: float) -> void:
 		if o is RigidBody3D:
 			(o as RigidBody3D).apply_central_impulse(-c.get_normal() * 1.6)
 
-	if not exit_done:
-		var cc: Vector2i = G.level.world_to_cell(global_position)
-		if G.level.ch(cc.x, cc.y) == "X":
-			exit_done = true
-			G.main.level_complete()
-			return
+	var cc: Vector2i = G.level.world_to_cell(global_position)
+	if not exit_done and G.level.ch(cc.x, cc.y) == "X":
+		exit_done = true
+		G.main.level_complete()
+		return
+	G.main.check_checkpoint(cc)
+	_update_assist(dt)
 	_weapons(dt)
+
+
+## Touch aim assist: find an enemy near the crosshair. Look input is slowed
+## over it (friction) and the view is nudged toward it while firing/moving.
+func _update_assist(dt: float) -> void:
+	assist_target = null
+	var s: float = G.settings.assist
+	if not G.touch_mode or s <= 0.0:
+		return
+	var o := cam.global_position
+	var fwd := -cam.global_transform.basis.z
+	var best := -1.0
+	var best_p := Vector3.ZERO
+	var best_e = null
+	for e in G.enemies:
+		if not is_instance_valid(e) or not e.alive:
+			continue
+		var ep: Vector3 = e.global_position + Vector3(0, 1.25, 0)
+		var to := ep - o
+		var dist := to.length()
+		if dist > 30.0 or dist < 0.5:
+			continue
+		var c := fwd.dot(to / dist)
+		if c > cos(clampf(1.0 / dist, 0.06, 0.3)) and c > best:
+			best = c
+			best_p = ep
+			best_e = e
+	if best_e == null:
+		return
+	var q := PhysicsRayQueryParameters3D.create(o, best_p, G.L_WORLD | G.L_PROP)
+	if not get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+		return
+	assist_target = best_e
+	if touch_fire or touch_move.length() > 0.1:
+		var to := best_p - o
+		var rate := 1.8 * s * dt
+		yaw += clampf(wrapf(atan2(-to.x, -to.z) - yaw, -PI, PI), -rate, rate)
+		pitch += clampf(atan2(to.y, Vector2(to.x, to.z).length()) - pitch, -rate, rate)
 
 
 # ------------------------------------------------------------- weapons ----
@@ -262,6 +311,17 @@ func _weapons(dt: float) -> void:
 		want_reload = true
 	if Input.is_action_just_pressed("next_weapon"):
 		want_switch = true
+	throw_cd -= dt
+	if Input.is_action_just_pressed("grenade"):
+		want_throw = true
+	if want_throw:
+		want_throw = false
+		if grenades <= 0:
+			if G.hud:
+				G.hud.message("NO GRENADES")
+		elif throw_cd <= 0.0:
+			_throw()
+			return
 	for i in 3:
 		if Input.is_action_just_pressed("slot%d" % (i + 1)):
 			_select(ORDER[i])
@@ -308,6 +368,9 @@ func _fire(w: Dictionary, d: Dictionary) -> void:
 	var b := cam.global_transform.basis
 	var mv := Vector2(velocity.x, velocity.z).length()
 	var spread: float = float(d.spread) * (1.0 + mv * 0.08) * (1.0 if is_on_floor() else 1.6)
+	var hit_any := false
+	var head_any := false
+	var kill_any := false
 	for i in int(d.pellets):
 		var ang := randf() * TAU
 		var rr := sqrt(randf()) * spread
@@ -317,13 +380,46 @@ func _fire(w: Dictionary, d: Dictionary) -> void:
 		if r.is_empty():
 			continue
 		var col = r.collider
-		if col != null and col.has_method("take_damage"):
+		if col is Enemy:
+			var en: Enemy = col
+			var was_alive := en.alive
+			en.take_damage(float(d.dmg), r.position, dir)
+			hit_any = true
+			head_any = head_any or en.last_hit_head
+			kill_any = kill_any or (was_alive and not en.alive)
+		elif col != null and col.has_method("take_damage"):
 			col.take_damage(float(d.dmg), r.position, dir)
 		else:
 			G.fx.decal(r.position, r.normal)
 			G.fx.sparks(r.position, r.normal, 4)
 			if i == 0:
 				G.sfx.play("impact", r.position, -6.0, 0.2)
+	if hit_any:
+		G.sfx.play("headshot" if head_any else "hit", null, -4.0 if head_any else -10.0, 0.05)
+		if G.hud:
+			G.hud.hitmarker(kill_any, head_any)
+	if cur == "shotgun":
+		G.vibrate(30)
+
+
+func _throw() -> void:
+	grenades -= 1
+	throw_cd = 0.9
+	reloading = 0.0
+	switch_t = 0.3
+	kick = 0.6
+	var b := cam.global_transform.basis
+	var fwd := -b.z
+	var o := cam.global_position
+	var start := o + fwd * 0.6 + b.x * 0.15 - b.y * 0.1
+	# don't spawn inside a wall when hugging it
+	var q := PhysicsRayQueryParameters3D.create(o, start + fwd * 0.2, G.L_WORLD | G.L_PROP)
+	if not get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+		start = o + fwd * 0.15
+	var g := Grenade.new()
+	get_parent().add_child(g)
+	g.setup(start, fwd * 13.0 + Vector3(0, 3.0, 0) + velocity * 0.5)
+	G.sfx.play("swipe", null, -4.0, 0.1)
 
 
 func _start_reload() -> void:
@@ -364,6 +460,8 @@ func _process(dt: float) -> void:
 	shake = move_toward(shake, 0.0, dt * 2.5)
 	cam.position = Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.08
 	var spd := Vector2(velocity.x, velocity.z).length()
+	var fov_target := float(G.settings.fov) + (7.0 if sprinting and spd > 5.0 else 0.0)
+	cam.fov = lerpf(cam.fov, fov_target, minf(1.0, dt * 6.0))
 	if is_on_floor():
 		bob_t += dt * spd * 1.7
 	var bob := clampf(spd / 6.0, 0.0, 1.0)
@@ -405,6 +503,7 @@ func take_damage(amount: float, from: Vector3) -> void:
 	shake = minf(shake + amount * 0.03, 1.0)
 	punch += randf_range(-0.03, 0.05)
 	G.sfx.play("hurt", null, -4.0, 0.1)
+	G.vibrate(int(clampf(amount * 5.0, 25.0, 150.0)))
 	if G.hud:
 		G.hud.damage(from, amount)
 	if health <= 0.0:
@@ -437,6 +536,11 @@ func try_pickup(kind: String) -> bool:
 			if not got:
 				return false
 			_picked("AMMUNITION", "pickup")
+		"grenade":
+			if grenades >= MAX_GRENADES:
+				return false
+			grenades = mini(MAX_GRENADES, grenades + 2)
+			_picked("+2 GRENADES", "pickup")
 		"smg", "shotgun":
 			var w: Dictionary = weapons[kind]
 			var d: Dictionary = WDEF[kind]

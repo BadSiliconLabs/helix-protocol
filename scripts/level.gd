@@ -9,7 +9,7 @@ extends Node3D
 ##   . indoor floor    , outdoor floor (open sky)    L floor + ceiling lamp
 ##   D door            X exit lift    P player start
 ##   w Warden (soldier)  h Husk (mutant)
-##   + medkit  * suit cell  a ammo  G SMG  S shotgun
+##   + medkit  * suit cell  a ammo  n grenades  G SMG  S shotgun
 ##   c crate   b explosive barrel
 
 const CELL := 2.5
@@ -27,10 +27,10 @@ const MAP := [
 	"T..h....D....h.....D,,,,,,,,c,,,,,,,,,,,,MMMMMMM",
 	"T.......T.........+T#,,,,,,,,,,,,,,,,,,,,MMMMMMM",
 	"TTTTDTTTT..........T#,,,,b,,,,,,,,,,,,,,,D..L.MM",
-	"T.......T....L.....T#,,,,,,,,,,,w,,,,,,,,M....MM",
+	"T.......T....L.....T#,,,,n,,,,,,w,,,,,,,,M....MM",
 	"T..*....T...S.....hT#,,,,,,,,,,,,,,,,,,,,MMM..MM",
 	"T.......D..........D,,,,,,,,,,,c,,,,,,,,,MMMw.MM",
-	"T..L....T..........T#,,,,,,b,,,,,,,,,w,,,MMML.MM",
+	"T..L....T.....n....T#,,,,,,b,,,,,,,,,w,,,MMML.MM",
 	"T.......T....a.....T#,,,,,,,,,,,,,,,,,,,,MMM..MM",
 	"TTTTDTTTTTTTTTTTTTTT#,,,,,,,,,,,,,,,,,,,,MMM..MM",
 	"####.######################,,,,##########MMM..MM",
@@ -40,11 +40,11 @@ const MAP := [
 	"TTTTDTTTTTTT########.cc.............#M.........M",
 	"T..........T########.c....bb....c...#M..L...L..M",
 	"T..L....L..T########...L.......L....#M....w....M",
-	"T..........T########....cc....w.....#M.b.....b.M",
+	"T........n.T########....cc....w.....#M.b.....b.M",
 	"T...+......T########....cc.........h#M..h...h..M",
-	"T..........TMMMMMMM#..b......cc.....#M....+....M",
+	"T..........TMMMMMMM#..b......cc.....#M.n..+....M",
 	"T....P.....D...L...D........wcc.....#MMMM.L.MMMM",
-	"T..........D.......D..............a.#MMMM...MMMM",
+	"T..........D.......D..n...........a.#MMMM...MMMM",
 	"T..........TMMMMMMM#...L...bc..L....#MMMMXXXMMMM",
 	"T..........T########.cc.........w...#MMMMMMMMMMM",
 	"T..L....L..T########.c..b.....cc....#MMMMMMMMMMM",
@@ -150,6 +150,8 @@ func _parse() -> void:
 					spawns.pickups.append(["armor", p])
 				"a":
 					spawns.pickups.append(["ammo", p])
+				"n":
+					spawns.pickups.append(["grenade", p])
 				"G":
 					spawns.pickups.append(["smg", p])
 				"S":

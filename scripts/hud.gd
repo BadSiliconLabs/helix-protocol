@@ -26,6 +26,12 @@ var msg_t := 0.0
 var touch: TouchControls
 var overlay: Control
 var hits: Array = []
+var gr_val: Label
+var fps_label: Label
+var hm_t := 0.0
+var hm_kill := false
+var hm_head := false
+var heart_t := 0.0
 
 
 class Crosshair extends Control:
@@ -41,6 +47,17 @@ class Crosshair extends Control:
 			var a: float = h[0]
 			var t: float = h[1]
 			draw_arc(c, 120.0, a - 0.35, a + 0.35, 16, Color(1, 0.15, 0.1, clampf(t, 0.0, 1.0)), 9.0)
+		# hit marker
+		if hud.hm_t > 0.0:
+			var k := clampf(hud.hm_t / 0.18, 0.0, 1.0)
+			var hc := Color(1.0, 0.25, 0.2, k) if hud.hm_kill else Color(1, 1, 1, k)
+			var r0 := 9.0
+			var r1 := 22.0 if hud.hm_head or hud.hm_kill else 17.0
+			var wdt := 4.0 if hud.hm_kill else 3.0
+			for dv in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+				var dd: Vector2 = (dv as Vector2).normalized()
+				draw_line(c + dd * (r0 - 1.5), c + dd * (r1 + 1.5), Color(0, 0, 0, 0.6 * k), wdt + 3.0)
+				draw_line(c + dd * r0, c + dd * r1, hc, wdt)
 
 
 static func style_button(b: Button, fsize := 30) -> void:
@@ -91,11 +108,17 @@ func _ready() -> void:
 	am_name = hb.get_child(0)
 	am_res = _label(22, TEAL)
 	hb.add_child(am_res)
+	gr_val = _label(15, TEAL)
+	gr_val.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hb.add_child(gr_val)
+	fps_label = _label(16, Color(0.8, 0.9, 0.85))
+	root.add_child(fps_label)
 
-	title = _label(54, Color(0.85, 0.92, 0.9, 0.0))
-	sub = _label(24, Color(0.55, 0.95, 0.85, 0.0))
-	msg = _label(22, Color(0.55, 0.95, 0.85, 0.0))
+	title = _label(54, Color(0.85, 0.92, 0.9))
+	sub = _label(24, TEAL)
+	msg = _label(22, TEAL)
 	for l in [title, sub, msg]:
+		l.modulate.a = 0.0
 		root.add_child(l)
 
 	if G.touch_mode:
@@ -148,6 +171,21 @@ func damage(from: Vector3, amount: float) -> void:
 		hits.append([atan2(local.z, local.x), 1.0])
 
 
+func hitmarker(kill: bool, head: bool) -> void:
+	hm_t = 0.22 if kill else 0.14
+	hm_kill = kill
+	hm_head = head
+
+
+func close_overlay() -> void:
+	if overlay:
+		overlay.queue_free()
+		overlay = null
+	if touch:
+		touch.release_all()
+		touch.visible = true
+
+
 func flash_white(a: float) -> void:
 	white_rect.color.a = maxf(white_rect.color.a, a)
 
@@ -177,6 +215,14 @@ func _process(dt: float) -> void:
 		am_res.text = str(w.reserve)
 		am_name.text = Player.WDEF[p.cur].name
 		am_val.add_theme_color_override("font_color", WARN if int(w.mag) == 0 else TEAL)
+		gr_val.text = "  NADES %d" % p.grenades
+		# low-health heartbeat + pulsing red edge
+		if p.alive and p.health < 25.0:
+			heart_t -= dt
+			if heart_t <= 0.0:
+				heart_t = 0.85
+				G.sfx.play("heart", null, -2.0, 0.0)
+			dmg_rect.color.a = maxf(dmg_rect.color.a, 0.1 + 0.08 * sin(Time.get_ticks_msec() * 0.007))
 	var m := 22.0
 	if G.touch_mode:
 		hp_panel.position = Vector2(m, 14)
@@ -187,6 +233,11 @@ func _process(dt: float) -> void:
 		ar_panel.position = Vector2(m + hp_panel.size.x + 12, vs.y - ar_panel.size.y - m)
 		am_panel.position = Vector2(vs.x - am_panel.size.x - m, vs.y - am_panel.size.y - m)
 
+	hm_t = maxf(0.0, hm_t - dt)
+	fps_label.visible = bool(G.settings.fps)
+	if fps_label.visible:
+		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+		fps_label.position = Vector2((vs.x - fps_label.size.x) * 0.5, 8)
 	dmg_rect.color.a = move_toward(dmg_rect.color.a, 0.0, dt * 0.9)
 	white_rect.color.a = move_toward(white_rect.color.a, 0.0, dt * 1.6)
 	for h in hits:
@@ -197,13 +248,13 @@ func _process(dt: float) -> void:
 
 	title_t = maxf(0.0, title_t - dt)
 	var ta := clampf(minf(title_t, 6.0 - title_t) / 1.2, 0.0, 1.0)
-	title.add_theme_color_override("font_color", Color(0.85, 0.92, 0.9, ta))
-	sub.add_theme_color_override("font_color", Color(0.55, 0.95, 0.85, ta))
+	title.modulate.a = ta
+	sub.modulate.a = ta
 	var ty := vs.y * (0.2 if G.touch_mode else 0.62)
 	title.position = Vector2(70, ty)
 	sub.position = Vector2(74, ty + 66)
 	msg_t = maxf(0.0, msg_t - dt)
-	msg.add_theme_color_override("font_color", Color(0.55, 0.95, 0.85, clampf(msg_t, 0.0, 1.0)))
+	msg.modulate.a = clampf(msg_t, 0.0, 1.0)
 	msg.position = Vector2((vs.x - msg.size.x) * 0.5, vs.y * 0.7)
 
 
@@ -246,15 +297,16 @@ func _screen(head: String, body: String, tint: Color, buttons: Array) -> void:
 
 func show_death() -> void:
 	_screen("YOU HAVE DIED", "Subject vitals lost.", Color(0.25, 0.0, 0.0, 0.55), [
-		["RESTART", func(): G.main.start_game()],
+		["RESPAWN AT CHECKPOINT", func(): G.main.respawn()],
+		["RESTART CHAPTER", func(): G.main.start_game()],
 		["MAIN MENU", func(): G.main.to_menu()],
 	])
 
 
-func show_complete(kills: int, total: int, secs: float) -> void:
+func show_complete(kills: int, total: int, secs: float, deaths: int) -> void:
 	var mins := int(secs) / 60
 	var s := int(secs) % 60
-	var body := "Hostiles neutralised: %d / %d\nTime: %d:%02d\n\nEvac lift engaged. To be continued..." % [kills, total, mins, s]
+	var body := "Hostiles neutralised: %d / %d\nTime: %d:%02d\nDeaths: %d\n\nEvac lift engaged. To be continued..." % [kills, total, mins, s, deaths]
 	_screen("SECTOR CLEARED", body, Color(0.0, 0.08, 0.08, 0.7), [
 		["PLAY AGAIN", func(): G.main.start_game()],
 		["MAIN MENU", func(): G.main.to_menu()],

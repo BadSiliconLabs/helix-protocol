@@ -211,6 +211,16 @@ func _drone() -> AudioStreamWAV:
 	return _wav(out, true)
 
 
+## Bright metallic ping (inharmonic partials) for hit confirmation.
+func _ping(f: float, dur: float, gain: float) -> PackedFloat32Array:
+	var out := _buf(dur)
+	for i in out.size():
+		var t := float(i) / RATE
+		var env := exp(-t * 6.0 / dur)
+		out[i] = (sin(TAU * f * t) + 0.5 * sin(TAU * f * 2.76 * t) + 0.25 * sin(TAU * f * 5.4 * t)) * env * gain
+	return out
+
+
 func _gen() -> void:
 	streams["pistol"] = _wav(_shot(0.24, 6500.0, 500.0, 110.0, 0.7, 17.0, 0.85))
 	streams["smg"] = _wav(_shot(0.14, 7500.0, 900.0, 140.0, 0.5, 26.0, 0.7))
@@ -234,4 +244,9 @@ func _gen() -> void:
 	streams["radio"] = _wav(_radio())
 	streams["warden_pain"] = _wav(_sweep(520.0, 300.0, 0.14, 0.4, true))
 	streams["warden_die"] = _wav(_sweep(650.0, 70.0, 0.6, 0.45, true))
+	streams["hit"] = _wav(_ping(1500.0, 0.05, 0.25))
+	streams["headshot"] = _wav(_ping(2400.0, 0.22, 0.35))
+	streams["bounce"] = _wav(_shot(0.06, 5000.0, 2000.0, 300.0, 0.3, 50.0, 0.4))
+	streams["heart"] = _wav(_sweep(70.0, 45.0, 0.16, 0.7, false))
+	streams["checkpoint"] = _wav(_beep([660.0, 990.0, 1320.0], 0.09))
 	streams["ambient"] = _drone()

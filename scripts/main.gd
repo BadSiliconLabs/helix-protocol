@@ -2,6 +2,15 @@ extends Node
 ## Game flow: main menu, options, pause, level loading, death and completion.
 
 const MENU_CENTER := Vector3(77.5, 0.0, 15.0)
+## [tier, trigger cells, spawn cell, facing yaw]. Only higher tiers replace the
+## saved checkpoint, so walking backwards never moves you back.
+const CHECKPOINTS := [
+	[1, [Vector2i(20, 22), Vector2i(20, 23)], Vector2i(21, 22), -PI * 0.5],
+	[2, [Vector2i(27, 12), Vector2i(28, 12), Vector2i(29, 12), Vector2i(30, 12)], Vector2i(28, 11), 0.0],
+	[2, [Vector2i(20, 3)], Vector2i(21, 3), -PI * 0.5],
+	[2, [Vector2i(20, 8)], Vector2i(21, 8), -PI * 0.5],
+	[3, [Vector2i(42, 5), Vector2i(43, 5)], Vector2i(43, 5), -PI * 0.5],
+]
 
 var world: Node3D = null
 var sky: MeshInstance3D = null
@@ -20,6 +29,10 @@ var opt_from := "menu"
 var menu_t := 0.0
 var play_time := 0.0
 var total_enemies := 0
+var opt_grid: GridContainer
+var checkpoint := {}
+var cp_tier := 0
+var deaths := 0
 
 
 func _ready() -> void:
@@ -62,6 +75,7 @@ func _setup_input() -> void:
 	_add_action("jump", [KEY_SPACE])
 	_add_action("sprint", [KEY_SHIFT])
 	_add_action("reload", [KEY_R])
+	_add_action("grenade", [KEY_G], MOUSE_BUTTON_RIGHT)
 	_add_action("fire", [KEY_CTRL], MOUSE_BUTTON_LEFT)
 	_add_action("next_weapon", [KEY_Q], MOUSE_BUTTON_WHEEL_UP)
 	_add_action("slot1", [KEY_1])
@@ -217,6 +231,9 @@ func start_game() -> void:
 	_load_world(true)
 	state = "play"
 	play_time = 0.0
+	deaths = 0
+	cp_tier = 0
+	_save_checkpoint(G.player.global_position, G.player.yaw)
 	menu_layer.visible = false
 	pause_layer.visible = false
 	opt_layer.visible = false
@@ -241,7 +258,59 @@ func _show_menu() -> void:
 	opt_layer.visible = false
 
 
+func _save_checkpoint(pos: Vector3, yaw: float) -> void:
+	var p: Player = G.player
+	checkpoint = {"pos": pos, "yaw": yaw, "health": p.health, "armor": p.armor,
+		"weapons": p.weapons.duplicate(true), "cur": p.cur, "grenades": p.grenades}
+
+
+func check_checkpoint(c: Vector2i) -> void:
+	if state != "play":
+		return
+	for cp in CHECKPOINTS:
+		if int(cp[0]) > cp_tier and (cp[1] as Array).has(c):
+			cp_tier = cp[0]
+			var sc: Vector2i = cp[2]
+			_save_checkpoint(G.level.cell_center(sc.x, sc.y), cp[3])
+			G.sfx.play("checkpoint", null, -6.0, 0.0)
+			if hud:
+				hud.message("CHECKPOINT")
+			return
+
+
+## Bring the player back at the last checkpoint with the loadout they had
+## there. The world (dead enemies, used pickups) stays as it is.
+func respawn() -> void:
+	if checkpoint.is_empty() or world == null:
+		start_game()
+		return
+	if G.player != null and is_instance_valid(G.player):
+		G.player.queue_free()
+	var pl := Player.new()
+	world.add_child(pl)
+	pl.setup(checkpoint.pos, checkpoint.yaw)
+	pl.weapons = (checkpoint.weapons as Dictionary).duplicate(true)
+	pl.cur = checkpoint.cur
+	pl._show_weapon()
+	pl.grenades = checkpoint.grenades
+	pl.health = maxf(float(checkpoint.health), 60.0)
+	pl.armor = checkpoint.armor
+	G.player = pl
+	for e in G.enemies:
+		if is_instance_valid(e) and e.alive:
+			e.alerted = false
+			e.sees = false
+			e.burst = 0
+			e.wind = -1.0
+	state = "play"
+	hud.close_overlay()
+	hud.message("RESPAWNED AT CHECKPOINT")
+	if not G.touch_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
 func on_player_died() -> void:
+	deaths += 1
 	state = "dead"
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().create_timer(1.8, false).timeout.connect(func():
@@ -257,7 +326,7 @@ func level_complete() -> void:
 	if G.alive_player():
 		G.player.frozen = true
 		G.player.touch_fire = false
-	hud.show_complete(G.kills, total_enemies, play_time)
+	hud.show_complete(G.kills, total_enemies, play_time, deaths)
 
 
 func toggle_pause() -> void:
@@ -387,16 +456,18 @@ func _build_pause() -> void:
 
 
 func _slider(label: String, key: String, lo: float, hi: float, step: float, apply: Callable) -> void:
-	var l := _menu_label("", 22, Color(0.75, 0.88, 0.84))
-	opt_box.add_child(l)
+	var cell := VBoxContainer.new()
+	opt_grid.add_child(cell)
+	var l := _menu_label("", 20, Color(0.75, 0.88, 0.84))
+	cell.add_child(l)
 	var s := HSlider.new()
 	s.min_value = lo
 	s.max_value = hi
 	s.step = step
 	s.value = float(G.settings[key])
-	s.custom_minimum_size = Vector2(420, 44)
+	s.custom_minimum_size = Vector2(380, 40)
 	s.focus_mode = Control.FOCUS_NONE
-	opt_box.add_child(s)
+	cell.add_child(s)
 	var refresh := func(v: float):
 		l.text = "%s:  %s" % [label, str(snappedf(v, step))]
 	refresh.call(s.value)
@@ -418,21 +489,53 @@ func _build_options() -> void:
 	opt_box = VBoxContainer.new()
 	opt_box.add_theme_constant_override("separation", 6)
 	opt_layer.add_child(opt_box)
-	opt_box.add_child(_menu_label("OPTIONS", 44, Color(0.88, 0.94, 0.92)))
+	opt_box.add_child(_menu_label("OPTIONS", 40, Color(0.88, 0.94, 0.92)))
+	opt_grid = GridContainer.new()
+	opt_grid.columns = 2
+	opt_grid.add_theme_constant_override("h_separation", 50)
+	opt_grid.add_theme_constant_override("v_separation", 8)
+	opt_box.add_child(opt_grid)
 	_slider("LOOK SENSITIVITY", "sens", 0.2, 3.0, 0.05, func(_v): pass)
 	_slider("FIELD OF VIEW", "fov", 60.0, 100.0, 1.0, func(v):
 		if G.alive_player():
 			G.player.cam.fov = v)
 	_slider("RENDER SCALE", "res", 0.4, 1.0, 0.05, func(v): get_viewport().scaling_3d_scale = v)
 	_slider("VOLUME", "vol", 0.0, 1.0, 0.05, func(v): G.sfx.set_volume(v))
+	_slider("AIM ASSIST (TOUCH)", "assist", 0.0, 1.0, 0.1, func(_v): pass)
+	_slider("BUTTON SIZE", "ui", 0.7, 1.4, 0.05, func(_v):
+		if hud and hud.touch:
+			hud.touch.queue_redraw())
+	_toggle("VIBRATION", "vibe")
+	_toggle("SHOW FPS", "fps")
 	_button(opt_box, "BACK", _close_options)
+
+
+func _toggle(label: String, key: String) -> void:
+	var c := CheckButton.new()
+	c.text = label
+	c.button_pressed = bool(G.settings[key])
+	c.focus_mode = Control.FOCUS_NONE
+	c.add_theme_font_size_override("font_size", 20)
+	c.add_theme_color_override("font_color", Color(0.75, 0.88, 0.84))
+	c.add_theme_color_override("font_pressed_color", Hud.TEAL)
+	c.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+	c.add_theme_color_override("font_hover_pressed_color", Hud.TEAL)
+	c.custom_minimum_size = Vector2(380, 44)
+	c.toggled.connect(func(on: bool): G.settings[key] = on)
+	opt_grid.add_child(c)
 
 
 func _open_options(from: String) -> void:
 	opt_from = from
 	opt_layer.visible = true
+	menu_layer.visible = false
+	pause_layer.visible = false
 
 
 func _close_options() -> void:
 	opt_layer.visible = false
 	G.save_settings()
+	if opt_from == "menu":
+		menu_layer.visible = state == "menu"
+	else:
+		pause_layer.visible = get_tree().paused

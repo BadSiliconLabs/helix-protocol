@@ -27,6 +27,11 @@ func setup(k: String, pos: Vector3) -> void:
 		"ammo":
 			_p(Vector3(0.42, 0.24, 0.26), Vector3.ZERO, Color(0.35, 0.38, 0.2))
 			_p(Vector3(0.44, 0.05, 0.28), Vector3(0, 0.04, 0), Color(0.75, 0.6, 0.25))
+		"grenade":
+			for gx in [-0.1, 0.1]:
+				_p(Vector3(0.17, 0.2, 0.17), Vector3(gx, 0, 0), Color(0.3, 0.36, 0.22))
+				_p(Vector3(0.08, 0.06, 0.08), Vector3(gx, 0.13, 0), Color(0.45, 0.45, 0.45))
+			_g(Vector3(0.05, 0.03, 0.05), Vector3(0.1, 0.17, 0), Color(1.0, 0.15, 0.1))
 		"smg":
 			_p(Vector3(0.08, 0.1, 0.5), Vector3.ZERO, Color(0.15, 0.15, 0.16))
 			_p(Vector3(0.05, 0.2, 0.07), Vector3(0, -0.12, 0.02), Color(0.12, 0.12, 0.12))

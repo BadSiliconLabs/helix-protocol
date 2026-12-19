@@ -16,13 +16,15 @@ all textures, every sound effect. There are no binary assets in the repo.
 lab wing, through the offices, the warehouse and the open courtyard to the
 evac lift.
 
-- **Weapons:** P-9 sidearm, Kestrel SMG, Breacher shotgun (hitscan, spread, recoil, reloads)
+- **Weapons:** P-9 sidearm, Kestrel SMG, Breacher shotgun (hitscan, spread, recoil, reloads), plus frag grenades
 - **Enemies:**
   - *Wardens*: armoured security troopers. They keep their distance, strafe and fire bursts.
   - *Husks*: mutated staff. They charge and claw you at close range.
 - **Physics props:** crates you can push, shoot and smash (some have supplies inside),
   and explosive barrels that chain-react.
 - **Pickups:** medkits, suit cells (armour), ammo.
+- **Checkpoints** at the warehouse, courtyard and final corridor. Dying lets you respawn there with the loadout you had.
+- **Touch aim assist** (adjustable), hit markers, a headshot sound, hit flashes and vibration.
 - Automatic sliding blast doors, a stealth/alert system (enemies hear gunfire and
   call each other), and flow-field pathfinding so they hunt you through the map.
 
@@ -36,12 +38,13 @@ evac lift.
 | Right side of screen | Drag to look |
 | FIRE (right, and a second one on the left) | Hold to shoot with either thumb. You can drag on it to aim while firing. |
 | JUMP / RELOAD / SWAP | Jump, reload, next weapon |
+| NADE | Throw a grenade (the label shows how many you have) |
 | RESTART (top right) | Restart the chapter (tap twice to confirm) |
 | `II` (top right) | Pause |
 
 **Keyboard and mouse (desktop testing)**: WASD to move, mouse to look, left click to fire,
 Space to jump, Shift to sprint, R to reload, Q / mouse wheel / 1-2-3 to switch weapons,
-Esc to pause. Click the game window to capture the mouse.
+G or right click to throw a grenade, Esc to pause. Click the game window to capture the mouse.
 
 ## Running it
 

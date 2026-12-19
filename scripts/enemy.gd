@@ -29,6 +29,8 @@ var arm_l: Node3D
 var arm_r: Node3D
 var muzzle: Node3D
 var mats: Array = []
+var last_hit_head := false
+var hit_flash := 0.0
 
 
 func setup(k: String, pos: Vector3) -> void:
@@ -189,6 +191,10 @@ func _flow_move() -> Vector3:
 
 
 func _physics_process(dt: float) -> void:
+	if hit_flash > 0.0:
+		hit_flash -= dt
+		if hit_flash <= 0.0:
+			_relight()
 	if not alive:
 		if death_t < 1.0:
 			death_t = minf(1.0, death_t + dt * 2.2)
@@ -353,9 +359,13 @@ func take_damage(dmg: float, hit_pos: Vector3, dir: Vector3) -> void:
 	if not alive:
 		return
 	var head_y := 1.62 if kind == "warden" else 1.4
-	if hit_pos.y - global_position.y > head_y:
+	last_hit_head = hit_pos.y - global_position.y > head_y
+	if last_hit_head:
 		dmg *= 2.0
 	hp -= dmg
+	hit_flash = 0.07
+	for m in mats:
+		(m[0] as StandardMaterial3D).albedo_color = Color(1.0, 0.8, 0.75)
 	flinch = 0.12
 	G.fx.blood(hit_pos, -dir, kind == "husk")
 	if G.alive_player():

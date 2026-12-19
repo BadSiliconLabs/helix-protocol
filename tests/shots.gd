@@ -62,4 +62,19 @@ func _ready() -> void:
 	await wait(0.13)
 	await snap("07_firing")
 	p.touch_fire = false
+	G.hud.hitmarker(true, true)
+	await wait(0.02)
+	await snap("08_hitmarker")
+	# grenade explosion in the warehouse
+	place(Vector2i(22, 22), -PI * 0.5, -0.1)
+	p.grenades = 1
+	await wait(0.3)
+	p.want_throw = true
+	await wait(2.3)
+	await snap("09_grenade")
+	# options screen
+	G.main.toggle_pause()
+	G.main._open_options("pause")
+	await wait(0.3)
+	await snap("10_options")
 	get_tree().quit()

@@ -15,6 +15,7 @@ var fire_ids := {}
 var btn_ids := {}
 var buttons := {}
 var restart_armed := 0.0
+var shown_nades := -1
 
 
 func _ready() -> void:
@@ -27,14 +28,22 @@ func _notification(what: int) -> void:
 		queue_redraw()
 
 
+func _k() -> float:
+	return float(G.settings.ui)
+
+
 func _layout() -> void:
 	var s := get_viewport_rect().size
+	var k := _k()
+	var pl := _player()
+	shown_nades = pl.grenades if pl else 0
 	buttons = {
-		"fire": [Vector2(s.x - 160, s.y - 170), 80.0, "FIRE"],
-		"fire_l": [Vector2(120, s.y - 360), 62.0, "FIRE"],
-		"jump": [Vector2(s.x - 310, s.y - 85), 50.0, "JUMP"],
-		"reload": [Vector2(s.x - 85, s.y - 340), 44.0, "RELOAD"],
-		"switch": [Vector2(s.x - 210, s.y - 345), 44.0, "SWAP"],
+		"fire": [Vector2(s.x - 160 * k, s.y - 170 * k), 80.0 * k, "FIRE"],
+		"fire_l": [Vector2(120 * k, s.y - 360 * k), 62.0 * k, "FIRE"],
+		"jump": [Vector2(s.x - 310 * k, s.y - 85 * k), 50.0 * k, "JUMP"],
+		"nade": [Vector2(s.x - 335 * k, s.y - 232 * k), 42.0 * k, "NADE %d" % shown_nades],
+		"reload": [Vector2(s.x - 85 * k, s.y - 340 * k), 44.0 * k, "RELOAD"],
+		"switch": [Vector2(s.x - 210 * k, s.y - 345 * k), 44.0 * k, "SWAP"],
 		"restart": [Vector2(s.x - 135, 50), 34.0, "SURE?" if restart_armed > 0.0 else "RESTART"],
 		"pause": [Vector2(s.x - 50, 50), 34.0, "II"],
 	}
@@ -47,6 +56,9 @@ func _player() -> Player:
 
 
 func _process(dt: float) -> void:
+	var pl := _player()
+	if pl and pl.grenades != shown_nades:
+		queue_redraw()
 	if restart_armed > 0.0:
 		restart_armed -= dt
 		if restart_armed <= 0.0:
@@ -90,6 +102,9 @@ func _down(i: int, p: Vector2) -> void:
 				"switch":
 					if pl:
 						pl.want_switch = true
+				"nade":
+					if pl:
+						pl.want_throw = true
 				"restart":
 					if restart_armed > 0.0:
 						restart_armed = 0.0
@@ -113,7 +128,7 @@ func _drag(i: int, p: Vector2, rel: Vector2) -> void:
 	var pl := _player()
 	if i == joy_id:
 		joy_pos = p
-		var v := (joy_pos - joy_origin) / JOY_R
+		var v := (joy_pos - joy_origin) / (JOY_R * _k())
 		if pl:
 			pl.touch_move = v.limit_length(1.0)
 		queue_redraw()
@@ -156,13 +171,15 @@ func _draw() -> void:
 	var warn := Color(1.0, 0.45, 0.3)
 	# move stick
 	var s := get_viewport_rect().size
-	var o := joy_origin if joy_id != -1 else Vector2(170, s.y - 170)
-	draw_circle(o, JOY_R, Color(0, 0, 0, 0.22))
-	draw_arc(o, JOY_R, 0, TAU, 48, Color(teal, 0.35), 3.0)
+	var sc := _k()
+	var jr := JOY_R * sc
+	var o := joy_origin if joy_id != -1 else Vector2(170 * sc, s.y - 170 * sc)
+	draw_circle(o, jr, Color(0, 0, 0, 0.22))
+	draw_arc(o, jr, 0, TAU, 48, Color(teal, 0.35), 3.0)
 	var k := o
 	if joy_id != -1:
-		k = o + (joy_pos - joy_origin).limit_length(JOY_R)
-	draw_circle(k, 34, Color(teal, 0.35))
+		k = o + (joy_pos - joy_origin).limit_length(jr)
+	draw_circle(k, 34 * sc, Color(teal, 0.35))
 	# buttons
 	for bname in buttons:
 		var b: Array = buttons[bname]
@@ -172,6 +189,8 @@ func _draw() -> void:
 		var col := warn if bname == "restart" and restart_armed > 0.0 else teal
 		draw_circle(c, r, Color(col, 0.3) if held else Color(0, 0, 0, 0.28))
 		draw_arc(c, r, 0, TAU, 40, Color(col, 0.55), 3.0)
-		var fs := 22 if r > 60 else (12 if bname == "restart" else 15)
+		var fs := int((22 if r > 60 * sc else 15) * sc)
+		if bname == "restart" or bname == "pause":
+			fs = 12 if bname == "restart" else 15
 		var label: String = b[2]
 		draw_string(font, c + Vector2(-r, fs * 0.35), label, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, fs, Color(col, 0.9))
