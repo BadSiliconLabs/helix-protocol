@@ -316,7 +316,7 @@ func _process(dt: float) -> void:
 		play_time += dt
 	if menu_layer.visible:
 		menu_title.position = Vector2(70, vs.y * 0.16)
-		menu_sub.position = Vector2(76, vs.y * 0.16 + 84)
+		menu_sub.position = Vector2(78, vs.y * 0.16 + 96)
 		menu_box.position = Vector2(64, vs.y - menu_box.size.y - 50)
 	if pause_layer.visible:
 		pause_box.position = Vector2(64, vs.y - pause_box.size.y - 50)

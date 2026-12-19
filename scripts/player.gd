@@ -13,7 +13,7 @@ const WDEF := {
 }
 const ORDER := ["pistol", "smg", "shotgun"]
 const AMMO_GIVE := {"pistol": 15, "smg": 36, "shotgun": 6}
-const VM_BASE := Vector3(0.2, -0.22, -0.36)
+const VM_BASE := Vector3(0.15, -0.155, -0.3)
 
 var head: Node3D
 var cam: Camera3D
@@ -76,6 +76,7 @@ func setup(pos: Vector3, facing: float) -> void:
 	cam.current = true
 	vm = Node3D.new()
 	vm.position = VM_BASE
+	vm.scale = Vector3.ONE * 0.62
 	cam.add_child(vm)
 	for k in ORDER:
 		weapons[k] = {"owned": k == "pistol", "mag": 15 if k == "pistol" else 0, "reserve": 45 if k == "pistol" else 0}
@@ -100,16 +101,16 @@ func _vp(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3
 
 
 func _build_vm() -> void:
-	var dark := Color(0.13, 0.13, 0.14)
-	var steel := Color(0.24, 0.25, 0.27)
-	var glove := Color(0.18, 0.2, 0.18)
-	var sleeve := Color(0.2, 0.3, 0.31)
-	var wood := Color(0.36, 0.22, 0.12)
+	var dark := Color(0.26, 0.26, 0.28)
+	var steel := Color(0.46, 0.48, 0.5)
+	var glove := Color(0.32, 0.34, 0.3)
+	var sleeve := Color(0.3, 0.46, 0.47)
+	var wood := Color(0.6, 0.38, 0.2)
 
 	var g := Node3D.new()
 	vm.add_child(g)
 	vm_guns["pistol"] = g
-	_vp(g, Vector3(0.11, 0.11, 0.38), Vector3(0.01, -0.12, 0.25), sleeve, Vector3(0.25, 0, 0))
+	_vp(g, Vector3(0.11, 0.11, 0.26), Vector3(0.02, -0.15, 0.19), sleeve, Vector3(0.45, 0, 0))
 	_vp(g, Vector3(0.05, 0.13, 0.07), Vector3(0, -0.08, 0.03), dark, Vector3(0.25, 0, 0))
 	_vp(g, Vector3(0.05, 0.04, 0.2), Vector3(0, -0.01, -0.05), dark)
 	_vp(g, Vector3(0.056, 0.06, 0.24), Vector3(0, 0.03, -0.06), steel)
@@ -119,7 +120,7 @@ func _build_vm() -> void:
 	g = Node3D.new()
 	vm.add_child(g)
 	vm_guns["smg"] = g
-	_vp(g, Vector3(0.11, 0.11, 0.38), Vector3(0.01, -0.13, 0.27), sleeve, Vector3(0.25, 0, 0))
+	_vp(g, Vector3(0.11, 0.11, 0.26), Vector3(0.02, -0.16, 0.2), sleeve, Vector3(0.45, 0, 0))
 	_vp(g, Vector3(0.04, 0.06, 0.18), Vector3(0, -0.01, 0.17), dark)
 	_vp(g, Vector3(0.05, 0.12, 0.06), Vector3(0, -0.08, 0.05), dark, Vector3(0.25, 0, 0))
 	_vp(g, Vector3(0.04, 0.17, 0.06), Vector3(0, -0.11, -0.12), dark, Vector3(-0.15, 0, 0))
@@ -132,7 +133,7 @@ func _build_vm() -> void:
 	g = Node3D.new()
 	vm.add_child(g)
 	vm_guns["shotgun"] = g
-	_vp(g, Vector3(0.11, 0.11, 0.38), Vector3(0.01, -0.13, 0.32), sleeve, Vector3(0.25, 0, 0))
+	_vp(g, Vector3(0.11, 0.11, 0.26), Vector3(0.02, -0.16, 0.26), sleeve, Vector3(0.45, 0, 0))
 	_vp(g, Vector3(0.06, 0.09, 0.25), Vector3(0, -0.03, 0.25), wood)
 	_vp(g, Vector3(0.07, 0.09, 0.2), Vector3(0, 0.02, 0.05), steel)
 	_vp(g, Vector3(0.035, 0.035, 0.5), Vector3(0, -0.005, -0.18), dark)
@@ -371,7 +372,7 @@ func _process(dt: float) -> void:
 	sway = sway.lerp(Vector2.ZERO, minf(1.0, dt * 8.0))
 	var pos := VM_BASE + Vector3(sin(bob_t) * 0.014 * bob, -absf(cos(bob_t)) * 0.012 * bob, 0)
 	pos += Vector3(-sway.x * 0.25, sway.y * 0.25, 0).limit_length(0.04)
-	pos.z += kick * 0.06
+	pos.z += kick * 0.04
 	if switch_t > 0.0:
 		pos.y -= switch_t * 0.9
 	var rx := kick * 0.12
@@ -389,7 +390,7 @@ func _process(dt: float) -> void:
 	if light_t <= 0.0:
 		light_t = 0.2
 		var lc: Color = G.level.sample_light(global_position)
-		lc = lc * 1.15 + Color(0.08, 0.08, 0.08)
+		lc = (lc * 1.2 + Color(0.35, 0.35, 0.35)) * 0.85
 		for m in vm_mats:
 			(m[0] as StandardMaterial3D).albedo_color = (m[1] as Color) * lc
 

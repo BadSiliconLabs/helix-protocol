@@ -135,7 +135,7 @@ func _parse() -> void:
 			var p := cell_center(x, z)
 			match c:
 				"L":
-					lights.append({"pos": Vector3(p.x, H_IN - 0.3, p.z), "col": Color(1.0, 0.85, 0.6), "r": 11.0})
+					lights.append({"pos": Vector3(p.x, H_IN - 0.3, p.z), "col": Color(1.0, 0.86, 0.64), "r": 13.5})
 				"X":
 					lights.append({"pos": Vector3(p.x, 1.6, p.z), "col": Color(0.3, 0.9, 0.8), "r": 5.0})
 				"P":
@@ -177,7 +177,7 @@ func _los2d(a: Vector3, b: Vector3) -> bool:
 func light_at(p: Vector3, n: Vector3) -> Color:
 	var q := p + n * 0.15
 	var c := world_to_cell(q)
-	var col := Color(0.085, 0.09, 0.1)
+	var col := Color(0.15, 0.155, 0.17)
 	if is_out(c.x, c.y):
 		var sky := 0.6 + 0.25 * maxf(n.y, 0.0)
 		var sun := maxf(0.0, n.dot(SUN.normalized())) * 0.3
@@ -185,7 +185,7 @@ func light_at(p: Vector3, n: Vector3) -> Color:
 	else:
 		for d in DIRS:
 			if is_out(c.x + d.x, c.y + d.y):
-				col += Color(0.12, 0.13, 0.15)
+				col += Color(0.16, 0.17, 0.19)
 				break
 	for L in lights:
 		var lp: Vector3 = L.pos
@@ -199,8 +199,8 @@ func light_at(p: Vector3, n: Vector3) -> Color:
 		var ndl := 0.7
 		if n != Vector3.ZERO:
 			ndl = clampf(n.dot(dv / d), 0.0, 1.0)
-		var att := pow(1.0 - d / r, 1.6)
-		col += (L.col as Color) * att * (0.3 + 0.7 * ndl) * 1.3
+		var att := pow(1.0 - d / r, 1.25)
+		col += (L.col as Color) * att * (0.35 + 0.65 * ndl) * 1.9
 	return Color(minf(col.r, 1.0), minf(col.g, 1.0), minf(col.b, 1.0))
 
 

@@ -7,6 +7,9 @@ low-res pixel textures, baked lighting, boxy physics props, chunky HUD.
 Everything is generated in code at startup: the level geometry, the lighting,
 all textures, every sound effect. There are no binary assets in the repo.
 
+![Warehouse](docs/04_warehouse.png)
+![Courtyard firefight](docs/07_firing.png)
+
 ## The game
 
 *Meridian Biolabs, Sector 7.* Containment failed. Fight your way out of the
@@ -88,6 +91,13 @@ The level lives in `Level.MAP` in `scripts/level.gd` as ASCII art (one character
 2.5 m cell). The legend is at the top of that file. You can add a light (`L`), drop in
 enemies (`w`, `h`), props (`c`, `b`) or pickups (`+ * a G S`), or carve new rooms with
 `.` (indoor) or `,` (open sky). Lighting is re-baked each time the level loads.
+
+### Tests
+
+```
+godot --headless res://tests/smoke.tscn          # plays through: move, shoot, explode, die, reach exit
+xvfb-run godot --rendering-driver opengl3 res://tests/shots.tscn -- /tmp/shots   # screenshots
+```
 
 ### Performance knobs
 
