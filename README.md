@@ -41,6 +41,21 @@ evac lift.
 - Automatic sliding blast doors, a stealth/alert system (enemies hear gunfire and
   call each other), and flow-field pathfinding so they hunt you through the map.
 
+## Levels
+
+Pick a level from **PLAY** on the main menu:
+
+- **Chapter 1: Containment Breach**: the campaign level described above.
+- **Sandbox: Test Chamber**: a lit hall with pillars that opens onto an outdoor yard. You start with
+  every weapon, max grenades, the Kinetic Tether and sawblades lying around. Along the hall wall are
+  **spawner consoles** (Warden, Husk, Crate, Barrel, Sawblade, Cardboard, Cabinet, Desk): **shoot
+  or punt a console's button** and it spawns its thing on the pad in front of it. The **SPAWN**
+  button (Tab or B on desktop) opens a spawn menu that places any of 16 things where you're aiming,
+  with **God mode**, **Infinite ammo**, **Enemy AI off**, **Give all weapons** and **Clear all**.
+
+Levels are defined in `scripts/levels.gd` (ASCII map, clutter, checkpoints, spawners), so adding
+another one is mostly drawing a new map.
+
 ## Controls
 
 **Touch (phone / tablet, landscape)**
@@ -52,7 +67,8 @@ evac lift.
 | FIRE (right, and a second one on the left) | Hold to shoot with either thumb. You can drag on it to aim while firing. |
 | JUMP / RELOAD / SWAP | Jump, reload, next weapon. With the Kinetic Tether, RELOAD becomes GRAB / DROP. |
 | NADE | Throw a grenade (the label shows how many you have) |
-| RESTART (top right) | Restart the chapter (tap twice to confirm) |
+| RESTART (top right) | Restart the level (tap twice to confirm) |
+| SPAWN (top right, sandbox only) | Open the spawn menu |
 | `II` (top right) | Pause |
 
 **Keyboard and mouse (desktop testing)**: WASD to move, mouse to look, left click to fire,
@@ -102,7 +118,9 @@ scenes/main.tscn       entry scene, just runs scripts/main.gd
 scripts/
   g.gd                 autoload: shared state, settings
   main.gd              menus, pause, options, game flow, explosions
+  levels.gd            level definitions (maps, clutter, checkpoints, spawners)
   level.gd             ASCII map -> meshes + baked vertex lighting + collision + pathfinding
+  spawner.gd           sandbox spawner consoles
   tex_gen.gd           procedural pixel textures and box/cylinder meshes
   sfx.gd               procedural sound synthesis + voice pools
   player.gd            movement, weapons, viewmodel
@@ -115,7 +133,7 @@ scripts/
 
 ### Editing the level
 
-The level lives in `Level.MAP` in `scripts/level.gd` as ASCII art (one character per
+Each level's map lives in `Levels.DEFS` in `scripts/levels.gd` as ASCII art (one character per
 2.5 m cell). The legend is at the top of that file. You can add a light (`L`), drop in
 enemies (`w`, `h`), props (`c`, `b`) or pickups (`+ * a G S`), or carve new rooms with
 `.` (indoor) or `,` (open sky). Lighting is re-baked each time the level loads.
@@ -127,6 +145,7 @@ godot --headless res://tests/smoke.tscn          # plays through: move, shoot, e
 godot --headless res://tests/touch.tscn          # injects real multi-touch events: stick, look, fire
 godot --headless res://tests/physics.tscn        # props settle, tether grab/carry/launch, impact kills, ragdolls
 godot --headless res://tests/saw.tscn            # sawblades, dismemberment, crawling/disarmed enemies, wall embedding
+godot --headless res://tests/sandbox.tscn        # level select, spawner consoles, spawn menu, sandbox toggles
 xvfb-run godot --rendering-driver opengl3 res://tests/closeup.tscn -- /tmp/shots # viewmodel / pickup close-ups
 xvfb-run godot --rendering-driver opengl3 res://tests/shots.tscn -- /tmp/shots   # screenshots
 ```

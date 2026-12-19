@@ -19,6 +19,10 @@ var hud = null
 var enemies: Array = []
 var kills := 0
 var touch_mode := false
+# sandbox cheats
+var god := false
+var inf_ammo := false
+var ai_off := false
 var settings := {"sens": 1.0, "res": 0.75, "fov": 80.0, "vol": 0.8,
 	"assist": 0.6, "ui": 1.0, "vibe": true, "fps": false}
 

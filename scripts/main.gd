@@ -2,15 +2,6 @@ extends Node
 ## Game flow: main menu, options, pause, level loading, death and completion.
 
 const MENU_CENTER := Vector3(77.5, 0.0, 15.0)
-## [tier, trigger cells, spawn cell, facing yaw]. Only higher tiers replace the
-## saved checkpoint, so walking backwards never moves you back.
-const CHECKPOINTS := [
-	[1, [Vector2i(20, 22), Vector2i(20, 23)], Vector2i(21, 22), -PI * 0.5],
-	[2, [Vector2i(27, 12), Vector2i(28, 12), Vector2i(29, 12), Vector2i(30, 12)], Vector2i(28, 11), 0.0],
-	[2, [Vector2i(20, 3)], Vector2i(21, 3), -PI * 0.5],
-	[2, [Vector2i(20, 8)], Vector2i(21, 8), -PI * 0.5],
-	[3, [Vector2i(42, 5), Vector2i(43, 5)], Vector2i(43, 5), -PI * 0.5],
-]
 
 var world: Node3D = null
 var sky: MeshInstance3D = null
@@ -31,6 +22,9 @@ var play_time := 0.0
 var total_enemies := 0
 var opt_grid: GridContainer
 var checkpoint := {}
+var current_level := "ch1"
+var level_def: Dictionary = Levels.DEFS["ch1"]
+var level_box: VBoxContainer
 var cp_tier := 0
 var deaths := 0
 
@@ -78,6 +72,7 @@ func _setup_input() -> void:
 	_add_action("grenade", [KEY_G])
 	_add_action("grab", [KEY_E], MOUSE_BUTTON_RIGHT)
 	_add_action("slot4", [KEY_4])
+	_add_action("spawn_menu", [KEY_TAB, KEY_B])
 	_add_action("fire", [KEY_CTRL], MOUSE_BUTTON_LEFT)
 	_add_action("next_weapon", [KEY_Q], MOUSE_BUTTON_WHEEL_UP)
 	_add_action("slot1", [KEY_1])
@@ -101,8 +96,9 @@ func _setup_env() -> void:
 
 # ---------------------------------------------------------------- world ----
 
-func _load_world(actors: bool) -> void:
+func _load_world(actors: bool, level_id := "ch1") -> void:
 	get_tree().paused = false
+	level_def = Levels.DEFS[level_id]
 	if world:
 		remove_child(world)
 		world.queue_free()
@@ -120,7 +116,7 @@ func _load_world(actors: bool) -> void:
 	var lvl := Level.new()
 	world.add_child(lvl)
 	G.level = lvl
-	lvl.build()
+	lvl.build(level_def)
 	var fx := Fx.new()
 	world.add_child(fx)
 	G.fx = fx
@@ -153,6 +149,11 @@ func _load_world(actors: bool) -> void:
 			p2.position = p.position + Vector3(randf_range(-0.1, 0.1), 1.12, randf_range(-0.1, 0.1))
 	for pk in lvl.spawns.pickups:
 		spawn_pickup(pk[0], pk[1])
+	for sp in level_def.spawners:
+		var con := Spawner.new()
+		world.add_child(con)
+		var sc: Vector2i = sp[1]
+		con.setup(sp[0], lvl.cell_center(sc.x, sc.y), sp[2])
 
 	if actors:
 		for e in lvl.spawns.enemies:
@@ -162,8 +163,10 @@ func _load_world(actors: bool) -> void:
 		total_enemies = lvl.spawns.enemies.size()
 		var pl := Player.new()
 		world.add_child(pl)
-		pl.setup(lvl.spawns.player, -PI * 0.5)
+		pl.setup(lvl.spawns.player, level_def.start_yaw)
 		G.player = pl
+		if level_def.sandbox:
+			pl.give_all()
 		hud = Hud.new()
 		hud.process_mode = Node.PROCESS_MODE_PAUSABLE
 		add_child(hud)
@@ -182,6 +185,42 @@ func spawn_pickup(kind: String, pos: Vector3) -> void:
 	var pk := Pickup.new()
 	world.add_child(pk)
 	pk.setup(kind, pos)
+
+
+## Sandbox: spawn an enemy, prop or pickup at a point (yaw = which way an enemy faces).
+func spawn_thing(kind: String, pos: Vector3, yaw := 0.0) -> void:
+	if world == null:
+		return
+	pos.y = 0.0
+	match kind:
+		"warden", "husk":
+			var en := Enemy.new()
+			world.add_child(en)
+			en.setup(kind, pos)
+			en.model.rotation.y = yaw
+		"health", "armor", "ammo", "grenade":
+			spawn_pickup(kind, pos)
+		_:
+			if not Prop.KINDS.has(kind):
+				return
+			var p := Prop.new()
+			world.add_child(p)
+			p.setup(kind, pos)
+	G.fx.sparks(pos + Vector3(0, 0.6, 0), Vector3.UP, 10)
+
+
+## Sandbox: remove every enemy, physics prop, ragdoll, gib and grenade.
+func clear_all() -> void:
+	for e in G.enemies:
+		if is_instance_valid(e):
+			e.queue_free()
+	G.enemies.clear()
+	for n in get_tree().get_nodes_in_group("physics"):
+		if n is Prop or n is RagdollPart or n is Grenade:
+			n.queue_free()
+	for n in world.get_children():
+		if n is Ragdoll or n is RagdollPart:
+			n.queue_free()
 
 
 ## Wake up enemies within earshot.
@@ -232,8 +271,13 @@ func explode(pos: Vector3, radius: float, dmg: float) -> void:
 
 # ----------------------------------------------------------- game flow ----
 
-func start_game() -> void:
-	_load_world(true)
+func start_game(level_id := "") -> void:
+	if level_id != "":
+		current_level = level_id
+	G.god = false
+	G.inf_ammo = false
+	G.ai_off = false
+	_load_world(true, current_level)
 	state = "play"
 	play_time = 0.0
 	deaths = 0
@@ -244,10 +288,11 @@ func start_game() -> void:
 	opt_layer.visible = false
 	if not G.touch_mode:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	hud.chapter("HELIX PROTOCOL", "CHAPTER 1  -  CONTAINMENT BREACH")
+	hud.chapter(level_def.title, level_def.subtitle)
+	var objective: String = level_def.objective
 	get_tree().create_timer(6.5, false).timeout.connect(func():
 		if hud and state == "play":
-			hud.message("OBJECTIVE: REACH THE EVAC LIFT"))
+			hud.message(objective))
 
 
 func to_menu() -> void:
@@ -257,6 +302,9 @@ func to_menu() -> void:
 
 func _show_menu() -> void:
 	state = "menu"
+	if level_box:
+		level_box.visible = false
+		menu_box.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	menu_layer.visible = true
 	pause_layer.visible = false
@@ -272,7 +320,7 @@ func _save_checkpoint(pos: Vector3, yaw: float) -> void:
 func check_checkpoint(c: Vector2i) -> void:
 	if state != "play":
 		return
-	for cp in CHECKPOINTS:
+	for cp in level_def.checkpoints:
 		if int(cp[0]) > cp_tier and (cp[1] as Array).has(c):
 			cp_tier = cp[0]
 			var sc: Vector2i = cp[2]
@@ -337,6 +385,9 @@ func level_complete() -> void:
 func toggle_pause() -> void:
 	if state != "play":
 		return
+	if hud and hud.spawn_menu_open():
+		hud.toggle_spawn_menu()
+		return
 	var p := not get_tree().paused
 	get_tree().paused = p
 	pause_layer.visible = p
@@ -367,7 +418,9 @@ func _notification(what: int) -> void:
 func _unhandled_input(e: InputEvent) -> void:
 	if state != "play":
 		return
-	if e.is_action_pressed("pause"):
+	if e.is_action_pressed("spawn_menu") and level_def.sandbox and hud:
+		hud.toggle_spawn_menu()
+	elif e.is_action_pressed("pause"):
 		if opt_layer.visible:
 			_close_options()
 		else:
@@ -392,6 +445,7 @@ func _process(dt: float) -> void:
 		menu_title.position = Vector2(70, vs.y * 0.16)
 		menu_sub.position = Vector2(78, vs.y * 0.16 + 96)
 		menu_box.position = Vector2(64, vs.y - menu_box.size.y - 50)
+		level_box.position = Vector2(64, vs.y - level_box.size.y - 40)
 	if pause_layer.visible:
 		pause_box.position = Vector2(64, vs.y - pause_box.size.y - 50)
 	if opt_layer.visible:
@@ -437,10 +491,38 @@ func _build_menu() -> void:
 	menu_layer.add_child(menu_sub)
 	menu_box = VBoxContainer.new()
 	menu_layer.add_child(menu_box)
-	_button(menu_box, "NEW GAME", start_game)
+	_button(menu_box, "PLAY", _show_levels)
 	_button(menu_box, "OPTIONS", func(): _open_options("menu"))
 	if not OS.has_feature("ios") and not OS.has_feature("web"):
 		_button(menu_box, "QUIT", func(): get_tree().quit())
+	# level select
+	level_box = VBoxContainer.new()
+	level_box.visible = false
+	level_box.add_theme_constant_override("separation", 2)
+	menu_layer.add_child(level_box)
+	level_box.add_child(_menu_label("SELECT LEVEL", 30, Color(0.88, 0.94, 0.92)))
+	for id in Levels.ORDER:
+		var d: Dictionary = Levels.DEFS[id]
+		var b := Button.new()
+		b.text = d.menu_name
+		b.name = "level_" + id
+		Hud.style_button(b, 28)
+		b.pressed.connect(func(): start_game(id))
+		level_box.add_child(b)
+		var bl := _menu_label("      " + str(d.blurb), 17, Color(0.55, 0.95, 0.85))
+		level_box.add_child(bl)
+	var back := Button.new()
+	back.text = "BACK"
+	Hud.style_button(back, 24)
+	back.pressed.connect(func():
+		level_box.visible = false
+		menu_box.visible = true)
+	level_box.add_child(back)
+
+
+func _show_levels() -> void:
+	menu_box.visible = false
+	level_box.visible = true
 
 
 func _build_pause() -> void:
@@ -456,7 +538,7 @@ func _build_pause() -> void:
 	pause_layer.add_child(pause_box)
 	_button(pause_box, "RESUME", toggle_pause)
 	_button(pause_box, "OPTIONS", func(): _open_options("pause"))
-	_button(pause_box, "RESTART CHAPTER", start_game)
+	_button(pause_box, "RESTART LEVEL", func(): start_game())
 	_button(pause_box, "MAIN MENU", to_menu)
 
 

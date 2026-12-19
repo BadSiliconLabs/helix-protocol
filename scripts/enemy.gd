@@ -241,7 +241,7 @@ func _physics_process(dt: float) -> void:
 			_relight()
 	if not alive:
 		return
-	if not G.alive_player():
+	if not G.alive_player() or G.ai_off:
 		velocity = Vector3(0, velocity.y - 15.0 * dt, 0)
 		move_and_slide()
 		return

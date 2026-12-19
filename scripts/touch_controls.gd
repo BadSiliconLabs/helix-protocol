@@ -47,6 +47,8 @@ func _layout() -> void:
 		"restart": [Vector2(s.x - 135, 50), 34.0, "SURE?" if restart_armed > 0.0 else "RESTART"],
 		"pause": [Vector2(s.x - 50, 50), 34.0, "II"],
 	}
+	if G.main and G.main.level_def.sandbox:
+		buttons["spawn"] = [Vector2(s.x - 220, 50), 34.0, "SPAWN"]
 
 
 func _reload_label(pl: Player) -> String:
@@ -121,6 +123,9 @@ func _down(i: int, p: Vector2) -> void:
 							G.hud.message("TAP RESTART AGAIN TO CONFIRM")
 				"pause":
 					G.main.toggle_pause()
+				"spawn":
+					if G.hud:
+						G.hud.toggle_spawn_menu()
 			return
 	if p.x < get_viewport_rect().size.x * 0.42 and joy_id == -1:
 		joy_id = i
@@ -196,7 +201,7 @@ func _draw() -> void:
 		draw_circle(c, r, Color(col, 0.3) if held else Color(0, 0, 0, 0.28))
 		draw_arc(c, r, 0, TAU, 40, Color(col, 0.55), 3.0)
 		var fs := int((22 if r > 60 * sc else 15) * sc)
-		if bname == "restart" or bname == "pause":
-			fs = 12 if bname == "restart" else 15
+		if bname == "restart" or bname == "pause" or bname == "spawn":
+			fs = 15 if bname == "pause" else 12
 		var label: String = b[2]
 		draw_string(font, c + Vector2(-r, fs * 0.35), label, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, fs, Color(col, 0.9))

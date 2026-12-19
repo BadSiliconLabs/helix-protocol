@@ -1,0 +1,118 @@
+class_name Levels
+extends RefCounted
+## Level definitions. Each level is an ASCII map (legend in level.gd) plus
+## seeded clutter, hand-placed props, checkpoints and presentation text.
+##
+##   clutter:     [[x0, z0, x1, z1, [[kind, count], ...]], ...]
+##   extra:       [[prop kind, cell], ...]
+##   checkpoints: [[tier, trigger cells, spawn cell, facing yaw], ...]
+##   spawners:    [[thing, cell, facing direction], ...]  (sandbox consoles)
+
+const ORDER := ["ch1", "sandbox"]
+
+const DEFS := {
+	"ch1": {
+		"title": "HELIX PROTOCOL",
+		"subtitle": "CHAPTER 1  -  CONTAINMENT BREACH",
+		"menu_name": "CHAPTER 1:  CONTAINMENT BREACH",
+		"blurb": "Fight out of the Sector 7 labs to the evac lift.",
+		"objective": "OBJECTIVE: REACH THE EVAC LIFT",
+		"start_yaw": -PI * 0.5,
+		"sandbox": false,
+		"map": [
+			"TTTTTTTTTTTTTTTTTTTT#####################MMMMMMM",
+			"T..L....T...+..L...T#,,,,,,,,,,,,,,,,,,,,MMMMMMM",
+			"T.......T.........aT#,,,b,,,,,,,,,,,,w,,,MMMMMMM",
+			"T..h....D....h.....D,,,,,,,,c,,,,,,,,,,,,MMMMMMM",
+			"T.......T.........+T#,,,,,,,,,,,,,,,,,,,,MMMMMMM",
+			"TTTTDTTTT..........T#,,,,b,,,,,,,,,,,,,,,D..L.MM",
+			"T.......T....L.....T#,,,,n,,,,,,w,,,,,,,,M....MM",
+			"T..*....T...S.....hT#,,,,,,,,,,,,,,,,,,,,MMM..MM",
+			"T.......D..........D,,,,,,,,,,,c,,,,,,,,,MMMw.MM",
+			"T..L....T.....n....T#,,,,,,b,,,,,,,,,w,,,MMML.MM",
+			"T.......T....a.....T#,,,,,,,,,,,,,,,,,,,,MMM..MM",
+			"TTTTDTTTTTTTTTTTTTTT#,,,,,,,,,,,,,,,,,,,,MMM..MM",
+			"####.######################,,,,##########MMM..MM",
+			"####.######################DDDD######MMMMMMM..MM",
+			"####.###############..c.....L.....cc#MMMMMMM..MM",
+			"####L###############........w......c#MMMMMMMDDMM",
+			"TTTTDTTTTTTT########.cc.............#M.........M",
+			"T..........T########.c....bb....c...#M..L...L..M",
+			"T..L....L..T########...L.......L....#M....w....M",
+			"T........n.T########....cc....w.....#M.b.....b.M",
+			"T...+......T########....cc.........h#M..h...h..M",
+			"T..........TMMMMMMM#..b......cc.....#M.n..+....M",
+			"T....P.....D..KL...D........wcc.....#MMMM.L.MMMM",
+			"T..........D.......D..n...........a.#MMMM...MMMM",
+			"T..........TMMMMMMM#...L...bc..L....#MMMMXXXMMMM",
+			"T..........T########.cc.........w...#MMMMMMMMMMM",
+			"T..L....L..T########.c..b.....cc....#MMMMMMMMMMM",
+			"T...a......T########....h......c..G.#MMMMMMMMMMM",
+			"T..........T########...L.......*L...#MMMMMMMMMMM",
+			"TTTTTTTTTTTT########################MMMMMMMMMMMM",
+		],
+		"clutter": [
+			[1, 1, 18, 10, [["desk", 6], ["chair", 7], ["cabinet", 4], ["cardboard", 4], ["can", 3]]],
+			[1, 17, 10, 28, [["desk", 2], ["chair", 3], ["cabinet", 3], ["can", 4], ["cardboard", 2]]],
+			[20, 14, 35, 28, [["cardboard", 8], ["pipe", 5], ["block", 7], ["can", 5], ["saw", 5]]],
+			[21, 1, 40, 11, [["block", 8], ["pipe", 4], ["can", 4], ["cardboard", 2], ["saw", 3]]],
+			[38, 16, 46, 21, [["cabinet", 2], ["cardboard", 3], ["block", 2], ["saw", 2]]],
+		],
+		"extra": [["saw", Vector2i(16, 23)], ["saw", Vector2i(17, 22)], ["saw", Vector2i(13, 23)]],
+		"checkpoints": [
+			[1, [Vector2i(20, 22), Vector2i(20, 23)], Vector2i(21, 22), -PI * 0.5],
+			[2, [Vector2i(27, 12), Vector2i(28, 12), Vector2i(29, 12), Vector2i(30, 12)], Vector2i(28, 11), 0.0],
+			[2, [Vector2i(20, 3)], Vector2i(21, 3), -PI * 0.5],
+			[2, [Vector2i(20, 8)], Vector2i(21, 8), -PI * 0.5],
+			[3, [Vector2i(42, 5), Vector2i(43, 5)], Vector2i(43, 5), -PI * 0.5],
+		],
+		"spawners": [],
+	},
+	"sandbox": {
+		"title": "SANDBOX",
+		"subtitle": "TEST CHAMBER  -  SHOOT A CONSOLE BUTTON TO SPAWN",
+		"menu_name": "SANDBOX:  TEST CHAMBER",
+		"blurb": "Every weapon, spawner consoles and a spawn menu. No objective.",
+		"objective": "TAP SPAWN FOR THE SPAWN MENU",
+		"start_yaw": PI,
+		"sandbox": true,
+		"map": [
+			"##########################",
+			"#........................#",
+			"#..L.....L......L.....L..#",
+			"#+.......................#",
+			"#*...M..........M........#",
+			"#a..........P............#",
+			"#n...M..........M........#",
+			"#+.......................#",
+			"#..L.....L......L.....L..#",
+			"#........................#",
+			"#####DD#########DD########",
+			"#,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"#,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"#,,,b,,,,,,,,,,,,,,,,c,,,#",
+			"#,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"#,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"#,,,,,,,,,c,,,,,b,,,,,,,,#",
+			"#,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"#,,,b,,,,,,,,,,,,,,,,,,,,#",
+			"##########################",
+		],
+		"clutter": [
+			[1, 11, 24, 18, [["block", 6], ["pipe", 4], ["can", 5], ["saw", 4], ["cardboard", 4]]],
+			[2, 1, 24, 9, [["cardboard", 3], ["can", 3]]],
+		],
+		"extra": [["saw", Vector2i(10, 6)], ["saw", Vector2i(11, 7)], ["saw", Vector2i(13, 7)]],
+		"checkpoints": [],
+		"spawners": [
+			["warden", Vector2i(2, 1), Vector2i(0, 1)],
+			["husk", Vector2i(5, 1), Vector2i(0, 1)],
+			["crate", Vector2i(8, 1), Vector2i(0, 1)],
+			["barrel", Vector2i(11, 1), Vector2i(0, 1)],
+			["saw", Vector2i(14, 1), Vector2i(0, 1)],
+			["cardboard", Vector2i(17, 1), Vector2i(0, 1)],
+			["cabinet", Vector2i(20, 1), Vector2i(0, 1)],
+			["desk", Vector2i(23, 1), Vector2i(0, 1)],
+		],
+	},
+}

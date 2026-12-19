@@ -20,50 +20,6 @@ const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 const DIRS8 := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
 	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
 
-## Loose physics clutter per area: [x0, z0, x1, z1, [[kind, count], ...]].
-## Cells are picked with a fixed seed, so the layout is the same every run.
-const CLUTTER := [
-	[1, 1, 18, 10, [["desk", 6], ["chair", 7], ["cabinet", 4], ["cardboard", 4], ["can", 3]]],
-	[1, 17, 10, 28, [["desk", 2], ["chair", 3], ["cabinet", 3], ["can", 4], ["cardboard", 2]]],
-	[20, 14, 35, 28, [["cardboard", 8], ["pipe", 5], ["block", 7], ["can", 5], ["saw", 5]]],
-	[21, 1, 40, 11, [["block", 8], ["pipe", 4], ["can", 4], ["cardboard", 2], ["saw", 3]]],
-	[38, 16, 46, 21, [["cabinet", 2], ["cardboard", 3], ["block", 2], ["saw", 2]]],
-]
-## Hand-placed props: sawblades waiting next to the Kinetic Tether pickup.
-const EXTRA_PROPS := [["saw", Vector2i(16, 23)], ["saw", Vector2i(17, 22)], ["saw", Vector2i(13, 23)]]
-
-const MAP := [
-	"TTTTTTTTTTTTTTTTTTTT#####################MMMMMMM",
-	"T..L....T...+..L...T#,,,,,,,,,,,,,,,,,,,,MMMMMMM",
-	"T.......T.........aT#,,,b,,,,,,,,,,,,w,,,MMMMMMM",
-	"T..h....D....h.....D,,,,,,,,c,,,,,,,,,,,,MMMMMMM",
-	"T.......T.........+T#,,,,,,,,,,,,,,,,,,,,MMMMMMM",
-	"TTTTDTTTT..........T#,,,,b,,,,,,,,,,,,,,,D..L.MM",
-	"T.......T....L.....T#,,,,n,,,,,,w,,,,,,,,M....MM",
-	"T..*....T...S.....hT#,,,,,,,,,,,,,,,,,,,,MMM..MM",
-	"T.......D..........D,,,,,,,,,,,c,,,,,,,,,MMMw.MM",
-	"T..L....T.....n....T#,,,,,,b,,,,,,,,,w,,,MMML.MM",
-	"T.......T....a.....T#,,,,,,,,,,,,,,,,,,,,MMM..MM",
-	"TTTTDTTTTTTTTTTTTTTT#,,,,,,,,,,,,,,,,,,,,MMM..MM",
-	"####.######################,,,,##########MMM..MM",
-	"####.######################DDDD######MMMMMMM..MM",
-	"####.###############..c.....L.....cc#MMMMMMM..MM",
-	"####L###############........w......c#MMMMMMMDDMM",
-	"TTTTDTTTTTTT########.cc.............#M.........M",
-	"T..........T########.c....bb....c...#M..L...L..M",
-	"T..L....L..T########...L.......L....#M....w....M",
-	"T........n.T########....cc....w.....#M.b.....b.M",
-	"T...+......T########....cc.........h#M..h...h..M",
-	"T..........TMMMMMMM#..b......cc.....#M.n..+....M",
-	"T....P.....D..KL...D........wcc.....#MMMM.L.MMMM",
-	"T..........D.......D..n...........a.#MMMM...MMMM",
-	"T..........TMMMMMMM#...L...bc..L....#MMMMXXXMMMM",
-	"T..........T########.cc.........w...#MMMMMMMMMMM",
-	"T..L....L..T########.c..b.....cc....#MMMMMMMMMMM",
-	"T...a......T########....h......c..G.#MMMMMMMMMMM",
-	"T..........T########...L.......*L...#MMMMMMMMMMM",
-	"TTTTTTTTTTTT########################MMMMMMMMMMMM",
-]
 
 var w := 0
 var h := 0
@@ -76,6 +32,8 @@ var flow := PackedInt32Array()
 var dyn := PackedColorArray()
 var _flow_cell := Vector2i(-999, -999)
 var _sts := {}
+## the level definition this was built from (see Levels.DEFS)
+var def: Dictionary = Levels.DEFS["ch1"]
 
 
 # ------------------------------------------------------------- queries ----
@@ -109,7 +67,8 @@ func world_to_cell(p: Vector3) -> Vector2i:
 
 # --------------------------------------------------------------- build ----
 
-func build() -> void:
+func build(d: Dictionary = Levels.DEFS["ch1"]) -> void:
+	def = d
 	_parse()
 	_clutter()
 	_build_mesh()
@@ -120,11 +79,12 @@ func build() -> void:
 
 
 func _parse() -> void:
-	h = MAP.size()
-	for r in MAP:
+	var map: Array = def.map
+	h = map.size()
+	for r in map:
 		w = maxi(w, (r as String).length())
 	for z in h:
-		var row: String = MAP[z]
+		var row: String = map[z]
 		while row.length() < w:
 			row += " "
 		grid.append(row)
@@ -178,13 +138,13 @@ func _parse() -> void:
 
 
 func _clutter() -> void:
-	for ep in EXTRA_PROPS:
+	for ep in def.extra:
 		var ec: Vector2i = ep[1]
 		spawns.props.append([ep[0], cell_center(ec.x, ec.y)])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7741
 	var used := {}
-	for area in CLUTTER:
+	for area in def.clutter:
 		var cells: Array[Vector2i] = []
 		for z in range(area[1], area[3] + 1):
 			for x in range(area[0], area[2] + 1):

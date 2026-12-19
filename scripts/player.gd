@@ -409,7 +409,8 @@ func _weapons(dt: float) -> void:
 
 
 func _fire(w: Dictionary, d: Dictionary) -> void:
-	w.mag -= 1
+	if not G.inf_ammo:
+		w.mag -= 1
 	fire_cd = d.rate
 	G.sfx.play(d.snd, null, -3.0, 0.06)
 	kick = 1.0
@@ -457,7 +458,8 @@ func _fire(w: Dictionary, d: Dictionary) -> void:
 
 
 func _throw() -> void:
-	grenades -= 1
+	if not G.inf_ammo:
+		grenades -= 1
 	throw_cd = 0.9
 	reloading = 0.0
 	switch_t = 0.3
@@ -729,8 +731,19 @@ func _update_beam(dt: float) -> void:
 		(m[0] as ShaderMaterial).set_shader_parameter("tint", (m[1] as Color) * pulse)
 
 
+## Sandbox loadout: every weapon, full ammo, max grenades.
+func give_all() -> void:
+	for k in ORDER:
+		var w: Dictionary = weapons[k]
+		w.owned = true
+		w.mag = max(0, int(WDEF[k].mag))
+		w.reserve = WDEF[k].max
+	grenades = MAX_GRENADES
+	_show_weapon()
+
+
 func take_damage(amount: float, from: Vector3) -> void:
-	if not alive or frozen:
+	if not alive or frozen or G.god:
 		return
 	var a := amount
 	if armor > 0.0:

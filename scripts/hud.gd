@@ -32,6 +32,15 @@ var hm_t := 0.0
 var hm_kill := false
 var hm_head := false
 var heart_t := 0.0
+# sandbox spawn menu
+const SPAWN_ITEMS := [["WARDEN", "warden"], ["HUSK", "husk"], ["CRATE", "crate"], ["BARREL", "barrel"],
+	["SAWBLADE", "saw"], ["CARDBOARD", "cardboard"], ["CABINET", "cabinet"], ["DESK", "desk"],
+	["CHAIR", "chair"], ["PIPE", "pipe"], ["CINDER BLOCK", "block"], ["PAINT CAN", "can"],
+	["MEDKIT", "health"], ["SUIT CELL", "armor"], ["AMMO", "ammo"], ["GRENADES", "grenade"]]
+var spawn_panel: Control
+var spawn_at := Vector3.ZERO
+var spawn_yaw := 0.0
+var spawn_n := 0
 
 
 class Crosshair extends Control:
@@ -134,6 +143,8 @@ func _ready() -> void:
 	if G.touch_mode:
 		touch = TouchControls.new()
 		root.add_child(touch)
+	if G.main and G.main.level_def.sandbox:
+		_build_spawn_menu()
 
 
 func _label(fsize: int, col: Color) -> Label:
@@ -179,6 +190,131 @@ func damage(from: Vector3, amount: float) -> void:
 		var p: Player = G.player
 		var local := p.global_transform.basis.inverse() * (from - p.global_position)
 		hits.append([atan2(local.z, local.x), 1.0])
+
+
+# --------------------------------------------------------- spawn menu ----
+
+func _build_spawn_menu() -> void:
+	spawn_panel = Control.new()
+	spawn_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	spawn_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+	spawn_panel.visible = false
+	root.add_child(spawn_panel)
+	var bg := ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.0, 0.03, 0.04, 0.82)
+	spawn_panel.add_child(bg)
+	var vb := VBoxContainer.new()
+	vb.name = "box"
+	vb.position = Vector2(50, 24)
+	vb.add_theme_constant_override("separation", 6)
+	spawn_panel.add_child(vb)
+	var t := _label(34, Color(0.9, 0.95, 0.93))
+	t.text = "SPAWN  -  tap to place where you're aiming"
+	vb.add_child(t)
+	var grid := GridContainer.new()
+	grid.name = "grid"
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 8)
+	vb.add_child(grid)
+	for it in SPAWN_ITEMS:
+		var b := _spawn_button(it[0])
+		var kind: String = it[1]
+		b.pressed.connect(func(): spawn(kind))
+		grid.add_child(b)
+	var tg := GridContainer.new()
+	tg.columns = 3
+	tg.add_theme_constant_override("h_separation", 24)
+	vb.add_child(tg)
+	for opt in [["GOD MODE", "god"], ["INFINITE AMMO", "inf_ammo"], ["ENEMY AI OFF", "ai_off"]]:
+		var c := CheckButton.new()
+		c.text = opt[0]
+		c.name = "toggle_" + str(opt[1])
+		c.focus_mode = Control.FOCUS_NONE
+		c.button_pressed = bool(G.get(opt[1]))
+		c.add_theme_font_size_override("font_size", 20)
+		c.add_theme_color_override("font_color", Color(0.75, 0.88, 0.84))
+		c.add_theme_color_override("font_pressed_color", TEAL)
+		c.add_theme_color_override("font_hover_pressed_color", TEAL)
+		var key: String = opt[1]
+		c.toggled.connect(func(on: bool): G.set(key, on))
+		tg.add_child(c)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	vb.add_child(row)
+	for act in [["GIVE ALL WEAPONS", func():
+			if G.alive_player():
+				G.player.give_all()
+				message("ALL WEAPONS")],
+			["CLEAR ALL", func():
+				G.main.clear_all()
+				message("CLEARED")],
+			["CLOSE", func(): toggle_spawn_menu()]]:
+		var b := _spawn_button(act[0])
+		b.pressed.connect(act[1])
+		row.add_child(b)
+
+
+func _spawn_button(text: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(250, 52)
+	b.add_theme_font_size_override("font_size", 20)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.12, 0.13, 0.9)
+	sb.border_color = Color(0.35, 0.7, 0.62)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(6)
+	b.add_theme_stylebox_override("normal", sb)
+	var sh := sb.duplicate() as StyleBoxFlat
+	sh.bg_color = Color(0.12, 0.26, 0.26, 0.95)
+	b.add_theme_stylebox_override("hover", sh)
+	b.add_theme_stylebox_override("pressed", sh)
+	b.add_theme_color_override("font_color", Color(0.8, 0.95, 0.9))
+	return b
+
+
+func spawn_menu_open() -> bool:
+	return spawn_panel != null and spawn_panel.visible
+
+
+func toggle_spawn_menu() -> void:
+	if spawn_panel == null or not G.alive_player():
+		return
+	var open := not spawn_panel.visible
+	if open:
+		# remember where the player is aiming: things spawn there
+		var p: Player = G.player
+		var o := p.cam.global_position
+		var fwd := -p.cam.global_transform.basis.z
+		var q := PhysicsRayQueryParameters3D.create(o, o + fwd * 25.0, G.L_WORLD | G.L_PROP | G.L_DEBRIS)
+		var r := p.get_world_3d().direct_space_state.intersect_ray(q)
+		spawn_at = (r.position as Vector3) - fwd * 0.7 if not r.is_empty() else o + fwd * 8.0
+		var flat := Vector3(spawn_at.x - p.global_position.x, 0, spawn_at.z - p.global_position.z)
+		if flat.length() < 1.5:
+			spawn_at = p.global_position + Vector3(fwd.x, 0, fwd.z).normalized() * 1.5
+		spawn_yaw = atan2(fwd.x, fwd.z)
+		spawn_n = 0
+	spawn_panel.visible = open
+	get_tree().paused = open
+	if touch:
+		touch.release_all()
+		touch.visible = not open
+	if open:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif not G.touch_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Spawn one thing at the aim point; repeated spawns spiral outwards a bit.
+func spawn(kind: String) -> void:
+	var a := spawn_n * 2.4
+	var off := Vector3(cos(a), 0, sin(a)) * minf(0.45 * spawn_n, 2.5)
+	spawn_n += 1
+	G.main.spawn_thing(kind, spawn_at + off, spawn_yaw)
+	message("SPAWNED " + kind.to_upper())
 
 
 func hitmarker(kill: bool, head: bool) -> void:
@@ -237,7 +373,7 @@ func _process(dt: float) -> void:
 	if G.touch_mode:
 		hp_panel.position = Vector2(m, 14)
 		ar_panel.position = Vector2(m + hp_panel.size.x + 10, 14)
-		am_panel.position = Vector2(vs.x - am_panel.size.x - 190, 14)
+		am_panel.position = Vector2(vs.x - am_panel.size.x - (275 if spawn_panel else 190), 14)
 	else:
 		hp_panel.position = Vector2(m, vs.y - hp_panel.size.y - m)
 		ar_panel.position = Vector2(m + hp_panel.size.x + 12, vs.y - ar_panel.size.y - m)
@@ -253,7 +389,7 @@ func _process(dt: float) -> void:
 	for h in hits:
 		h[1] = float(h[1]) - dt * 0.9
 	hits = hits.filter(func(h): return float(h[1]) > 0.0)
-	cross.visible = p != null and p.alive and overlay == null
+	cross.visible = p != null and p.alive and overlay == null and not spawn_menu_open()
 	cross.queue_redraw()
 
 	title_t = maxf(0.0, title_t - dt)
@@ -308,7 +444,7 @@ func _screen(head: String, body: String, tint: Color, buttons: Array) -> void:
 func show_death() -> void:
 	_screen("YOU HAVE DIED", "Subject vitals lost.", Color(0.25, 0.0, 0.0, 0.55), [
 		["RESPAWN AT CHECKPOINT", func(): G.main.respawn()],
-		["RESTART CHAPTER", func(): G.main.start_game()],
+		["RESTART LEVEL", func(): G.main.start_game()],
 		["MAIN MENU", func(): G.main.to_menu()],
 	])
 
