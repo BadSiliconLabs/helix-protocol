@@ -47,8 +47,9 @@ func _layout() -> void:
 		"restart": [Vector2(s.x - 135, 50), 34.0, "SURE?" if restart_armed > 0.0 else "RESTART"],
 		"pause": [Vector2(s.x - 50, 50), 34.0, "II"],
 	}
+	buttons["inv"] = [Vector2(s.x - 220, 50), 34.0, "INV"]
 	if G.main and G.main.level_def.sandbox:
-		buttons["spawn"] = [Vector2(s.x - 220, 50), 34.0, "SPAWN"]
+		buttons["spawn"] = [Vector2(s.x - 305, 50), 34.0, "SPAWN"]
 	# active mutations get their own buttons
 	if pl:
 		var slots_pos := [Vector2(s.x - 330 * k, s.y - 345 * k), Vector2(s.x - 450 * k, s.y - 300 * k), Vector2(s.x - 455 * k, s.y - 180 * k)]
@@ -59,13 +60,18 @@ func _layout() -> void:
 				n += 1
 		# context button: sequence at a Helix station / swap weapons
 		if pl.context != "":
-			buttons["use"] = [Vector2(s.x * 0.5, s.y - 150), 58.0 * k, "SEQUENCE" if pl.context == "helix" else "SWAP"]
+			buttons["use"] = [Vector2(s.x * 0.5, s.y - 150), 58.0 * k, {"helix": "SEQUENCE", "swap": "SWAP", "store": "STORE"}.get(pl.context, "USE")]
 
 
 func _reload_label(pl: Player) -> String:
 	if pl and pl.cur == "tether":
 		return "DROP" if pl.held_body != null else "GRAB"
 	return "RELOAD"
+
+
+func pl2_armed() -> bool:
+	var p := _player()
+	return p != null and p.lance_armed
 
 
 func _player() -> Player:
@@ -142,6 +148,9 @@ func _down(i: int, p: Vector2) -> void:
 				"use":
 					if pl:
 						pl.want_use = true
+				"inv":
+					if G.hud:
+						G.hud.toggle_inventory()
 				"ab_graft", "ab_lance", "ab_slow":
 					if pl:
 						pl.want_ability = str(bname).substr(3)
@@ -221,7 +230,8 @@ func _draw() -> void:
 			col = Color(0.75, 0.6, 1.0)
 		elif bname == "use":
 			col = Color(0.6, 1.0, 0.75)
-		draw_circle(c, r, Color(col, 0.3) if held else Color(0, 0, 0, 0.28))
+		var lit: bool = held or (bname == "ab_lance" and pl2_armed())
+		draw_circle(c, r, Color(col, 0.35) if lit else Color(0, 0, 0, 0.28))
 		draw_arc(c, r, 0, TAU, 40, Color(col, 0.55), 3.0)
 		# ability cooldown: dark wedge + shrinking ring
 		var pl2 := _player()
@@ -233,7 +243,7 @@ func _draw() -> void:
 				draw_circle(c, r, Color(0, 0, 0, 0.45))
 				draw_arc(c, r + 4.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - cdv / full), 32, Color(col, 0.9), 4.0)
 		var fs := int((22 if r > 60 * sc else 15) * sc)
-		if bname == "restart" or bname == "pause" or bname == "spawn":
+		if bname == "restart" or bname == "pause" or bname == "spawn" or bname == "inv":
 			fs = 15 if bname == "pause" else 12
 		var label: String = b[2]
 		draw_string(font, c + Vector2(-r, fs * 0.35), label, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, fs, Color(col, 0.9))

@@ -55,8 +55,8 @@ The game's gimmick: **edit your own DNA mid-run**.
 | Mutation | | What it does |
 |---|---|---|
 | Kinetic Graft | active (GRAFT / F) | integrated tether: grab and launch objects while holding any gun; uses no slot |
-| Ocular Lance | active (LANCE / V) | huge single beam from your eye that pierces enemies; 8 s recharge |
-| Reflex Overclock | active (SLOW / C) | 4 s of bullet time; you move and shoot at full speed |
+| Ocular Lance | active (LANCE / V) | arm it, then FIRE: huge piercing beam from your eye; 8 s recharge |
+| Reflex Overclock | active (SLOW / C) | 7 s of bullet time at 1/5 speed; you move and shoot at full speed |
 | Storage Gland | passive, x2 | +1 inventory slot |
 | Spring Tendons | passive | double jump |
 | Hollow Bones | passive | much higher jump |
@@ -70,10 +70,16 @@ The game's gimmick: **edit your own DNA mid-run**.
 
 ### Inventory
 
-You carry **2 weapons** (Storage Gland adds more). With a free slot, walking over a weapon picks it
-up. When you're full, a **SWAP** button (E on desktop) trades the weapon in your hands for the one on
-the floor; the old one drops at your feet. The Kinetic Tether item takes a slot, but the Kinetic
-Graft mutation does not.
+You have **4 slots** shared by weapons and small objects (Storage Gland adds more). The **INV**
+button (I on desktop) opens the inventory: tap a slot to use it, DROP to put it on the floor, and
+your genome is listed underneath.
+
+- **Weapons:** walking over one fills a free slot. When you're full, a **SWAP** button (E) trades the
+  gun in your hands for the one on the floor.
+- **Small objects** (paint cans, cinder blocks, pipes, boxes, **sawblades**): look at one, or hold it
+  with the tether, and tap **STORE** (E). Select its slot to take it out (it's held in front of
+  you) and **FIRE throws it**; stored sawblades come out spinning.
+- The Kinetic Tether item takes a slot, but the Kinetic Graft mutation does not.
 
 ## Levels
 
@@ -101,7 +107,8 @@ another one is mostly drawing a new map.
 | FIRE (right, and a second one on the left) | Hold to shoot with either thumb. You can drag on it to aim while firing. |
 | JUMP / RELOAD / SWAP | Jump, reload, next weapon. With the Kinetic Tether, RELOAD becomes GRAB / DROP. |
 | NADE | Throw a grenade (the label shows how many you have) |
-| SEQUENCE / SWAP (center) | Appears at a Helix station, or on a weapon when your inventory is full |
+| SEQUENCE / SWAP / STORE (center) | Appears at a Helix station, on a weapon when you're full, or on a small object |
+| INV (top right) | Inventory screen |
 | GRAFT / LANCE / SLOW | Active mutation abilities (appear once you have them) |
 | RESTART (top right) | Restart the level (tap twice to confirm) |
 | SPAWN (top right, sandbox only) | Open the spawn menu |
@@ -109,7 +116,7 @@ another one is mostly drawing a new map.
 
 **Keyboard and mouse (desktop testing)**: WASD to move, mouse to look, left click to fire,
 Space to jump, Shift to sprint, R to reload, Q / mouse wheel / 1-2-3 to switch weapons,
-G to throw a grenade, E to sequence/swap, T or right click to GRAB with the tether, F/V/C for abilities, 4 to select the tether, Esc to pause. Click the game window to capture the mouse.
+G to throw a grenade, E to sequence/swap/store, I for inventory, T or right click to GRAB with the tether, F/V/C for abilities, 4 to select the tether, Esc to pause. Click the game window to capture the mouse.
 
 ## Running it
 

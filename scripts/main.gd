@@ -77,6 +77,7 @@ func _setup_input() -> void:
 	_add_action("ability_slow", [KEY_C])
 	_add_action("slot4", [KEY_4])
 	_add_action("spawn_menu", [KEY_TAB, KEY_B])
+	_add_action("inventory", [KEY_I])
 	_add_action("fire", [KEY_CTRL], MOUSE_BUTTON_LEFT)
 	_add_action("next_weapon", [KEY_Q], MOUSE_BUTTON_WHEEL_UP)
 	_add_action("slot1", [KEY_1])
@@ -204,8 +205,8 @@ var slow_real_t := 0.0
 
 func start_slowmo(secs: float) -> void:
 	slow_real_t = secs
-	Engine.time_scale = 0.35
-	AudioServer.playback_speed_scale = 0.6
+	Engine.time_scale = 0.2
+	AudioServer.playback_speed_scale = 0.5
 	G.sfx.play("slowmo_in", null, -2.0, 0.0)
 
 
@@ -420,6 +421,9 @@ func toggle_pause() -> void:
 	if hud and hud.helix_open():
 		hud.close_helix()
 		return
+	if hud and hud.inventory_open():
+		hud.close_inventory()
+		return
 	var p := not get_tree().paused
 	get_tree().paused = p
 	pause_layer.visible = p
@@ -452,6 +456,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if e.is_action_pressed("spawn_menu") and level_def.sandbox and hud:
 		hud.toggle_spawn_menu()
+	elif e.is_action_pressed("inventory") and hud:
+		hud.toggle_inventory()
 	elif e.is_action_pressed("pause"):
 		if opt_layer.visible:
 			_close_options()

@@ -71,11 +71,14 @@ var beam: MeshInstance3D
 var hum: AudioStreamPlayer
 var glow_mats: Array = []
 # --- inventory + the Helix
-const BASE_SLOTS := 2
+const BASE_SLOTS := 4
+## small physics objects that fit in the inventory
+const STORABLE := {"can": "PAINT CAN", "block": "CINDER BLOCK", "pipe": "PIPE", "cardboard": "BOX", "saw": "SAWBLADE"}
 const WEAPON_KINDS := ["pistol", "smg", "shotgun", "tether"]
 const SHORT := {"pistol": "P-9", "smg": "SMG", "shotgun": "BREACHER", "tether": "TETHER"}
 const LANCE_CD := 8.0
-const SLOW_CD := 22.0
+const SLOW_CD := 25.0
+const SLOW_SECS := 7.0
 var slots := BASE_SLOTS
 ## extra slots granted outside the Helix (the sandbox loadout)
 var bonus_slots := 0
@@ -93,6 +96,12 @@ var calm_t := 0.0
 var max_armor := 100.0
 var graft_hold := false
 var reload_total := 1.0
+var lance_armed := false
+## fire must be released before it fires again (after a lance shot / a throw)
+var fire_latch := false
+## inventory slot of the object currently held in your hands (-1 = a weapon)
+var item_out := -1
+var item_prop: RigidBody3D = null
 
 
 func setup(pos: Vector3, facing: float) -> void:
@@ -417,6 +426,19 @@ func _weapons(dt: float) -> void:
 	if switch_t > 0.0:
 		switch_t -= dt
 		return
+	if fire_latch and not firing:
+		fire_latch = false
+	if fire_latch:
+		firing = false
+	if lance_armed and firing:
+		lance_armed = false
+		fire_latch = true
+		_lance()
+		return
+	if item_out >= 0:
+		if firing:
+			_throw_item()
+		return
 	if cur == "tether":
 		if Input.is_action_just_pressed("grab"):
 			want_reload = true
@@ -527,8 +549,167 @@ func _start_reload() -> void:
 func _cycle() -> void:
 	if inv.is_empty():
 		return
-	var i := inv.find(cur)
-	_select(inv[(i + 1) % inv.size()])
+	var i := item_out if item_out >= 0 else inv.find(cur)
+	equip_slot((i + 1) % inv.size())
+
+
+func is_obj(entry: String) -> bool:
+	return entry.begins_with("obj:")
+
+
+func slot_name(entry: String) -> String:
+	return STORABLE.get(entry.substr(4), "?") if is_obj(entry) else str(SHORT[entry])
+
+
+## Put the thing in inventory slot j in your hands.
+func equip_slot(j: int) -> void:
+	if j < 0 or j >= inv.size():
+		return
+	var e: String = inv[j]
+	if is_obj(e):
+		_equip_item(j)
+		return
+	var had_item := item_out >= 0
+	_put_away_item()
+	if e == cur:
+		if had_item:
+			switch_t = 0.25
+			_show_weapon()
+	else:
+		_select(e)
+
+
+func _equip_item(j: int) -> void:
+	if j == item_out:
+		return
+	_put_away_item()
+	if held_body:
+		_drop(false)
+	var kind: String = (inv[j] as String).substr(4)
+	var pr := Prop.new()
+	get_parent().add_child(pr)
+	pr.setup(kind, global_position)
+	pr.global_position = cam.global_position - cam.global_transform.basis.z * 0.9 - cam.global_transform.basis.y * 0.2
+	_grab(pr)
+	hum.stop()
+	item_out = j
+	item_prop = pr
+	vm.visible = false
+	switch_t = 0.2
+	G.sfx.play("switch", null, -6.0)
+
+
+## Back into the inventory (the object stays in its slot).
+func _put_away_item() -> void:
+	if item_out < 0:
+		return
+	if held_body == item_prop:
+		held_body = null
+		graft_hold = false
+	if is_instance_valid(item_prop):
+		item_prop.queue_free()
+	item_prop = null
+	item_out = -1
+	vm.visible = alive
+
+
+func _throw_item() -> void:
+	var pr := item_prop
+	var j := item_out
+	item_out = -1
+	item_prop = null
+	_drop(true)
+	inv.remove_at(j)
+	fire_latch = true
+	kick = 0.8
+	var fwd := -cam.global_transform.basis.z
+	if is_instance_valid(pr):
+		if pr is Prop and (pr as Prop).is_saw:
+			(pr as Prop).launch_saw(fwd, 24.0)
+		else:
+			pr.apply_central_impulse(fwd * pr.mass * minf(18.0, 140.0 / pr.mass))
+	G.sfx.play("swipe", null, -4.0, 0.1)
+	vm.visible = true
+	switch_t = 0.3
+	_show_weapon()
+
+
+## The storable object you're looking at: forgiving, because small things
+## like a sawblade lying flat are only a few centimetres tall.
+func _storable_in_view() -> Prop:
+	var o := cam.global_position
+	var fwd := -cam.global_transform.basis.z
+	var best: Prop = null
+	var best_c := 0.0
+	for n in get_tree().get_nodes_in_group("props"):
+		var pr := n as Prop
+		if pr == null or pr.dead or pr.held or not STORABLE.has(pr.kind):
+			continue
+		var to := pr.global_position - o
+		var d := to.length()
+		if d > 2.8:
+			continue
+		var c := fwd.dot(to / d)
+		# within ~25 degrees of the crosshair (wider when it's at your feet)
+		if c > (0.75 if d > 1.8 else 0.55) and c > best_c:
+			var q := PhysicsRayQueryParameters3D.create(o, pr.global_position, G.L_WORLD)
+			if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+				best = pr
+				best_c = c
+	return best
+
+
+## Store a small physics object (the one you're holding, or the one you look at).
+func store_object(pr: Prop) -> bool:
+	if inv.size() >= slots or not is_instance_valid(pr) or not STORABLE.has(pr.kind):
+		return false
+	if held_body == pr:
+		held_body = null
+		graft_hold = false
+		hum.stop()
+		remove_collision_exception_with(pr)
+	inv.append("obj:" + pr.kind)
+	pr.dead = true
+	pr.queue_free()
+	_picked("STORED " + str(STORABLE[pr.kind]) + "  (%d/%d)" % [inv.size(), slots], "pickup")
+	return true
+
+
+## Drop whatever is in slot j onto the floor in front of you.
+func drop_slot(j: int) -> void:
+	if j < 0 or j >= inv.size():
+		return
+	var e: String = inv[j]
+	var fwd := -global_transform.basis.z
+	var at := global_position + Vector3(fwd.x, 0, fwd.z).normalized() * 1.2
+	if is_obj(e):
+		if j == item_out:
+			_put_away_item()
+		elif item_out > j:
+			item_out -= 1
+		inv.remove_at(j)
+		G.main.spawn_thing(e.substr(4), at)
+		return
+	# weapons: always keep at least one
+	var weapons_left := inv.filter(func(x): return not is_obj(x)).size()
+	if weapons_left <= 1:
+		if G.hud:
+			G.hud.message("YOU NEED AT LEAST ONE WEAPON")
+		return
+	if item_out > j:
+		item_out -= 1
+	inv.remove_at(j)
+	weapons[e].owned = false
+	var pk = G.main.spawn_pickup(e, at)
+	if pk:
+		pk.delay = 1.5
+	if e == cur:
+		for x in inv:
+			if not is_obj(x):
+				_drop(false)
+				cur = ""
+				_select(x)
+				break
 
 
 func _select(k: String) -> void:
@@ -721,12 +902,21 @@ func _update_held(dt: float) -> void:
 	if not is_instance_valid(held_body) or held_body.get("dead") == true:
 		held_body = null
 		hum.stop()
+		if item_out >= 0:
+			# the object in your hands broke: it's gone from the inventory too
+			inv.remove_at(item_out)
+			item_out = -1
+			item_prop = null
+			vm.visible = alive
 		return
 	held_t += dt
 	var fwd := -cam.global_transform.basis.z
 	# ragdolls dangle below the held limb, so keep them further out of the face
 	var extra := 1.3 if held_body is RagdollPart else 0.0
 	var hold := cam.global_position + fwd * (1.0 + held_r + extra)
+	if item_out >= 0:
+		# carried in your hands: closer and a little low
+		hold = cam.global_position + fwd * (0.55 + held_r) - cam.global_transform.basis.y * 0.25
 	var to := hold - held_body.global_position
 	if to.length() > 5.0 and held_t > 1.0:
 		_drop(false)
@@ -753,7 +943,7 @@ func _update_beam(dt: float) -> void:
 	elif not tether_ready or held_body != null:
 		tether_hint = false
 	var pulse := 1.0
-	if held_body != null and is_instance_valid(held_body):
+	if held_body != null and is_instance_valid(held_body) and item_out < 0:
 		pulse = 1.35 + 0.25 * sin(Time.get_ticks_msec() * 0.03)
 		var a := flash.global_position
 		var b := held_body.global_position
@@ -773,7 +963,7 @@ func _update_beam(dt: float) -> void:
 ## Sandbox loadout: every weapon, full ammo, max grenades.
 func give_all() -> void:
 	inv = ORDER.duplicate()
-	bonus_slots = ORDER.size() - BASE_SLOTS
+	bonus_slots = ORDER.size()
 	_apply_stats()
 	for k in ORDER:
 		var w: Dictionary = weapons[k]
@@ -813,6 +1003,8 @@ func take_damage(amount: float, from: Vector3) -> void:
 		health = 0.0
 		alive = false
 		touch_fire = false
+		lance_armed = false
+		_put_away_item()
 		_drop(false)
 		vm.visible = false
 		G.main.on_player_died()
@@ -911,6 +1103,16 @@ func _context() -> void:
 			context = "helix"
 			context_target = st
 			break
+	if context == "" and inv.size() < slots and item_out < 0:
+		# STORE: a small object you're holding, or one right in front of you
+		if held_body is Prop and STORABLE.has((held_body as Prop).kind):
+			context = "store"
+			context_target = held_body
+		else:
+			var sp := _storable_in_view()
+			if sp:
+				context = "store"
+				context_target = sp
 	if context == "" and inv.size() >= slots:
 		for pk in get_tree().get_nodes_in_group("pickups"):
 			if not WEAPON_KINDS.has(pk.kind) or weapons[pk.kind].owned or pk.delay > 0.0:
@@ -936,6 +1138,8 @@ func _context() -> void:
 		"swap":
 			swap_for(target.kind)
 			target.queue_free()
+		"store":
+			store_object(target)
 
 
 # ------------------------------------------------------------- the Helix ----
@@ -975,6 +1179,7 @@ func capture_state() -> Dictionary:
 func restore_state(s: Dictionary) -> void:
 	weapons = (s.weapons as Dictionary).duplicate(true)
 	inv = (s.inv as Array).duplicate()
+	item_out = -1
 	mutations = (s.mutations as Dictionary).duplicate()
 	genes = s.genes
 	grenades = s.grenades
@@ -1008,10 +1213,16 @@ func _abilities(dt: float) -> void:
 		"graft":
 			_graft()
 		"lance":
-			_lance()
+			lance_armed = not lance_armed
+			if lance_armed:
+				G.sfx.play("tether_grab", null, -2.0, 0.0)
+				if G.hud:
+					G.hud.message("LANCE ARMED  -  FIRE TO RELEASE")
+			else:
+				G.sfx.play("tether_drop", null, -6.0, 0.0)
 		"slow":
 			ability_cd.slow = SLOW_CD
-			G.main.start_slowmo(4.0)
+			G.main.start_slowmo(SLOW_SECS)
 
 
 ## Kinetic Graft: tap to grab what you look at, tap again to launch it.

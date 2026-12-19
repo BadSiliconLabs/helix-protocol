@@ -127,6 +127,13 @@ func _ready() -> void:
 	var vb: VBoxContainer = G.hud.overlay.get_child(1)
 	var rb: Button = vb.get_child(3)
 	ok(rb.text == "RESPAWN AT CHECKPOINT", "death screen offers checkpoint respawn")
+	await frames(3)
+	var vrect := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	var all_on := true
+	for bi in range(3, vb.get_child_count()):
+		var r2: Rect2 = (vb.get_child(bi) as Control).get_global_rect()
+		all_on = all_on and vrect.encloses(r2)
+	ok(all_on, "every death-screen button is fully on screen")
 	var dc := rb.get_global_rect().get_center()
 	touch(0, dc, true)
 	await frames(2)

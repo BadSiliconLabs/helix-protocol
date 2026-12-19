@@ -52,7 +52,7 @@ func _ready() -> void:
 	ok(p.weapons["pistol"].mag < 15 or p.weapons["pistol"].reserve < 45, "ammo consumed")
 	# pickups / weapons
 	ok(p.try_pickup("shotgun") and p.cur == "shotgun", "shotgun pickup + auto switch")
-	ok(not p.try_pickup("smg"), "smg refused: inventory full (pistol + shotgun = 2 slots)")
+	ok(p.try_pickup("smg"), "smg pickup (3rd of 4 slots)")
 	p.armor = 0
 	ok(p.try_pickup("armor") and p.armor == 25, "armor pickup")
 	# shotgun on a husk

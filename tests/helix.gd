@@ -36,12 +36,28 @@ func _ready() -> void:
 	for e in G.enemies:
 		e.set_physics_process(false)
 	# ---------------------------------------------------------- inventory
-	ok(p.slots == 2 and p.inv == ["pistol"], "start: 2 slots, pistol")
+	ok(p.slots == 4 and p.inv == ["pistol"], "start: 4 shared slots, pistol")
 	ok(p.try_pickup("smg") and p.inv.size() == 2, "SMG fills the 2nd slot")
-	ok(not p.try_pickup("shotgun"), "shotgun refused: inventory full")
 	var spot := lv.cell_center(30, 6)
 	p.global_position = spot
 	p.velocity = Vector3.ZERO
+	# store two small objects by looking at them
+	for kind in ["can", "block"]:
+		var obj := Prop.new()
+		G.main.world.add_child(obj)
+		obj.setup(kind, spot + Vector3(0, 0, -1.6))
+		obj.global_position = spot + Vector3(0, 0.15, -1.6)
+		await wait(0.4)
+		aim_at(p, obj.global_position)
+		await frames(2)
+		ok(p.context == "store", "looking at a %s offers STORE" % kind)
+		p.want_use = true
+		await frames(2)
+		ok(p.inv.has("obj:" + kind) and not is_instance_valid(obj) or obj.is_queued_for_deletion(), "%s stored in the inventory" % kind)
+	ok(p.inv.size() == 4, "inventory full: pistol, SMG, can, block")
+	ok(not p.try_pickup("shotgun"), "shotgun refused: inventory full")
+	p.pitch = 0.0
+	p.head.rotation.x = 0.0
 	var sg: Pickup = G.main.spawn_pickup("shotgun", spot + Vector3(0, 0, -0.5))
 	await frames(3)
 	ok(p.context == "swap", "standing on it offers SWAP")
@@ -52,7 +68,7 @@ func _ready() -> void:
 	await frames(2)
 	var near := func(k): return pickups(k).filter(func(n): return n.global_position.distance_to(p.global_position) < 3.0)
 	ok(near.call(held).size() == 1, "old weapon dropped at your feet")
-	ok(p.inv.size() == 2 and not p.weapons[held].owned, "still 2 items, old weapon no longer owned")
+	ok(p.inv.size() == 4 and not p.weapons[held].owned, "still 4 items, old weapon no longer owned")
 	await wait(0.3)
 	ok(near.call(held).size() == 1, "dropped weapon isn't instantly re-collected")
 
@@ -90,8 +106,41 @@ func _ready() -> void:
 	p._apply_stats()
 	# storage gland
 	p.apply_mutation("storage")
-	ok(p.slots == 3, "Storage Gland: +1 slot")
-	ok(p.try_pickup("tether") and p.inv.size() == 3, "third item fits")
+	ok(p.slots == 5, "Storage Gland: +1 slot")
+	ok(p.try_pickup("tether") and p.inv.size() == 5, "a fifth item fits")
+	# take a stored object out and throw it (open courtyard, facing open space)
+	p.global_position = spot
+	p.velocity = Vector3.ZERO
+	p.yaw = 0.0
+	p.pitch = 0.0
+	await frames(3)
+	var ci := p.inv.find("obj:can")
+	p.equip_slot(ci)
+	await wait(0.4)
+	ok(p.item_out == ci and p.held_body is Prop and (p.held_body as Prop).kind == "can" and not p.vm.visible, "equipping a stored can puts it in your hands")
+	var can_body: RigidBody3D = p.held_body
+	p.touch_fire = true
+	await frames(2)
+	p.touch_fire = false
+	ok(p.item_out == -1 and not p.inv.has("obj:can") and can_body.linear_velocity.length() > 8.0, "FIRE throws it (%.0f m/s) and frees the slot" % can_body.linear_velocity.length())
+	ok(p.vm.visible, "gun back in hand after the throw")
+	# switching away from a held object keeps it stored
+	var bi := p.inv.find("obj:block")
+	p.equip_slot(bi)
+	await wait(0.3)
+	p.equip_slot(p.inv.find(p.cur))
+	await wait(0.3)
+	ok(p.inv.has("obj:block") and p.item_out == -1 and p.held_body == null, "switching back to a gun puts the block away")
+	# inventory screen
+	G.hud.toggle_inventory()
+	ok(G.hud.inventory_open() and get_tree().paused, "inventory screen opens and pauses")
+	var islots: GridContainer = G.hud.inv_panel.find_child("slots", true, false)
+	ok(islots.get_child_count() == p.slots, "shows every slot (%d)" % p.slots)
+	var drop_b: Button = G.hud.inv_panel.find_child("drop_%d" % p.inv.find("obj:block"), true, false)
+	drop_b.pressed.emit()
+	ok(not p.inv.has("obj:block"), "DROP takes it out of the inventory")
+	G.main.toggle_pause()
+	ok(not G.hud.inventory_open() and not get_tree().paused, "pause/back closes the inventory")
 	# double jump
 	p.global_position = spot
 	p.velocity = Vector3.ZERO
@@ -164,21 +213,25 @@ func _ready() -> void:
 	await frames(1)
 	p.want_ability = "lance"
 	await frames(3)
-	ok(not wa.alive and not wb.alive, "Ocular Lance pierces and kills two wardens in a line")
+	ok(p.lance_armed and wa.alive, "LANCE button arms it (nothing fired yet)")
+	p.touch_fire = true
+	await frames(3)
+	p.touch_fire = false
+	ok(not p.lance_armed and not wa.alive and not wb.alive, "FIRE releases it: pierces and kills two wardens in a line")
 	ok(p.ability_cd.lance > 7.0, "lance on cooldown")
 	p.want_ability = "lance"
 	await frames(2)
-	ok(p.ability_cd.lance > 6.5, "can't fire again while recharging")
+	ok(not p.lance_armed, "can't arm it again while recharging")
 	# reflex overclock
 	p.apply_mutation("slow")
 	p.want_ability = "slow"
 	await frames(2)
-	ok(Engine.time_scale < 0.5, "Reflex Overclock slows the world (x%.2f)" % Engine.time_scale)
+	ok(Engine.time_scale <= 0.21, "Reflex Overclock slows the world to x%.2f" % Engine.time_scale)
 	var t0 := Time.get_ticks_msec()
 	while Engine.time_scale < 1.0 and Time.get_ticks_msec() - t0 < 8000:
 		await get_tree().process_frame
 	var real := (Time.get_ticks_msec() - t0) / 1000.0
-	ok(Engine.time_scale == 1.0 and real > 3.0 and real < 5.5, "time returns to normal after ~4 real seconds (%.1f s)" % real)
+	ok(Engine.time_scale == 1.0 and real > 6.0 and real < 8.5, "time returns to normal after ~7 real seconds (%.1f s)" % real)
 	# second heart
 	p.apply_mutation("second_heart")
 	p.health = 30.0
@@ -199,7 +252,7 @@ func _ready() -> void:
 	p = G.player
 	for e in G.enemies:
 		e.set_physics_process(false)
-	ok(p.mutation_count() == 0 and p.genes == 0 and p.slots == 2, "restart wipes the run's genome")
+	ok(p.mutation_count() == 0 and p.genes == 0 and p.slots == 4, "restart wipes the run's genome")
 	# regen
 	p.apply_mutation("regen")
 	p.health = 20.0
