@@ -25,10 +25,12 @@ const DIRS8 := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)
 const CLUTTER := [
 	[1, 1, 18, 10, [["desk", 6], ["chair", 7], ["cabinet", 4], ["cardboard", 4], ["can", 3]]],
 	[1, 17, 10, 28, [["desk", 2], ["chair", 3], ["cabinet", 3], ["can", 4], ["cardboard", 2]]],
-	[20, 14, 35, 28, [["cardboard", 8], ["pipe", 5], ["block", 7], ["can", 5]]],
-	[21, 1, 40, 11, [["block", 8], ["pipe", 4], ["can", 4], ["cardboard", 2]]],
-	[38, 16, 46, 21, [["cabinet", 2], ["cardboard", 3], ["block", 2]]],
+	[20, 14, 35, 28, [["cardboard", 8], ["pipe", 5], ["block", 7], ["can", 5], ["saw", 5]]],
+	[21, 1, 40, 11, [["block", 8], ["pipe", 4], ["can", 4], ["cardboard", 2], ["saw", 3]]],
+	[38, 16, 46, 21, [["cabinet", 2], ["cardboard", 3], ["block", 2], ["saw", 2]]],
 ]
+## Hand-placed props: sawblades waiting next to the Kinetic Tether pickup.
+const EXTRA_PROPS := [["saw", Vector2i(16, 23)], ["saw", Vector2i(17, 22)], ["saw", Vector2i(13, 23)]]
 
 const MAP := [
 	"TTTTTTTTTTTTTTTTTTTT#####################MMMMMMM",
@@ -176,6 +178,9 @@ func _parse() -> void:
 
 
 func _clutter() -> void:
+	for ep in EXTRA_PROPS:
+		var ec: Vector2i = ep[1]
+		spawns.props.append([ep[0], cell_center(ec.x, ec.y)])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7741
 	var used := {}

@@ -35,6 +35,7 @@ var joint_info: Array = []
 var mats: Array = []
 var light_t := 0.0
 var frozen := false
+var severed := {}
 
 
 func build(enemy: Enemy, dir: Vector3, speed: float) -> void:
@@ -134,6 +135,22 @@ func build(enemy: Enemy, dir: Vector3, speed: float) -> void:
 		var old = active.pop_front()
 		if is_instance_valid(old):
 			old.freeze_all()
+
+
+## A sawblade cut a bone off: break the joint(s) holding it to its parent.
+func sever_bone(bone: String, dir: Vector3) -> bool:
+	if frozen or bone in ["pelvis", "chest", "gun"] or not bodies.has(bone) or severed.has(bone):
+		return false
+	severed[bone] = true
+	var rb: RigidBody3D = bodies[bone]
+	for i in joint_info.size():
+		if joint_info[i][1] == rb and is_instance_valid(joints[i]):
+			(joints[i] as Joint3D).queue_free()
+	rb.sleeping = false
+	rb.linear_velocity += dir * 4.0 + Vector3(0, 2.0, 0)
+	G.fx.blood(rb.global_position, dir, (rb as RagdollPart).goo)
+	G.sfx.play("gib", rb.global_position, -2.0, 0.1)
+	return true
 
 
 ## Keep the phone's physics budget bounded: old ragdolls become static.

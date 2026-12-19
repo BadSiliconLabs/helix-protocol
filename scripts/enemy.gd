@@ -45,6 +45,7 @@ func setup(k: String, pos: Vector3) -> void:
 	cs.shape = cap
 	cs.position.y = 0.975
 	add_child(cs)
+	cs_body = cs
 	model = Node3D.new()
 	add_child(model)
 	if kind == "warden":
@@ -66,6 +67,18 @@ func setup(k: String, pos: Vector3) -> void:
 ## Every model part is tagged with the ragdoll bone it belongs to:
 ## [mesh, bone, box size (null for glow-only parts with no collision)].
 var parts: Array = []
+# --- dismemberment
+const BONES_OF := {"arm_l": ["arm_l"], "arm_r": ["arm_r"], "leg_l": ["thigh_l", "shin_l"],
+	"leg_r": ["thigh_r", "shin_r"], "head": ["head"]}
+const SEVER_COST := {"arm_l": 25.0, "arm_r": 25.0, "leg_l": 30.0, "leg_r": 30.0, "head": 999.0}
+const STUMP := {"arm_l": "shoulder_l", "arm_r": "shoulder_r", "leg_l": "hip_l", "leg_r": "hip_r", "head": "neck"}
+var lost := {}
+var crawling := false
+var armed := true
+var melee_mult := 1.0
+var aim_mult := 1.0
+var bleed: Array = []
+var cs_body: CollisionShape3D
 ## Joint anchor markers placed inside the model, by joint name.
 var markers := {}
 
@@ -237,6 +250,7 @@ func _physics_process(dt: float) -> void:
 		light_t = 0.25
 		_relight()
 	flinch = maxf(0.0, flinch - dt)
+	_bleed(dt)
 	var pp: Vector3 = G.player.global_position
 	var to_p := pp - global_position
 	to_p.y = 0.0
@@ -284,6 +298,9 @@ func _physics_process(dt: float) -> void:
 
 
 func _warden_think(dt: float, dist: float, dir_p: Vector3) -> Vector3:
+	if not armed:
+		# gun arm is gone: close in and brawl
+		return _husk_think(dt, dist, dir_p)
 	var move := Vector3.ZERO
 	if sees:
 		var side := Vector3(-dir_p.z, 0, dir_p.x) * strafe
@@ -333,7 +350,7 @@ func _husk_think(dt: float, dist: float, dir_p: Vector3) -> Vector3:
 			arm_r.rotation.x = 0.5
 			fire_t = 0.6
 			if dist < 2.4 and sees:
-				G.player.take_damage(randf_range(11.0, 15.0), global_position)
+				G.player.take_damage(randf_range(11.0, 15.0) * melee_mult, global_position)
 	elif dist < 1.2:
 		move = Vector3.ZERO
 	return move
@@ -342,7 +359,7 @@ func _husk_think(dt: float, dist: float, dir_p: Vector3) -> Vector3:
 func _shoot(dist: float) -> void:
 	var m := muzzle.global_position
 	var pp: Vector3 = G.player.global_position + Vector3(0, 1.25, 0)
-	var chance := clampf(0.8 - dist * 0.035, 0.15, 0.8)
+	var chance := clampf(0.8 - dist * 0.035, 0.15, 0.8) * aim_mult
 	var pv: Vector3 = G.player.velocity
 	if Vector2(pv.x, pv.z).length() > 5.0:
 		chance *= 0.7
@@ -381,6 +398,134 @@ func _animate(dt: float) -> void:
 
 
 # -------------------------------------------------------------- damage ----
+
+# -------------------------------------------------------- dismemberment ----
+
+func top_height() -> float:
+	return 0.9 if crawling else 1.95
+
+
+## A flying sawblade passed through us at world point `pos`. Work out what it
+## hit from the height and side, cut that off, and keep living if we can.
+func saw_hit(pos: Vector3, dir: Vector3, speed: float) -> void:
+	if not alive:
+		return
+	if not alerted:
+		alert()
+	var h := pos.y - global_position.y
+	var lat := (pos - global_position).dot(model.global_transform.basis.x)
+	var side := "r" if lat > 0.0 else "l"
+	var head_y := 1.6 if kind == "warden" else 1.36
+	var leg_y := 0.85 if kind == "warden" else 0.75
+	var limb := ""
+	if crawling:
+		var options := ["arm_l", "arm_r", "leg_l", "leg_r", "head"].filter(func(x): return not lost.has(x))
+		if not options.is_empty():
+			limb = options[randi() % options.size()]
+	elif h > head_y:
+		limb = "head"
+	elif h < leg_y:
+		limb = "leg_" + side
+	elif absf(lat) > 0.14 and h > 1.0:
+		limb = "arm_" + side
+	if limb == "" or lost.has(limb):
+		# straight through the torso
+		take_damage(50.0, pos, dir)
+		return
+	sever(limb, dir, speed)
+	hp -= SEVER_COST[limb]
+	G.fx.blood(pos, dir, kind == "husk")
+	if limb == "head" or hp <= 0.0:
+		_die(dir, 120.0)
+	else:
+		flinch = 0.7
+		G.sfx.play("warden_pain" if kind == "warden" else "husk_pain", global_position + Vector3(0, 1.2, 0))
+
+
+func sever(limb: String, dir: Vector3, speed: float) -> void:
+	lost[limb] = true
+	var bones: Array = (BONES_OF[limb] as Array).duplicate()
+	if limb == "arm_r" and kind == "warden":
+		bones.append("gun")
+	var gibs := {}
+	var keep: Array = []
+	for p in parts:
+		if bones.has(p[1]):
+			if not gibs.has(p[1]):
+				gibs[p[1]] = []
+			gibs[p[1]].append(p)
+		else:
+			keep.append(p)
+	parts = keep
+	for b in gibs:
+		_spawn_gib(b, gibs[b], dir, speed)
+	bleed.append([STUMP[limb], 4.0, 0.0])
+	G.sfx.play("gib", global_position + Vector3(0, 1.0, 0), 0.0, 0.1)
+	_update_abilities()
+
+
+## The cut-off piece becomes a loose physics object.
+func _spawn_gib(bone: String, list: Array, dir: Vector3, speed: float) -> void:
+	var body := RagdollPart.new()
+	body.bone = bone
+	body.goo = kind == "husk"
+	get_parent().add_child(body)
+	body.global_transform = (list[0][0] as MeshInstance3D).global_transform
+	body.collision_layer = G.L_DEBRIS
+	body.collision_mask = G.L_WORLD | G.L_PROP | G.L_DEBRIS
+	body.mass = 3.0 if bone == "gun" else 4.0
+	body.linear_damp = 0.3
+	body.angular_damp = 1.0
+	body.radius = 0.4
+	body.add_to_group("physics")
+	for p in list:
+		var mi: MeshInstance3D = p[0]
+		var gt := mi.global_transform
+		mi.get_parent().remove_child(mi)
+		body.add_child(mi)
+		mi.global_transform = gt
+		if p[2] != null:
+			var cs := CollisionShape3D.new()
+			var bs := BoxShape3D.new()
+			bs.size = p[2]
+			cs.shape = bs
+			cs.transform = mi.transform
+			body.add_child(cs)
+	body.linear_velocity = dir * speed * 0.45 + Vector3(randf_range(-1, 1), 2.5, randf_range(-1, 1))
+	body.angular_velocity = Vector3(randf_range(-8, 8), randf_range(-8, 8), randf_range(-8, 8))
+
+
+func _update_abilities() -> void:
+	var legs_lost := int(lost.has("leg_l")) + int(lost.has("leg_r"))
+	var arms_lost := int(lost.has("arm_l")) + int(lost.has("arm_r"))
+	crawling = legs_lost > 0
+	if legs_lost > 0:
+		speed = 0.9 if legs_lost == 1 else 0.6
+	if kind == "warden":
+		armed = not lost.has("arm_r")
+		aim_mult = 0.5 if lost.has("arm_l") else 1.0
+		melee_mult = [0.6, 0.45, 0.3][arms_lost]
+	else:
+		melee_mult = [1.0, 0.55, 0.25][arms_lost]
+	if crawling:
+		# drop to the floor and drag itself along
+		model.rotation.x = -1.25
+		model.position.y = 0.12
+		var cap := cs_body.shape as CapsuleShape3D
+		cap.height = 0.9
+		cs_body.position.y = 0.45
+
+
+func _bleed(dt: float) -> void:
+	for b in bleed:
+		b[1] -= dt
+		b[2] -= dt
+		if b[2] <= 0.0 and b[1] > 0.0 and markers.has(b[0]):
+			b[2] = 0.12
+			var at: Vector3 = (markers[b[0]] as Node3D).global_position
+			G.fx.blood(at, Vector3(randf_range(-0.5, 0.5), 1.0, randf_range(-0.5, 0.5)), kind == "husk")
+	bleed = bleed.filter(func(b): return b[1] > 0.0)
+
 
 func take_damage(dmg: float, hit_pos: Vector3, dir: Vector3) -> void:
 	if not alive:

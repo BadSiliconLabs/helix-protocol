@@ -26,8 +26,15 @@ evac lift.
 - **Physics everywhere (~130 rigid bodies):** desks, office chairs, filing cabinets, cardboard
   boxes, cinder blocks, pipes, paint cans, crates and explosive barrels. They react to bullets,
   explosions, the player and enemies, with impact sounds per material.
-- **Ragdoll-style deaths:** enemies become physics bodies knocked over by the killing blow,
-  which you can shoot around or carry with the tether.
+- **Jointed ragdolls (Jolt Physics):** dead enemies go limp as 9 jointed bodies (head, chest,
+  pelvis, arms, thighs, shins) with knee hinges and limited joints; they drop their weapon.
+  Shoot them, blast them, or drag them around by a limb with the tether.
+- **Sawblades + dismemberment:** grab a blade with the tether and launch it; it flies flat,
+  slices through anything in its path and sticks into walls (pull it back out). It cuts off the
+  limb it hits (head, arms or legs). Enemies with enough health **survive the cut and are
+  limited by it**: a Warden without its gun arm drops the gun and brawls, a one-armed Warden aims
+  badly, Husks lose claw damage, and anything missing a leg drops to the floor and crawls.
+  Stumps bleed, cut limbs fly off as physics gibs, and blades can also cut limbs off ragdolls.
 - **Pickups:** medkits, suit cells (armour), ammo.
 - **Checkpoints** at the warehouse, courtyard and final corridor. Dying lets you respawn there with the loadout you had.
 - **Touch aim assist** (adjustable), hit markers, a headshot sound, hit flashes and vibration.
@@ -101,7 +108,7 @@ scripts/
   player.gd            movement, weapons, viewmodel
   enemy.gd             Warden and Husk AI
   prop.gd              physics props (crates, barrels, furniture, junk) + impact damage
-  corpse.gd            rigid-body enemy corpses
+  ragdoll.gd           jointed ragdolls built from enemy models (+ ragdoll_part.gd)
   grenade.gd, door.gd, pickup.gd, fx.gd
   hud.gd, touch_controls.gd
 ```
@@ -119,6 +126,7 @@ enemies (`w`, `h`), props (`c`, `b`) or pickups (`+ * a G S`), or carve new room
 godot --headless res://tests/smoke.tscn          # plays through: move, shoot, explode, die, reach exit
 godot --headless res://tests/touch.tscn          # injects real multi-touch events: stick, look, fire
 godot --headless res://tests/physics.tscn        # props settle, tether grab/carry/launch, impact kills, ragdolls
+godot --headless res://tests/saw.tscn            # sawblades, dismemberment, crawling/disarmed enemies, wall embedding
 xvfb-run godot --rendering-driver opengl3 res://tests/closeup.tscn -- /tmp/shots # viewmodel / pickup close-ups
 xvfb-run godot --rendering-driver opengl3 res://tests/shots.tscn -- /tmp/shots   # screenshots
 ```

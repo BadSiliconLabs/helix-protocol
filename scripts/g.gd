@@ -6,6 +6,9 @@ const L_PLAYER := 2
 const L_ENEMY := 4
 const L_PROP := 8
 const L_DEBRIS := 16
+## flying sawblades: nothing else has this in its mask, so they slice through
+## enemies/bodies (a pair collides if EITHER side's mask matches)
+const L_BLADE := 32
 
 var main = null
 var level = null

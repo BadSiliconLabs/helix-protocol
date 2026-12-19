@@ -498,6 +498,52 @@ static func box(size: Vector3) -> ArrayMesh:
 	return st.commit()
 
 
+## Flat circular saw blade lying in the XZ plane: jagged teeth, steel body,
+## dark hub. Shading is baked into vertex colours.
+static func sawblade(r: float, thick: float, teeth := 20) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hh := thick * 0.5
+	var n := teeth * 2
+	var outline: Array[Vector3] = []
+	for i in n:
+		# sawtooth: tip, then a notch slightly rotated back
+		var a := TAU * i / n
+		var rr := r if i % 2 == 0 else r * 0.84
+		if i % 2 == 1:
+			a -= TAU / n * 0.6
+		outline.append(Vector3(cos(a) * rr, 0, sin(a) * rr))
+	var hub := r * 0.22
+	for side in [1.0, -1.0]:
+		var y: float = hh * side
+		var shade := 0.95 if side > 0 else 0.6
+		for i in n:
+			var p0: Vector3 = outline[i]
+			var p1: Vector3 = outline[(i + 1) % n]
+			var h0 := p0.normalized() * hub
+			var h1 := p1.normalized() * hub
+			# steel ring between hub and teeth
+			for v in [[h0, 0.8], [p0, 1.0], [p1, 1.0], [h0, 0.8], [p1, 1.0], [h1, 0.8]]:
+				var k: float = v[1] * shade
+				st.set_color(Color(0.72 * k, 0.74 * k, 0.76 * k))
+				st.set_uv(Vector2(0.5, 0.5))
+				st.add_vertex((v[0] as Vector3) + Vector3(0, y, 0))
+			# dark hub
+			for v in [Vector3.ZERO, h0, h1]:
+				st.set_color(Color(0.18, 0.18, 0.2) * shade)
+				st.set_uv(Vector2(0.5, 0.5))
+				st.add_vertex(v + Vector3(0, y, 0))
+	# rim
+	for i in n:
+		var p0: Vector3 = outline[i]
+		var p1: Vector3 = outline[(i + 1) % n]
+		for v in [p0 + Vector3(0, -hh, 0), p1 + Vector3(0, -hh, 0), p1 + Vector3(0, hh, 0), p0 + Vector3(0, -hh, 0), p1 + Vector3(0, hh, 0), p0 + Vector3(0, hh, 0)]:
+			st.set_color(Color(0.55, 0.56, 0.58))
+			st.set_uv(Vector2(0.5, 0.5))
+			st.add_vertex(v)
+	return st.commit()
+
+
 ## Upright cylinder centred on origin; side UVs wrap u around, v top->bottom.
 static func cylinder(r: float, h: float, seg := 12) -> ArrayMesh:
 	var st := SurfaceTool.new()

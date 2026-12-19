@@ -138,6 +138,44 @@ func _ready() -> void:
 	await snap("14_ragdoll_tether")
 	p.want_reload = true
 	await wait(0.2)
+	# dismemberment: a crawling husk and a disarmed warden in the courtyard
+	var used: Array = []
+	var hk: Enemy = null
+	var wd: Enemy = null
+	for e in G.enemies:
+		if e.alive and e.kind == "husk" and hk == null:
+			hk = e
+		elif e.alive and e.kind == "warden" and wd == null:
+			wd = e
+	var c2: Vector3 = G.level.cell_center(34, 8)
+	hk.set_physics_process(false)
+	wd.set_physics_process(false)
+	hk.global_position = c2 + Vector3(-1.2, 0, 0)
+	wd.global_position = c2 + Vector3(1.0, 0, -0.8)
+	hk.model.rotation.y = 0.0
+	wd.model.rotation.y = 0.0
+	await wait(0.1)
+	hk.saw_hit(hk.global_position + Vector3(0.15, 0.4, 0), Vector3(1, 0, 0), 14.0)
+	wd.saw_hit(wd.global_position + Vector3(0.34, 1.3, 0), Vector3(1, 0, 0), 14.0)
+	hk.model.rotation.y = 0.4
+	wd.model.rotation.y = -0.3
+	p.global_position = c2 + Vector3(0, 0, 4.0)
+	p.yaw = 0.0
+	p.pitch = -0.22
+	await wait(1.0)
+	await snap("15_dismember")
+	# a blade stuck in the courtyard wall
+	var blade := Prop.new()
+	G.main.world.add_child(blade)
+	blade.setup("saw", G.level.cell_center(30, 4))
+	blade.global_position = G.level.cell_center(30, 4) + Vector3(0, 1.3, 0)
+	blade.launch_saw(Vector3(0, 0, -1), 24.0)
+	await wait(1.0)
+	p.global_position = G.level.cell_center(31, 3)
+	p.yaw = 0.6
+	p.pitch = -0.05
+	await wait(0.3)
+	await snap("16_blade_in_wall")
 	# options screen
 	G.main.toggle_pause()
 	G.main._open_options("pause")

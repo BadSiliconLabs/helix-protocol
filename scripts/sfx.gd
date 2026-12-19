@@ -249,6 +249,32 @@ func _hum() -> AudioStreamWAV:
 	return _wav(out, true)
 
 
+## Metallic grinding whine + wet tearing noise.
+func _saw_cut() -> PackedFloat32Array:
+	var out := _buf(0.45)
+	var y := 0.0
+	var ph := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		var env := minf(1.0, t * 60.0) * exp(-t * 6.0)
+		y += 0.4 * ((randf() * 2.0 - 1.0) - y)
+		ph += TAU * (1900.0 - t * 1400.0) / RATE
+		var whine := signf(sin(ph)) * 0.18 + sin(ph * 1.5) * 0.12
+		out[i] = (y * 0.7 + whine) * env
+	return out
+
+
+func _gib() -> PackedFloat32Array:
+	var out := _buf(0.35)
+	var y := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		y += 0.15 * ((randf() * 2.0 - 1.0) - y)
+		var burst := 1.0 if TexGen.hsh(i / 300, 3, 9) > 0.4 else 0.3
+		out[i] = (y * 2.2 * burst + sin(TAU * 80.0 * t) * 0.4) * exp(-t * 9.0)
+	return out
+
+
 func _gen() -> void:
 	streams["pistol"] = _wav(_shot(0.24, 6500.0, 500.0, 110.0, 0.7, 17.0, 0.85))
 	streams["smg"] = _wav(_shot(0.14, 7500.0, 900.0, 140.0, 0.5, 26.0, 0.7))
@@ -287,4 +313,7 @@ func _gen() -> void:
 	streams["tether_drop"] = _wav(_sweep(700.0, 220.0, 0.15, 0.35, true))
 	streams["tether_dry"] = _wav(_sweep(500.0, 380.0, 0.08, 0.3, true))
 	streams["tether_hum"] = _hum()
+	streams["saw_cut"] = _wav(_saw_cut())
+	streams["gib"] = _wav(_gib())
+	streams["saw_embed"] = _wav(_clang())
 	streams["ambient"] = _drone()

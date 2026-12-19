@@ -556,7 +556,7 @@ func _tether_find(reach: float) -> RigidBody3D:
 	var o := cam.global_position
 	var fwd := -cam.global_transform.basis.z
 	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(o, o + fwd * reach, G.L_WORLD | G.L_PROP | G.L_DEBRIS)
+	var q := PhysicsRayQueryParameters3D.create(o, o + fwd * reach, G.L_WORLD | G.L_PROP | G.L_DEBRIS | G.L_BLADE)
 	var r := space.intersect_ray(q)
 	if not r.is_empty() and r.collider is RigidBody3D and r.collider.get("dead") != true:
 		return r.collider
@@ -575,7 +575,10 @@ func _tether_find(reach: float) -> RigidBody3D:
 			continue
 		var lq := PhysicsRayQueryParameters3D.create(o, rb.global_position, G.L_WORLD | G.L_PROP | G.L_DEBRIS)
 		var lr := space.intersect_ray(lq)
-		if lr.is_empty() or lr.collider == rb:
+		# (an object half-buried in a wall, like a stuck blade, still counts as visible)
+		var rr = rb.get("radius")
+		var tol: float = float(rr) if rr != null else 0.3
+		if lr.is_empty() or lr.collider == rb or (lr.position as Vector3).distance_to(rb.global_position) < tol:
 			best = rb
 			best_c = c
 	return best
@@ -607,10 +610,17 @@ func _tether(firing: bool) -> void:
 	if held_body:
 		var hb := held_body
 		_drop(true)
-		hb.apply_central_impulse(fwd * hb.mass * 24.0)
+		if hb is Prop and (hb as Prop).is_saw:
+			(hb as Prop).launch_saw(fwd, 26.0)
+		else:
+			hb.apply_central_impulse(fwd * hb.mass * 24.0)
 		G.sfx.play("tether_punt", null, -2.0, 0.05)
 		return
 	var b := _tether_find(TETHER_PUNT_RANGE)
+	if b and b is Prop and (b as Prop).is_saw:
+		(b as Prop).launch_saw(fwd, 20.0)
+		G.sfx.play("tether_punt", null, -2.0, 0.05)
+		return
 	if b:
 		b.sleeping = false
 		var speed := 18.0 * minf(1.0, 60.0 / b.mass)
@@ -638,6 +648,10 @@ func _grab(b: RigidBody3D) -> void:
 	held_t = 0.0
 	var r = b.get("radius")
 	held_r = float(r) if r != null else 0.3
+	# pull embedded sawblades out of the wall
+	if b.freeze:
+		b.freeze = false
+		b.set("embedded", false)
 	b.sleeping = false
 	b.gravity_scale = 0.0
 	b.set("held", true)
@@ -681,7 +695,13 @@ func _update_held(dt: float) -> void:
 	if v.length() > 22.0:
 		v = v.normalized() * 22.0
 	held_body.linear_velocity = v
-	held_body.angular_velocity = held_body.angular_velocity.lerp(Vector3.ZERO, 0.25)
+	if held_body is Prop and (held_body as Prop).is_saw:
+		# carry blades flat and spinning, ready to throw
+		var r := held_body.rotation
+		held_body.rotation = Vector3(lerp_angle(r.x, 0.0, 0.3), r.y, lerp_angle(r.z, 0.0, 0.3))
+		held_body.angular_velocity = Vector3(0, 14.0, 0)
+	else:
+		held_body.angular_velocity = held_body.angular_velocity.lerp(Vector3.ZERO, 0.25)
 
 
 func _update_beam(dt: float) -> void:

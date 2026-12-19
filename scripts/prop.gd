@@ -20,6 +20,8 @@ const KINDS := {
 		"tex": "metal", "tint": Color(1.2, 1.1, 1.0), "mat": "metal"},
 	"cabinet": {"shape": "box", "size": Vector3(0.5, 1.3, 0.6), "mass": 55.0, "hp": -1.0,
 		"tex": "cabinet", "tint": Color(1, 1, 1), "mat": "metal"},
+	"saw": {"shape": "saw", "r": 0.36, "h": 0.05, "mass": 6.0, "hp": -1.0,
+		"tex": "grain", "tint": Color(1.35, 1.35, 1.4), "mat": "metal", "saw": true},
 	"desk": {"shape": "parts", "parts": [
 			[Vector3(1.4, 0.06, 0.7), Vector3(0, 0.72, 0)],
 			[Vector3(0.06, 0.69, 0.66), Vector3(-0.65, 0.345, 0)],
@@ -46,6 +48,12 @@ var snd_cd := 0.0
 var held := false
 ## approximate radius, used by the tether to know how far in front to hold it
 var radius := 0.5
+# sawblade state
+var is_saw := false
+var saw_fly_t := 0.0
+var saw_hits := {}
+var embedded := false
+const SAW_CUT_SPEED := 7.0
 
 
 func setup(k: String, pos: Vector3) -> void:
@@ -89,6 +97,25 @@ func setup(k: String, pos: Vector3) -> void:
 			add_child(mi)
 			bottom = h * 0.5
 			radius = Vector2(r * 2.0, h).length() * 0.5
+		"saw":
+			is_saw = true
+			var r: float = def.r
+			var h: float = def.h
+			var cs := CollisionShape3D.new()
+			var cyl := CylinderShape3D.new()
+			cyl.radius = r * 0.92
+			cyl.height = h
+			cs.shape = cyl
+			add_child(cs)
+			var mi := MeshInstance3D.new()
+			mi.mesh = TexGen.sawblade(r, h)
+			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mi.material_override = mat
+			add_child(mi)
+			bottom = h * 0.5
+			radius = r
+			# enemies don't block a flying blade; it cuts through them instead
+			collision_mask = G.L_WORLD | G.L_PROP | G.L_PLAYER | G.L_DEBRIS
 		"parts":
 			var lo := Vector3(INF, INF, INF)
 			var hi := -lo
@@ -106,6 +133,9 @@ func setup(k: String, pos: Vector3) -> void:
 			radius = (hi - lo).length() * 0.5
 	position = pos + Vector3(randf_range(-0.35, 0.35), bottom + 0.02, randf_range(-0.35, 0.35))
 	rotation.y = randf() * TAU if k != "crate" else randf_range(-0.4, 0.4)
+	if is_saw and randf() < 0.4:
+		# some blades lean against things / stand on edge
+		rotation.x = randf_range(-0.5, 0.5)
 	_relight()
 
 
@@ -129,12 +159,43 @@ func _relight() -> void:
 		mat.albedo_color = (def.tint as Color) * l * 1.25
 
 
+## Throw a sawblade flat and spinning, with a flatter arc than normal objects.
+func launch_saw(dir: Vector3, speed: float) -> void:
+	freeze = false
+	sleeping = false
+	var flat := Vector3(dir.x, 0, dir.z).normalized()
+	global_transform.basis = Basis(Vector3.UP, atan2(-flat.x, -flat.z))
+	linear_velocity = dir * speed
+	angular_velocity = Vector3(0, 32, 0)
+	angular_damp = 0.0
+	gravity_scale = 0.25
+	saw_fly_t = 1.2
+	# slice through enemies, bodies and gibs instead of bouncing off them
+	collision_layer = G.L_BLADE
+	collision_mask = G.L_WORLD | G.L_PROP
+	saw_hits.clear()
+
+
+func _end_flight() -> void:
+	saw_fly_t = 0.0
+	gravity_scale = 1.0
+	angular_damp = 0.6
+	collision_layer = G.L_PROP
+	collision_mask = G.L_WORLD | G.L_PROP | G.L_PLAYER | G.L_DEBRIS
+
+
 func _physics_process(dt: float) -> void:
 	snd_cd -= dt
-	if sleeping:
+	if is_saw and saw_fly_t > 0.0:
+		saw_fly_t -= dt
+		if saw_fly_t <= 0.0:
+			_end_flight()
+	if sleeping or freeze:
 		last_speed = 0.0
 		return
 	last_speed = linear_velocity.length()
+	if is_saw and not held and last_speed > SAW_CUT_SPEED:
+		_saw_cut(dt)
 	lt -= dt
 	if lt <= 0.0:
 		lt = 0.3
@@ -143,8 +204,58 @@ func _physics_process(dt: float) -> void:
 		queue_free()
 
 
+## A fast blade slices through any enemy (or ragdoll limb) it passes.
+func _saw_cut(dt: float) -> void:
+	for k in saw_hits.keys():
+		saw_hits[k] -= dt
+		if saw_hits[k] <= 0.0:
+			saw_hits.erase(k)
+	var p := global_position
+	for e in G.enemies:
+		if not is_instance_valid(e) or not e.alive or saw_hits.has(e):
+			continue
+		var ep: Vector3 = e.global_position
+		var h := p.y - ep.y
+		var top: float = e.top_height()
+		if h < -0.2 or h > top + 0.3:
+			continue
+		if Vector2(p.x - ep.x, p.z - ep.z).length() < 0.62:
+			saw_hits[e] = 0.5
+			e.saw_hit(p, linear_velocity.normalized(), last_speed)
+			G.sfx.play("saw_cut", p, 0.0, 0.1)
+			# keeps going, a little slower, like it cut straight through
+			linear_velocity *= 0.8
+	for r in Ragdoll.active:
+		if not is_instance_valid(r):
+			continue
+		for b in r.bodies:
+			var part: RigidBody3D = r.bodies[b]
+			if saw_hits.has(part) or not is_instance_valid(part):
+				continue
+			if part.global_position.distance_to(p) < 0.45 and r.sever_bone(b, linear_velocity.normalized()):
+				saw_hits[part] = 1.0
+				G.sfx.play("saw_cut", p, -3.0, 0.1)
+
+
 func _on_body_entered(body: Node) -> void:
 	if dead:
+		return
+	# a flying blade bites into walls and sticks there
+	# (only when flying roughly level: a blade hitting the floor skids instead)
+	if is_saw and not held and last_speed > 8.0 and (body is StaticBody3D) and not (body is Door) \
+			and absf(linear_velocity.y) < last_speed * 0.6 and global_position.y > 0.12:
+		# bite in at a slight tilt so the blade's face is visible
+		var travel := linear_velocity.normalized()
+		var tilt_axis := Vector3.UP.cross(travel)
+		if tilt_axis.length() > 0.1:
+			global_transform.basis = Basis(tilt_axis.normalized(), randf_range(0.25, 0.45)) * Basis(Vector3.UP, rotation.y)
+		set_deferred("freeze", true)
+		embedded = true
+		linear_velocity = Vector3.ZERO
+		angular_velocity = Vector3.ZERO
+		_end_flight()
+		G.sfx.play("saw_embed", global_position, -2.0, 0.1)
+		G.fx.sparks(global_position, Vector3.UP, 6)
 		return
 	# impact speed counts whichever side was moving: a crate thrown at a
 	# standing barrel must set it off just like a thrown barrel hitting a wall
