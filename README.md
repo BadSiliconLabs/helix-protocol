@@ -61,6 +61,15 @@ Esc to pause. Click the game window to capture the mouse.
 5. Plug in a phone with USB debugging enabled and click the **Remote Debug / one-click deploy**
    icon in the editor toolbar, or click **Export Project** to get an `.apk`.
 
+This repo already includes an Android preset (`export_presets.cfg`). From the command line:
+
+```
+export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=~/.local/share/godot/keystores/helix-release.keystore
+export GODOT_ANDROID_KEYSTORE_RELEASE_USER=helix
+export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=...   # see helix-release.txt next to the keystore
+godot --headless --export-release "Android" build/HelixProtocol.apk
+```
+
 For a Play Store release, export an `.aab` with your own release keystore.
 
 ## Building for iOS
