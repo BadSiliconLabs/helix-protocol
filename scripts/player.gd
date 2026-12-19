@@ -614,7 +614,10 @@ func _tether(firing: bool) -> void:
 	if b:
 		b.sleeping = false
 		var speed := 18.0 * minf(1.0, 60.0 / b.mass)
-		b.apply_impulse((fwd + Vector3(0, 0.12, 0)) * b.mass * speed, (b.global_position - cam.global_position).normalized() * -0.1)
+		# don't drive things into the floor when aiming down at them
+		var pdir := fwd
+		pdir.y = maxf(pdir.y, -0.15) + 0.12
+		b.apply_central_impulse(pdir.normalized() * b.mass * speed)
 		G.fx.sparks(b.global_position, -fwd, 5)
 		G.sfx.play("tether_punt", null, -2.0, 0.05)
 		return
@@ -667,7 +670,9 @@ func _update_held(dt: float) -> void:
 		return
 	held_t += dt
 	var fwd := -cam.global_transform.basis.z
-	var hold := cam.global_position + fwd * (1.0 + held_r)
+	# ragdolls dangle below the held limb, so keep them further out of the face
+	var extra := 1.3 if held_body is RagdollPart else 0.0
+	var hold := cam.global_position + fwd * (1.0 + held_r + extra)
 	var to := hold - held_body.global_position
 	if to.length() > 5.0 and held_t > 1.0:
 		_drop(false)

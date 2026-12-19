@@ -94,20 +94,50 @@ func _ready() -> void:
 	p.pitch = -0.05
 	await wait(0.6)
 	await snap("12_tether_carry")
-	# ragdolled warden
-	var w2: Enemy = null
-	for e in G.enemies:
-		if e.kind == "warden" and e.alive:
-			w2 = e
-			break
+	# ragdolls: a warden and a husk, killed side by side in the courtyard
 	p.want_reload = true
 	await wait(0.2)
-	p.global_position = w2.global_position + Vector3(0, 0, 4.5)
+	var w2: Enemy = null
+	var h2: Enemy = null
+	for e in G.enemies:
+		if e.alive and e.kind == "warden" and w2 == null:
+			w2 = e
+		elif e.alive and e.kind == "husk" and h2 == null:
+			h2 = e
+	var base: Vector3 = G.level.cell_center(30, 5)
+	w2.global_position = base
+	h2.global_position = base + Vector3(1.6, 0, 0.4)
+	w2.model.rotation.y = 0.3
+	h2.model.rotation.y = -0.5
+	p.global_position = base + Vector3(0.8, 0, 4.2)
 	p.yaw = 0.0
-	p.pitch = -0.3
-	w2.take_damage(80.0, w2.global_position + Vector3(0, 1.2, 0), Vector3(0.3, 0, -1).normalized())
+	p.pitch = -0.38
+	await wait(0.3)
+	w2.take_damage(200.0, w2.global_position + Vector3(0, 1.5, 0), Vector3(0.2, 0, -1).normalized())
+	h2.take_damage(200.0, h2.global_position + Vector3(0, 1.3, 0), Vector3(-0.3, 0, -1).normalized())
+	await wait(0.25)
+	await snap("13a_ragdoll_falling")
 	await wait(3.0)
-	await snap("13_ragdoll")
+	await snap("13b_ragdolls")
+	# dangle the warden from the tether by its arm
+	var rd: Ragdoll = null
+	for r in Ragdoll.active:
+		if r.bodies.has("gun"):
+			rd = r
+	var arm: RigidBody3D = rd.bodies["arm_l"]
+	var d2 := arm.global_position - p.cam.global_position
+	p.yaw = atan2(-d2.x, -d2.z)
+	p.pitch = atan2(d2.y, Vector2(d2.x, d2.z).length())
+	p.head.rotation.x = p.pitch
+	p.rotation.y = p.yaw
+	await wait(0.05)
+	p.want_reload = true
+	await wait(0.6)
+	p.pitch = 0.25
+	await wait(1.5)
+	await snap("14_ragdoll_tether")
+	p.want_reload = true
+	await wait(0.2)
 	# options screen
 	G.main.toggle_pause()
 	G.main._open_options("pause")

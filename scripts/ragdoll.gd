@@ -1,0 +1,163 @@
+class_name Ragdoll
+extends Node3D
+## Jointed ragdoll built from a dead enemy's model. Each bone becomes a rigid
+## body made of the model's own box parts; bones are linked with cone-twist
+## joints (waist, neck, shoulders, hips) and limited hinges (knees). The
+## enemy's weapon drops as a separate loose body.
+
+const MAX_ACTIVE := 8
+
+const BONE_MASS := {"pelvis": 12.0, "chest": 16.0, "head": 5.0, "arm_l": 4.0, "arm_r": 4.0,
+	"thigh_l": 6.0, "thigh_r": 6.0, "shin_l": 4.0, "shin_r": 4.0, "gun": 3.0}
+
+## [joint/marker name, parent bone, child bone, type, swing deg (or hinge min), twist deg (or hinge max), limb points up]
+const JOINTS := [
+	["waist", "pelvis", "chest", "cone", 35.0, 20.0, true],
+	["neck", "chest", "head", "cone", 45.0, 30.0, true],
+	["shoulder_l", "chest", "arm_l", "cone", 85.0, 45.0, false],
+	["shoulder_r", "chest", "arm_r", "cone", 85.0, 45.0, false],
+	["hip_l", "pelvis", "thigh_l", "cone", 55.0, 20.0, false],
+	["hip_r", "pelvis", "thigh_r", "cone", 55.0, 20.0, false],
+	["knee_l", "thigh_l", "shin_l", "hinge", -2.0, 115.0, false],
+	["knee_r", "thigh_r", "shin_r", "hinge", -2.0, 115.0, false],
+]
+
+## upper-body bones get more of the killing blow so the body folds and topples
+const PUSH := {"head": 1.3, "chest": 1.2, "arm_l": 1.1, "arm_r": 1.1, "pelvis": 0.7,
+	"thigh_l": 0.45, "thigh_r": 0.45, "shin_l": 0.25, "shin_r": 0.25, "gun": 0.8}
+
+static var active: Array = []
+
+var bodies := {}
+var joints: Array = []
+## [body_a, body_b, anchor local to a, anchor local to b, name] - used to check joints hold
+var joint_info: Array = []
+var mats: Array = []
+var light_t := 0.0
+var frozen := false
+
+
+func build(enemy: Enemy, dir: Vector3, speed: float) -> void:
+	mats = enemy.mats
+	var goo := enemy.kind == "husk"
+	var model_basis := enemy.model.global_transform.basis
+	# group parts by bone
+	var groups := {}
+	for p in enemy.parts:
+		var b: String = p[1]
+		if not groups.has(b):
+			groups[b] = []
+		groups[b].append(p)
+	for b in groups:
+		var list: Array = groups[b]
+		var body := RagdollPart.new()
+		body.bone = b
+		body.goo = goo
+		add_child(body)
+		body.global_transform = (list[0][0] as MeshInstance3D).global_transform
+		body.collision_layer = G.L_DEBRIS
+		body.collision_mask = G.L_WORLD | G.L_PROP | G.L_DEBRIS
+		body.mass = BONE_MASS.get(b, 4.0)
+		body.linear_damp = 0.25
+		body.angular_damp = 1.6
+		body.continuous_cd = b == "gun" or b == "head"
+		var pm := PhysicsMaterial.new()
+		pm.friction = 0.9
+		pm.bounce = 0.0
+		body.physics_material_override = pm
+		body.add_to_group("physics")
+		var max_extent := 0.15
+		for p in list:
+			var mi: MeshInstance3D = p[0]
+			var gt := mi.global_transform
+			mi.get_parent().remove_child(mi)
+			body.add_child(mi)
+			mi.global_transform = gt
+			if p[2] != null:
+				var cs := CollisionShape3D.new()
+				var bs := BoxShape3D.new()
+				bs.size = p[2]
+				cs.shape = bs
+				cs.transform = mi.transform
+				body.add_child(cs)
+				max_extent = maxf(max_extent, mi.position.length() + (p[2] as Vector3).length() * 0.5)
+		body.radius = max_extent
+		bodies[b] = body
+	# joints, anchored at markers placed inside the model
+	for j in JOINTS:
+		var jname: String = j[0]
+		if not enemy.markers.has(jname) or not bodies.has(j[1]) or not bodies.has(j[2]):
+			continue
+		var anchor: Vector3 = (enemy.markers[jname] as Node3D).global_position
+		var joint: Joint3D
+		var basis: Basis
+		if j[3] == "hinge":
+			var hj := HingeJoint3D.new()
+			hj.set_flag(HingeJoint3D.FLAG_USE_LIMIT, true)
+			hj.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, deg_to_rad(j[4]))
+			hj.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, deg_to_rad(j[5]))
+			joint = hj
+			# hinge axis (joint Z) along the body's left-right axis
+			basis = model_basis * Basis(Vector3.UP, -PI * 0.5)
+		else:
+			var cj := ConeTwistJoint3D.new()
+			cj.set_param(ConeTwistJoint3D.PARAM_SWING_SPAN, deg_to_rad(j[4]))
+			cj.set_param(ConeTwistJoint3D.PARAM_TWIST_SPAN, deg_to_rad(j[5]))
+			joint = cj
+			# twist axis (joint X) along the limb
+			basis = model_basis * Basis(Vector3.BACK, PI * 0.5 if j[6] else -PI * 0.5)
+		add_child(joint)
+		joint.global_transform = Transform3D(basis.orthonormalized(), anchor)
+		joint.node_a = joint.get_path_to(bodies[j[1]])
+		joint.node_b = joint.get_path_to(bodies[j[2]])
+		joints.append(joint)
+		var ba: RigidBody3D = bodies[j[1]]
+		var bb: RigidBody3D = bodies[j[2]]
+		joint_info.append([ba, bb, ba.global_transform.affine_inverse() * anchor, bb.global_transform.affine_inverse() * anchor, jname])
+	# Knock it down. Velocities are set directly because a body added this
+	# frame has no valid mass/inertia until its first simulation step.
+	var flat := Vector3(dir.x, 0.05, dir.z).normalized()
+	if flat.length() < 0.1:
+		flat = model_basis.z
+	for b in bodies:
+		var rb: RigidBody3D = bodies[b]
+		rb.linear_velocity = flat * speed * float(PUSH.get(b, 1.0))
+		rb.angular_velocity = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1))
+	for pair in [["pelvis", "chest"], ["chest", "head"], ["pelvis", "thigh_l"], ["thigh_l", "shin_l"], ["chest", "arm_r"]]:
+		if bodies.has(pair[0]) and bodies.has(pair[1]):
+			var ra: RigidBody3D = bodies[pair[0]]
+			var rb2: RigidBody3D = bodies[pair[1]]
+			set_meta("rest_" + pair[0] + pair[1], ra.global_transform.basis.inverse() * rb2.global_transform.basis)
+	enemy.model.visible = false
+	active.append(self)
+	while active.size() > MAX_ACTIVE:
+		var old = active.pop_front()
+		if is_instance_valid(old):
+			old.freeze_all()
+
+
+## Keep the phone's physics budget bounded: old ragdolls become static.
+func freeze_all() -> void:
+	frozen = true
+	for b in bodies:
+		var rb: RigidBody3D = bodies[b]
+		if is_instance_valid(rb) and b != "gun":
+			rb.freeze = true
+			rb.remove_from_group("physics")
+
+
+func _exit_tree() -> void:
+	active.erase(self)
+
+
+func _physics_process(dt: float) -> void:
+	if frozen or not bodies.has("pelvis"):
+		return
+	var pelvis: RigidBody3D = bodies["pelvis"]
+	light_t -= dt
+	if light_t <= 0.0 and not pelvis.sleeping:
+		light_t = 0.3
+		var l: Color = G.level.sample_light(pelvis.global_position)
+		l = l * 1.3 + Color(0.05, 0.05, 0.05)
+		for m in mats:
+			(m[0] as StandardMaterial3D).albedo_color = (m[1] as Color) * l

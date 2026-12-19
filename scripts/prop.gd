@@ -146,12 +146,23 @@ func _physics_process(dt: float) -> void:
 func _on_body_entered(body: Node) -> void:
 	if dead:
 		return
-	var sp := last_speed
+	# impact speed counts whichever side was moving: a crate thrown at a
+	# standing barrel must set it off just like a thrown barrel hitting a wall
+	var other_speed := 0.0
 	if body is RigidBody3D:
-		sp = maxf(sp, (body as RigidBody3D).linear_velocity.length() * 0.5)
+		var ls = body.get("last_speed")
+		other_speed = float(ls) if ls != null else (body as RigidBody3D).linear_velocity.length()
+	var impact := maxf(last_speed, other_speed)
+	var sp := maxf(last_speed, other_speed * 0.5)
 	if sp > 2.2 and snd_cd <= 0.0:
 		snd_cd = 0.12
 		G.sfx.play("thud_" + str(def.mat), global_position, clampf(-22.0 + sp * 2.2, -20.0, 2.0), 0.12)
+	# a fast object hitting a breakable/explosive prop damages it directly
+	# (the struck prop may be asleep and not report the contact itself)
+	if body is Prop and last_speed > 9.0 and not held:
+		var other: Prop = body
+		if not other.dead and (other.def.get("breaks", false) or other.def.get("explodes", false)):
+			other.take_damage(last_speed * 2.5, other.global_position, linear_velocity.normalized())
 	# thrown objects hurt enemies
 	if body is Enemy and last_speed > 6.0:
 		var e: Enemy = body
@@ -159,9 +170,10 @@ func _on_body_entered(body: Node) -> void:
 		e.take_damage(dmg, e.global_position + Vector3(0, 1.1, 0), linear_velocity.normalized())
 		linear_velocity *= 0.5
 	# hard hits smash breakables / set off barrels
-	if last_speed > 9.0 and not held:
+	if impact > 9.0 and not held:
 		if def.get("breaks", false) or def.get("explodes", false):
-			take_damage(last_speed * 2.5, global_position, -linear_velocity.normalized())
+			var push := linear_velocity if last_speed >= other_speed else (body as RigidBody3D).linear_velocity
+			take_damage(impact * 2.5, global_position, push.normalized())
 
 
 func take_damage(dmg: float, pos: Vector3, dir: Vector3) -> void:

@@ -63,7 +63,14 @@ func setup(k: String, pos: Vector3) -> void:
 
 # -------------------------------------------------------------- models ----
 
-func _part(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO) -> MeshInstance3D:
+## Every model part is tagged with the ragdoll bone it belongs to:
+## [mesh, bone, box size (null for glow-only parts with no collision)].
+var parts: Array = []
+## Joint anchor markers placed inside the model, by joint name.
+var markers := {}
+
+
+func _part(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO, bone := "chest") -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = TexGen.box(size)
 	var m := TexGen.lit_mat("grain", col)
@@ -72,15 +79,17 @@ func _part(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vecto
 	mi.rotation = rot
 	parent.add_child(mi)
 	mats.append([m, col])
+	parts.append([mi, bone, size])
 	return mi
 
 
-func _glow(parent: Node3D, size: Vector3, pos: Vector3, col: Color) -> void:
+func _glow(parent: Node3D, size: Vector3, pos: Vector3, col: Color, bone := "head") -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = TexGen.box(size)
 	mi.material_override = TexGen.glow_mat(col)
 	mi.position = pos
 	parent.add_child(mi)
+	parts.append([mi, bone, null])
 
 
 func _pivot(pos: Vector3) -> Node3D:
@@ -90,30 +99,44 @@ func _pivot(pos: Vector3) -> Node3D:
 	return n
 
 
+func _marker(parent: Node3D, jname: String, pos: Vector3) -> void:
+	var n := Node3D.new()
+	n.position = pos
+	parent.add_child(n)
+	markers[jname] = n
+
+
 func _build_warden() -> void:
 	var armor := Color(0.27, 0.3, 0.33)
 	var suit := Color(0.16, 0.18, 0.17)
 	var dark := Color(0.1, 0.1, 0.11)
 	leg_l = _pivot(Vector3(-0.13, 0.95, 0))
 	leg_r = _pivot(Vector3(0.13, 0.95, 0))
-	for leg in [leg_l, leg_r]:
-		_part(leg, Vector3(0.18, 0.5, 0.2), Vector3(0, -0.25, 0), suit)
-		_part(leg, Vector3(0.19, 0.45, 0.21), Vector3(0, -0.7, 0), armor)
-		_part(leg, Vector3(0.2, 0.1, 0.3), Vector3(0, -0.92, -0.04), dark)
-	_part(model, Vector3(0.42, 0.22, 0.26), Vector3(0, 1.02, 0), suit)
-	_part(model, Vector3(0.52, 0.5, 0.32), Vector3(0, 1.38, 0), armor)
-	_part(model, Vector3(0.44, 0.3, 0.06), Vector3(0, 1.42, -0.18), dark)
-	_part(model, Vector3(0.14, 0.1, 0.14), Vector3(0, 1.66, 0), suit)
-	_part(model, Vector3(0.28, 0.3, 0.3), Vector3(0, 1.82, 0), armor)
-	_glow(model, Vector3(0.22, 0.06, 0.03), Vector3(0, 1.84, -0.16), Color(0.35, 1.0, 0.85))
+	for side in ["l", "r"]:
+		var leg: Node3D = leg_l if side == "l" else leg_r
+		_part(leg, Vector3(0.18, 0.5, 0.2), Vector3(0, -0.25, 0), suit, Vector3.ZERO, "thigh_" + side)
+		_part(leg, Vector3(0.19, 0.45, 0.21), Vector3(0, -0.7, 0), armor, Vector3.ZERO, "shin_" + side)
+		_part(leg, Vector3(0.2, 0.1, 0.3), Vector3(0, -0.92, -0.04), dark, Vector3.ZERO, "shin_" + side)
+		_marker(leg, "hip_" + side, Vector3.ZERO)
+		_marker(leg, "knee_" + side, Vector3(0, -0.48, 0))
+	_part(model, Vector3(0.42, 0.22, 0.26), Vector3(0, 1.02, 0), suit, Vector3.ZERO, "pelvis")
+	_part(model, Vector3(0.52, 0.5, 0.32), Vector3(0, 1.38, 0), armor, Vector3.ZERO, "chest")
+	_part(model, Vector3(0.44, 0.3, 0.06), Vector3(0, 1.42, -0.18), dark, Vector3.ZERO, "chest")
+	_part(model, Vector3(0.14, 0.1, 0.14), Vector3(0, 1.66, 0), suit, Vector3.ZERO, "head")
+	_part(model, Vector3(0.28, 0.3, 0.3), Vector3(0, 1.82, 0), armor, Vector3.ZERO, "head")
+	_glow(model, Vector3(0.22, 0.06, 0.03), Vector3(0, 1.84, -0.16), Color(0.35, 1.0, 0.85), "head")
+	_marker(model, "waist", Vector3(0, 1.12, 0))
+	_marker(model, "neck", Vector3(0, 1.64, 0))
 	arm_l = _pivot(Vector3(-0.32, 1.55, 0))
 	arm_r = _pivot(Vector3(0.32, 1.55, 0))
-	for arm in [arm_l, arm_r]:
-		_part(arm, Vector3(0.14, 0.55, 0.15), Vector3(0, -0.27, 0), armor)
+	for side in ["l", "r"]:
+		var arm: Node3D = arm_l if side == "l" else arm_r
+		_part(arm, Vector3(0.14, 0.55, 0.15), Vector3(0, -0.27, 0), armor, Vector3.ZERO, "arm_" + side)
+		_marker(arm, "shoulder_" + side, Vector3.ZERO)
 	arm_l.rotation = Vector3(1.25, 0, -0.45)
 	arm_r.rotation = Vector3(1.35, 0, 0.1)
-	_part(model, Vector3(0.08, 0.13, 0.62), Vector3(0.04, 1.42, -0.5), dark)
-	_part(model, Vector3(0.05, 0.16, 0.06), Vector3(0.04, 1.3, -0.42), dark)
+	_part(model, Vector3(0.08, 0.13, 0.62), Vector3(0.04, 1.42, -0.5), dark, Vector3.ZERO, "gun")
+	_part(model, Vector3(0.05, 0.16, 0.06), Vector3(0.04, 1.3, -0.42), dark, Vector3.ZERO, "gun")
 	muzzle = _pivot(Vector3(0.04, 1.44, -0.84))
 
 
@@ -123,22 +146,30 @@ func _build_husk() -> void:
 	var wound := Color(0.38, 0.12, 0.1)
 	leg_l = _pivot(Vector3(-0.14, 0.82, 0))
 	leg_r = _pivot(Vector3(0.14, 0.82, 0))
-	for leg in [leg_l, leg_r]:
-		_part(leg, Vector3(0.17, 0.82, 0.19), Vector3(0, -0.41, 0), rag)
-	_part(model, Vector3(0.4, 0.2, 0.25), Vector3(0, 0.88, 0), rag)
+	for side in ["l", "r"]:
+		var leg: Node3D = leg_l if side == "l" else leg_r
+		_part(leg, Vector3(0.17, 0.41, 0.19), Vector3(0, -0.205, 0), rag, Vector3.ZERO, "thigh_" + side)
+		_part(leg, Vector3(0.16, 0.41, 0.18), Vector3(0, -0.615, 0), rag, Vector3.ZERO, "shin_" + side)
+		_marker(leg, "hip_" + side, Vector3.ZERO)
+		_marker(leg, "knee_" + side, Vector3(0, -0.41, 0))
+	_part(model, Vector3(0.4, 0.2, 0.25), Vector3(0, 0.88, 0), rag, Vector3.ZERO, "pelvis")
 	var torso := _pivot(Vector3(0, 0.95, 0))
 	torso.rotation.x = -0.55
-	_part(torso, Vector3(0.48, 0.65, 0.32), Vector3(0, 0.32, 0), rag)
-	_part(torso, Vector3(0.3, 0.25, 0.05), Vector3(0.05, 0.38, -0.17), wound)
-	_part(torso, Vector3(0.3, 0.3, 0.32), Vector3(0, 0.78, -0.05), skin)
-	_part(torso, Vector3(0.2, 0.1, 0.1), Vector3(0, 0.66, -0.2), wound)
-	_glow(torso, Vector3(0.06, 0.04, 0.02), Vector3(-0.07, 0.82, -0.22), Color(1.0, 0.75, 0.2))
-	_glow(torso, Vector3(0.06, 0.04, 0.02), Vector3(0.07, 0.82, -0.22), Color(1.0, 0.75, 0.2))
+	_part(torso, Vector3(0.48, 0.6, 0.32), Vector3(0, 0.32, 0), rag, Vector3.ZERO, "chest")
+	_part(torso, Vector3(0.3, 0.25, 0.05), Vector3(0.05, 0.38, -0.17), wound, Vector3.ZERO, "chest")
+	_part(torso, Vector3(0.3, 0.3, 0.32), Vector3(0, 0.8, -0.05), skin, Vector3.ZERO, "head")
+	_part(torso, Vector3(0.2, 0.1, 0.1), Vector3(0, 0.68, -0.2), wound, Vector3.ZERO, "head")
+	_glow(torso, Vector3(0.06, 0.04, 0.02), Vector3(-0.07, 0.84, -0.22), Color(1.0, 0.75, 0.2), "head")
+	_glow(torso, Vector3(0.06, 0.04, 0.02), Vector3(0.07, 0.84, -0.22), Color(1.0, 0.75, 0.2), "head")
+	_marker(torso, "waist", Vector3(0, 0.0, 0))
+	_marker(torso, "neck", Vector3(0, 0.63, -0.03))
 	arm_l = _pivot(Vector3(-0.34, 1.32, -0.25))
 	arm_r = _pivot(Vector3(0.34, 1.32, -0.25))
-	for arm in [arm_l, arm_r]:
-		_part(arm, Vector3(0.12, 0.85, 0.12), Vector3(0, -0.42, 0), skin)
-		_part(arm, Vector3(0.16, 0.18, 0.06), Vector3(0, -0.9, -0.04), wound)
+	for side in ["l", "r"]:
+		var arm: Node3D = arm_l if side == "l" else arm_r
+		_part(arm, Vector3(0.12, 0.85, 0.12), Vector3(0, -0.42, 0), skin, Vector3.ZERO, "arm_" + side)
+		_part(arm, Vector3(0.16, 0.18, 0.06), Vector3(0, -0.9, -0.04), wound, Vector3.ZERO, "arm_" + side)
+		_marker(arm, "shoulder_" + side, Vector3.ZERO)
 	arm_l.rotation.x = 0.5
 	arm_r.rotation.x = 0.5
 	muzzle = _pivot(Vector3(0, 1.4, -0.6))
@@ -384,9 +415,9 @@ func _die(dir: Vector3, dmg: float) -> void:
 	# hand the model over to a rigid-body corpse that the killing blow knocks over
 	hit_flash = 0.0
 	_relight()
-	var corpse := Corpse.new()
-	get_parent().add_child(corpse)
-	corpse.setup(self, model, dir, clampf(dmg * 5.0, 100.0, 270.0), kind == "husk")
+	var rd := Ragdoll.new()
+	get_parent().add_child(rd)
+	rd.build(self, dir, clampf(dmg * 0.07, 2.0, 5.0))
 	set_physics_process(false)
 	if kind == "warden" and randf() < 0.6:
 		G.main.spawn_pickup("ammo", Vector3(global_position.x, 0.0, global_position.z) - away.normalized() * 0.6)
