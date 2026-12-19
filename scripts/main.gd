@@ -338,7 +338,7 @@ func _menu_label(text: String, fsize: int, col: Color) -> Label:
 
 func _shade(parent: Node) -> void:
 	var bg := ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.0, 0.02, 0.03, 0.45)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(bg)
@@ -412,7 +412,7 @@ func _build_options() -> void:
 	opt_layer.visible = false
 	add_child(opt_layer)
 	var bg := ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.0, 0.02, 0.03, 0.85)
 	opt_layer.add_child(bg)
 	opt_box = VBoxContainer.new()

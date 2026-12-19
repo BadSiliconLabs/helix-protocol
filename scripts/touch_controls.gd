@@ -16,7 +16,7 @@ var buttons := {}
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
 func _notification(what: int) -> void:
@@ -81,7 +81,7 @@ func _down(i: int, p: Vector2) -> void:
 				"pause":
 					G.main.toggle_pause()
 			return
-	if p.x < size.x * 0.42 and joy_id == -1:
+	if p.x < get_viewport_rect().size.x * 0.42 and joy_id == -1:
 		joy_id = i
 		joy_origin = p
 		joy_pos = p

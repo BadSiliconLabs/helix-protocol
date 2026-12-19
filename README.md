@@ -105,6 +105,8 @@ enemies (`w`, `h`), props (`c`, `b`) or pickups (`+ * a G S`), or carve new room
 
 ```
 godot --headless res://tests/smoke.tscn          # plays through: move, shoot, explode, die, reach exit
+godot --headless res://tests/touch.tscn          # injects real multi-touch events: stick, look, fire
+xvfb-run godot --rendering-driver opengl3 res://tests/closeup.tscn -- /tmp/shots # viewmodel / pickup close-ups
 xvfb-run godot --rendering-driver opengl3 res://tests/shots.tscn -- /tmp/shots   # screenshots
 ```
 

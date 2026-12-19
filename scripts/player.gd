@@ -89,9 +89,7 @@ func setup(pos: Vector3, facing: float) -> void:
 func _vp(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = TexGen.box(size)
-	var m := TexGen.lit_mat("grain", col)
-	m.no_depth_test = true
-	m.render_priority = 10
+	var m := TexGen.vm_mat(col)
 	mi.material_override = m
 	mi.position = pos
 	mi.rotation = rot
@@ -392,7 +390,7 @@ func _process(dt: float) -> void:
 		var lc: Color = G.level.sample_light(global_position)
 		lc = (lc * 1.2 + Color(0.35, 0.35, 0.35)) * 0.85
 		for m in vm_mats:
-			(m[0] as StandardMaterial3D).albedo_color = (m[1] as Color) * lc
+			(m[0] as ShaderMaterial).set_shader_parameter("tint", (m[1] as Color) * lc)
 
 
 func take_damage(amount: float, from: Vector3) -> void:

@@ -57,24 +57,24 @@ static func style_button(b: Button, fsize := 30) -> void:
 func _ready() -> void:
 	layer = 5
 	root = Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 
 	dmg_rect = ColorRect.new()
-	dmg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dmg_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dmg_rect.color = Color(0.7, 0.0, 0.0, 0.0)
 	dmg_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(dmg_rect)
 	white_rect = ColorRect.new()
-	white_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	white_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	white_rect.color = Color(1, 0.9, 0.7, 0.0)
 	white_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(white_rect)
 
 	cross = Crosshair.new()
 	cross.hud = self
-	cross.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cross.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(cross)
 
@@ -216,10 +216,10 @@ func _screen(head: String, body: String, tint: Color, buttons: Array) -> void:
 		touch.release_all()
 		touch.visible = false
 	overlay = Control.new()
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(overlay)
 	var bg := ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.color = tint
 	overlay.add_child(bg)
 	var vb := VBoxContainer.new()

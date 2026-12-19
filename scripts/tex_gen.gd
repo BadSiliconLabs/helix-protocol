@@ -347,6 +347,37 @@ static func mat(tname: String) -> StandardMaterial3D:
 	return m
 
 
+## First-person weapon material: normal depth testing within the viewmodel,
+## but depth is squeezed right up against the near plane so the gun never
+## pokes through walls.
+const VM_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_back;
+uniform sampler2D tex : filter_nearest_mipmap, repeat_enable;
+uniform vec4 tint : source_color = vec4(1.0);
+void vertex() {
+	POSITION = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	// Godot 4.3+ uses reversed-Z (near plane = w), so pull depth towards w.
+	POSITION.z = mix(POSITION.w, POSITION.z, 0.06);
+}
+void fragment() {
+	ALBEDO = texture(tex, UV).rgb * COLOR.rgb * tint.rgb;
+}
+"""
+static var _vm_shader: Shader
+
+
+static func vm_mat(col: Color) -> ShaderMaterial:
+	if _vm_shader == null:
+		_vm_shader = Shader.new()
+		_vm_shader.code = VM_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = _vm_shader
+	m.set_shader_parameter("tex", tex("grain"))
+	m.set_shader_parameter("tint", col)
+	return m
+
+
 ## Fresh per-object material whose albedo_color is driven by sampled light.
 static func lit_mat(tname: String, col := Color.WHITE) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -389,7 +420,7 @@ static func box(size: Vector3) -> ArrayMesh:
 		var c := n * hs
 		var p := [c - a - b, c + a - b, c + a + b, c - a + b]
 		var uv := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
-		for i in [0, 1, 2, 0, 2, 3]:
+		for i in [0, 2, 1, 0, 3, 2]:
 			st.set_color(Color(k, k, k))
 			st.set_normal(n)
 			st.set_uv(uv[i])
@@ -425,10 +456,12 @@ static func cylinder(r: float, h: float, seg := 12) -> ArrayMesh:
 			st.set_uv(v[1])
 			st.add_vertex(v[0])
 		# caps (sample a dark rim row of the texture)
-		for cap in [[hh, 0.95], [-hh, 0.4]]:
+		for cap in [[hh, 0.95, p0, p1], [-hh, 0.4, p1, p0]]:
 			var y: float = cap[0]
 			var ck: float = cap[1]
-			for p in [Vector3(0, y, 0), p0 + Vector3(0, y, 0), p1 + Vector3(0, y, 0)]:
+			var ca: Vector3 = cap[2]
+			var cb: Vector3 = cap[3]
+			for p in [Vector3(0, y, 0), ca + Vector3(0, y, 0), cb + Vector3(0, y, 0)]:
 				st.set_color(Color(ck, ck, ck))
 				st.set_uv(Vector2(0.5, 0.02))
 				st.add_vertex(p)
