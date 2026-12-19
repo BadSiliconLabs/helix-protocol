@@ -76,9 +76,13 @@ your genome is listed underneath.
 
 - **Weapons:** walking over one fills a free slot. When you're full, a **SWAP** button (E) trades the
   gun in your hands for the one on the floor.
-- **Small objects** (paint cans, cinder blocks, pipes, boxes, **sawblades**): look at one, or hold it
-  with the tether, and tap **STORE** (E). Select its slot to take it out (it's held in front of
-  you) and **FIRE throws it**; stored sawblades come out spinning.
+- **Small objects** (paint cans, cinder blocks, pipes, cardboard boxes, **sawblades**) can be handled
+  by hand: look at one and tap **PICK UP** to carry it, **STORE** (E) to put it in a slot, select the
+  slot later to take it out (**PUT AWAY** returns it). **FIRE only sets it down** in front of you.
+- **Launching** anything needs the **Kinetic Tether** weapon or the **Kinetic Graft** mutation (with
+  the Graft, FIRE launches what you carry by hand; blades come out spinning).
+- **Heavy objects** (crates, barrels, cabinets, desks, chairs) can't be picked up by hand at all;
+  they need the tether or the graft.
 - The Kinetic Tether item takes a slot, but the Kinetic Graft mutation does not.
 
 ## Levels
@@ -107,7 +111,7 @@ another one is mostly drawing a new map.
 | FIRE (right, and a second one on the left) | Hold to shoot with either thumb. You can drag on it to aim while firing. |
 | JUMP / RELOAD / SWAP | Jump, reload, next weapon. With the Kinetic Tether, RELOAD becomes GRAB / DROP. |
 | NADE | Throw a grenade (the label shows how many you have) |
-| SEQUENCE / SWAP / STORE (center) | Appears at a Helix station, on a weapon when you're full, or on a small object |
+| SEQUENCE / SWAP / PICK UP / STORE / PUT AWAY (center) | Context action: Helix station, weapon swap, small objects |
 | INV (top right) | Inventory screen |
 | GRAFT / LANCE / SLOW | Active mutation abilities (appear once you have them) |
 | RESTART (top right) | Restart the level (tap twice to confirm) |

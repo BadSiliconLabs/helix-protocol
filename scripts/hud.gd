@@ -466,7 +466,7 @@ func _build_inventory() -> void:
 			pad.custom_minimum_size = Vector2(cw, 30)
 			cell.add_child(pad)
 	var hint := _label(16, Color(0.6, 0.8, 0.75))
-	hint.text = "Small objects (paint cans, cinder blocks, pipes, boxes, sawblades) can be stored: look at one or hold it, then tap STORE.\nTake one out and FIRE to throw it."
+	hint.text = "Small objects (paint cans, cinder blocks, pipes, boxes, sawblades): tap PICK UP to carry one, then STORE to keep it.\nFIRE sets it down. Launching it needs the Kinetic Tether or the Kinetic Graft mutation. Heavy objects need the tether."
 	vb.add_child(hint)
 	var gt := _label(26, Color(0.75, 0.6, 1.0))
 	gt.text = "GENOME   (%d gene samples)" % p.genes
@@ -665,10 +665,12 @@ func _process(dt: float) -> void:
 		var w: Dictionary = p.weapons[p.cur]
 		am_val.text = "--" if p.cur == "tether" else str(w.mag)
 		am_res.text = "" if p.cur == "tether" else str(w.reserve)
-		if p.item_out >= 0:
+		if p.hand_carry:
 			am_val.text = "--"
-			am_res.text = "FIRE: THROW"
-		am_name.text = Player.WDEF[p.cur].name if p.item_out < 0 else p.slot_name(p.inv[p.item_out])
+			am_res.text = "FIRE: LAUNCH" if p.has_mut("graft") else "FIRE: SET DOWN"
+		am_name.text = Player.WDEF[p.cur].name
+		if p.hand_carry and is_instance_valid(p.item_prop):
+			am_name.text = str(Player.STORABLE.get((p.item_prop as Prop).kind, "OBJECT"))
 		am_val.add_theme_color_override("font_color", WARN if int(w.mag) == 0 and p.cur != "tether" else TEAL)
 		gr_val.text = "  NADES %d" % p.grenades
 		gene_val.text = str(p.genes)
@@ -693,6 +695,10 @@ func _process(dt: float) -> void:
 					prompt.text = "[E]  SWAP FOR " + str(Player.WDEF[p.context_target.kind].name)
 				"store":
 					prompt.text = "[E]  STORE " + str(Player.STORABLE.get(p.context_target.kind, ""))
+				"pickup":
+					prompt.text = "[E]  PICK UP " + str(Player.STORABLE.get(p.context_target.kind, ""))
+				"stow":
+					prompt.text = "[E]  PUT AWAY"
 			prompt.position = Vector2((vs.x - prompt.size.x) * 0.5, vs.y * 0.62)
 		# low-health heartbeat + pulsing red edge
 		if p.alive and p.health < 25.0:
@@ -741,7 +747,8 @@ func _process(dt: float) -> void:
 	sub.position = Vector2(74, ty + 66)
 	msg_t = maxf(0.0, msg_t - dt)
 	msg.modulate.a = clampf(msg_t, 0.0, 1.0)
-	msg.position = Vector2((vs.x - msg.size.x) * 0.5, vs.y * 0.7)
+	# above the touch context button (SEQUENCE / PICK UP / ...)
+	msg.position = Vector2((vs.x - msg.size.x) * 0.5, vs.y * (0.6 if G.touch_mode else 0.7))
 
 
 # ------------------------------------------------------------- screens ----

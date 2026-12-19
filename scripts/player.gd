@@ -102,6 +102,10 @@ var fire_latch := false
 ## inventory slot of the object currently held in your hands (-1 = a weapon)
 var item_out := -1
 var item_prop: RigidBody3D = null
+## carrying a small object by hand (from the world or out of the inventory).
+## By hand you can only move/place it; launching needs the Kinetic Graft.
+var hand_carry := false
+var launch_hint_shown := false
 
 
 func setup(pos: Vector3, facing: float) -> void:
@@ -423,21 +427,23 @@ func _weapons(dt: float) -> void:
 	if want_switch:
 		want_switch = false
 		_cycle()
-	if switch_t > 0.0:
-		switch_t -= dt
-		return
+	# releasing FIRE always clears the latch, even mid weapon-switch
 	if fire_latch and not firing:
 		fire_latch = false
 	if fire_latch:
 		firing = false
+	# the Lance fires from your eye: it doesn't wait for your hands
 	if lance_armed and firing:
 		lance_armed = false
 		fire_latch = true
 		_lance()
 		return
-	if item_out >= 0:
+	if switch_t > 0.0:
+		switch_t -= dt
+		return
+	if hand_carry:
 		if firing:
-			_throw_item()
+			_hand_release(has_mut("graft"))
 		return
 	if cur == "tether":
 		if Input.is_action_just_pressed("grab"):
@@ -590,47 +596,76 @@ func _equip_item(j: int) -> void:
 	get_parent().add_child(pr)
 	pr.setup(kind, global_position)
 	pr.global_position = cam.global_position - cam.global_transform.basis.z * 0.9 - cam.global_transform.basis.y * 0.2
+	_hand_grab(pr)
+	item_out = j
+
+
+## Take a small object into your hands (no tether needed).
+func _hand_grab(pr: Prop) -> void:
+	_put_away_item()
+	if held_body:
+		_drop(false)
 	_grab(pr)
 	hum.stop()
-	item_out = j
+	hand_carry = true
 	item_prop = pr
 	vm.visible = false
+	lance_armed = false
 	switch_t = 0.2
 	G.sfx.play("switch", null, -6.0)
 
 
-## Back into the inventory (the object stays in its slot).
+## Empty your hands: an inventory object goes back in its slot, something
+## picked up from the world is set down.
 func _put_away_item() -> void:
+	if not hand_carry:
+		return
 	if item_out < 0:
+		_hand_release(false)
 		return
 	if held_body == item_prop:
 		held_body = null
 		graft_hold = false
+		hum.stop()
 	if is_instance_valid(item_prop):
 		item_prop.queue_free()
 	item_prop = null
 	item_out = -1
+	hand_carry = false
 	vm.visible = alive
 
 
-func _throw_item() -> void:
+## Let go of what's in your hands. Without the Kinetic Graft it's just set
+## down in front of you; with it, it's launched.
+func _hand_release(launch: bool) -> void:
 	var pr := item_prop
 	var j := item_out
 	item_out = -1
 	item_prop = null
+	hand_carry = false
 	_drop(true)
-	inv.remove_at(j)
+	if j >= 0 and j < inv.size():
+		inv.remove_at(j)
 	fire_latch = true
-	kick = 0.8
 	var fwd := -cam.global_transform.basis.z
 	if is_instance_valid(pr):
-		if pr is Prop and (pr as Prop).is_saw:
-			(pr as Prop).launch_saw(fwd, 24.0)
+		if launch:
+			kick = 0.8
+			if pr is Prop and (pr as Prop).is_saw:
+				(pr as Prop).launch_saw(fwd, 24.0)
+			else:
+				pr.apply_central_impulse(fwd * pr.mass * minf(18.0, 140.0 / pr.mass))
+			G.sfx.play("tether_punt", null, -2.0, 0.05)
+			G.vibrate(25)
 		else:
-			pr.apply_central_impulse(fwd * pr.mass * minf(18.0, 140.0 / pr.mass))
-	G.sfx.play("swipe", null, -4.0, 0.1)
-	vm.visible = true
-	switch_t = 0.3
+			pr.linear_velocity = Vector3(velocity.x, 0, velocity.z) + Vector3(fwd.x, 0.3, fwd.z).normalized() * 1.5
+			pr.angular_velocity = Vector3.ZERO
+			G.sfx.play("tether_drop", null, -12.0, 0.1)
+			if not launch_hint_shown and G.hud:
+				launch_hint_shown = true
+				G.hud.message("SET DOWN  -  LAUNCHING NEEDS THE KINETIC TETHER OR GRAFT")
+	vm.visible = alive
+	switch_t = 0.25
 	_show_weapon()
 
 
@@ -668,6 +703,13 @@ func store_object(pr: Prop) -> bool:
 		graft_hold = false
 		hum.stop()
 		remove_collision_exception_with(pr)
+	if hand_carry and item_prop == pr:
+		hand_carry = false
+		item_prop = null
+		item_out = -1
+		vm.visible = alive
+		switch_t = 0.25
+		_show_weapon()
 	inv.append("obj:" + pr.kind)
 	pr.dead = true
 	pr.queue_free()
@@ -715,6 +757,7 @@ func drop_slot(j: int) -> void:
 func _select(k: String) -> void:
 	if not weapons[k].owned or k == cur:
 		return
+	_put_away_item()
 	if not graft_hold:
 		_drop(false)
 	cur = k
@@ -902,11 +945,13 @@ func _update_held(dt: float) -> void:
 	if not is_instance_valid(held_body) or held_body.get("dead") == true:
 		held_body = null
 		hum.stop()
-		if item_out >= 0:
+		if hand_carry:
 			# the object in your hands broke: it's gone from the inventory too
-			inv.remove_at(item_out)
+			if item_out >= 0 and item_out < inv.size():
+				inv.remove_at(item_out)
 			item_out = -1
 			item_prop = null
+			hand_carry = false
 			vm.visible = alive
 		return
 	held_t += dt
@@ -914,7 +959,7 @@ func _update_held(dt: float) -> void:
 	# ragdolls dangle below the held limb, so keep them further out of the face
 	var extra := 1.3 if held_body is RagdollPart else 0.0
 	var hold := cam.global_position + fwd * (1.0 + held_r + extra)
-	if item_out >= 0:
+	if hand_carry:
 		# carried in your hands: closer and a little low
 		hold = cam.global_position + fwd * (0.55 + held_r) - cam.global_transform.basis.y * 0.25
 	var to := hold - held_body.global_position
@@ -943,7 +988,7 @@ func _update_beam(dt: float) -> void:
 	elif not tether_ready or held_body != null:
 		tether_hint = false
 	var pulse := 1.0
-	if held_body != null and is_instance_valid(held_body) and item_out < 0:
+	if held_body != null and is_instance_valid(held_body) and not hand_carry:
 		pulse = 1.35 + 0.25 * sin(Time.get_ticks_msec() * 0.03)
 		var a := flash.global_position
 		var b := held_body.global_position
@@ -1103,16 +1148,21 @@ func _context() -> void:
 			context = "helix"
 			context_target = st
 			break
-	if context == "" and inv.size() < slots and item_out < 0:
-		# STORE: a small object you're holding, or one right in front of you
+	if context == "" and item_out < 0:
 		if held_body is Prop and STORABLE.has((held_body as Prop).kind):
-			context = "store"
-			context_target = held_body
-		else:
+			# holding a small object (by hand or tether): put it in the inventory
+			if inv.size() < slots:
+				context = "store"
+				context_target = held_body
+		elif held_body == null:
+			# PICK UP: a small object in front of you goes into your hands
 			var sp := _storable_in_view()
 			if sp:
-				context = "store"
+				context = "pickup"
 				context_target = sp
+	if context == "" and hand_carry and item_out >= 0:
+		context = "stow"
+		context_target = item_prop
 	if context == "" and inv.size() >= slots:
 		for pk in get_tree().get_nodes_in_group("pickups"):
 			if not WEAPON_KINDS.has(pk.kind) or weapons[pk.kind].owned or pk.delay > 0.0:
@@ -1140,6 +1190,11 @@ func _context() -> void:
 			target.queue_free()
 		"store":
 			store_object(target)
+		"pickup":
+			if is_instance_valid(target):
+				_hand_grab(target)
+		"stow":
+			_put_away_item()
 
 
 # ------------------------------------------------------------- the Helix ----
@@ -1230,6 +1285,9 @@ func _graft() -> void:
 	ability_cd.graft = 0.3
 	var fwd := -cam.global_transform.basis.z
 	kick = 0.6
+	if hand_carry:
+		_hand_release(true)
+		return
 	if held_body:
 		var hb := held_body
 		_drop(true)

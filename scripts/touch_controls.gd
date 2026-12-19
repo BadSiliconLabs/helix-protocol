@@ -60,7 +60,7 @@ func _layout() -> void:
 				n += 1
 		# context button: sequence at a Helix station / swap weapons
 		if pl.context != "":
-			buttons["use"] = [Vector2(s.x * 0.5, s.y - 150), 58.0 * k, {"helix": "SEQUENCE", "swap": "SWAP", "store": "STORE"}.get(pl.context, "USE")]
+			buttons["use"] = [Vector2(s.x * 0.5, s.y - 150), 58.0 * k, {"helix": "SEQUENCE", "swap": "SWAP", "store": "STORE", "pickup": "PICK UP", "stow": "PUT AWAY"}.get(pl.context, "USE")]
 
 
 func _reload_label(pl: Player) -> String:

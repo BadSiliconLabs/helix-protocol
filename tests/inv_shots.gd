@@ -34,13 +34,22 @@ func _ready() -> void:
 	G.main.world.add_child(saw)
 	saw.setup("saw", spot + Vector3(0, 0, -1.8))
 	await wait(1.0)
-	await snap("i1_store_prompt")
+	await snap("i1_pickup_prompt")
+	p.want_use = true
+	await wait(0.5)
+	p.pitch = -0.1
+	await wait(0.4)
+	await snap("i1b_carrying_by_hand")
 	p.want_use = true
 	await wait(0.2)
 	var can := Prop.new()
 	G.main.world.add_child(can)
 	can.setup("can", spot + Vector3(0, 0, -1.6))
 	await wait(0.5)
+	p.pitch = -0.35
+	await wait(0.2)
+	p.want_use = true
+	await wait(0.3)
 	p.want_use = true
 	await wait(0.2)
 	p.equip_slot(p.inv.find("obj:saw"))

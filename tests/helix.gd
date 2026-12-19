@@ -50,10 +50,23 @@ func _ready() -> void:
 		await wait(0.4)
 		aim_at(p, obj.global_position)
 		await frames(2)
-		ok(p.context == "store", "looking at a %s offers STORE" % kind)
+		ok(p.context == "pickup", "looking at a %s offers PICK UP" % kind)
+		p.want_use = true
+		await frames(3)
+		ok(p.hand_carry and p.held_body == obj and p.inv.size() == (2 if kind == "can" else 3), "%s carried by hand (not stored yet, no tether)" % kind)
+		ok(p.context == "store", "holding it offers STORE")
 		p.want_use = true
 		await frames(2)
-		ok(p.inv.has("obj:" + kind) and not is_instance_valid(obj) or obj.is_queued_for_deletion(), "%s stored in the inventory" % kind)
+		ok(p.inv.has("obj:" + kind) and not p.hand_carry and (not is_instance_valid(obj) or obj.is_queued_for_deletion()), "%s stored in the inventory" % kind)
+	# heavy things can't be picked up by hand
+	var heavy := Prop.new()
+	G.main.world.add_child(heavy)
+	heavy.setup("crate", spot + Vector3(0, 0, -1.8))
+	await wait(0.4)
+	aim_at(p, heavy.global_position)
+	await frames(2)
+	ok(p.context == "", "a crate is too heavy to pick up by hand")
+	heavy.queue_free()
 	ok(p.inv.size() == 4, "inventory full: pistol, SMG, can, block")
 	ok(not p.try_pickup("shotgun"), "shotgun refused: inventory full")
 	p.pitch = 0.0
@@ -122,8 +135,33 @@ func _ready() -> void:
 	p.touch_fire = true
 	await frames(2)
 	p.touch_fire = false
-	ok(p.item_out == -1 and not p.inv.has("obj:can") and can_body.linear_velocity.length() > 8.0, "FIRE throws it (%.0f m/s) and frees the slot" % can_body.linear_velocity.length())
-	ok(p.vm.visible, "gun back in hand after the throw")
+	ok(p.item_out == -1 and not p.inv.has("obj:can") and can_body.linear_velocity.length() < 4.0, "without the graft FIRE only sets it down (%.1f m/s) and frees the slot" % can_body.linear_velocity.length())
+	ok(p.vm.visible and not p.hand_carry, "gun back in hand after setting it down")
+	# a sawblade: carry it by hand and place it, but no launching
+	var blade := Prop.new()
+	G.main.world.add_child(blade)
+	blade.setup("saw", spot + Vector3(0.6, 0, -1.4))
+	await wait(0.4)
+	aim_at(p, blade.global_position)
+	await frames(2)
+	p.want_use = true
+	await frames(3)
+	ok(p.hand_carry and p.held_body == blade, "sawblade picked up by hand")
+	p.yaw += 0.8
+	await wait(0.4)
+	p.touch_fire = true
+	await frames(2)
+	p.touch_fire = false
+	await frames(2)
+	ok(not p.hand_carry and blade.saw_fly_t <= 0.0 and blade.linear_velocity.length() < 4.0, "...and placed, not launched")
+	# PUT AWAY returns an inventory object to its slot
+	var bi0 := p.inv.find("obj:block")
+	p.equip_slot(bi0)
+	await wait(0.3)
+	ok(p.context == "stow", "holding an inventory object offers PUT AWAY")
+	p.want_use = true
+	await frames(2)
+	ok(p.inv.has("obj:block") and not p.hand_carry and p.held_body == null, "PUT AWAY: back in its slot")
 	# switching away from a held object keeps it stored
 	var bi := p.inv.find("obj:block")
 	p.equip_slot(bi)
@@ -194,6 +232,23 @@ func _ready() -> void:
 	p.want_ability = "graft"
 	await frames(3)
 	ok(p.held_body == null and crate.linear_velocity.length() > 10.0, "graft launches it (%.0f m/s)" % crate.linear_velocity.length())
+	# with the graft, a small object carried by hand is launched by FIRE
+	var can2 := Prop.new()
+	G.main.world.add_child(can2)
+	can2.setup("can", p.global_position + Vector3(0, 0, -1.4))
+	p.yaw = 0.0
+	await wait(0.5)
+	aim_at(p, can2.global_position)
+	await frames(2)
+	p.want_use = true
+	await frames(3)
+	ok(p.hand_carry and p.held_body == can2, "picked up a can by hand")
+	p.pitch = 0.1
+	await wait(0.3)
+	p.touch_fire = true
+	await frames(2)
+	p.touch_fire = false
+	ok(not p.hand_carry and can2.linear_velocity.length() > 8.0, "with the Kinetic Graft FIRE launches it (%.0f m/s)" % can2.linear_velocity.length())
 	# ocular lance: pierce two wardens in a line
 	p.apply_mutation("lance")
 	var wa: Enemy = null
