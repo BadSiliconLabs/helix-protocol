@@ -6,11 +6,14 @@ var kind := ""
 var t := 0.0
 var model: Node3D
 var light := Color.WHITE
+## seconds before it can be collected (dropped weapons)
+var delay := 0.0
 
 
 func setup(k: String, pos: Vector3) -> void:
 	kind = k
 	position = pos
+	add_to_group("pickups")
 	t = randf() * 6.0
 	light = (G.level.sample_light(pos) as Color) * 1.3 + Color(0.1, 0.1, 0.1)
 	model = Node3D.new()
@@ -27,6 +30,14 @@ func setup(k: String, pos: Vector3) -> void:
 		"ammo":
 			_p(Vector3(0.42, 0.24, 0.26), Vector3.ZERO, Color(0.35, 0.38, 0.2))
 			_p(Vector3(0.44, 0.05, 0.28), Vector3(0, 0.04, 0), Color(0.75, 0.6, 0.25))
+		"gene":
+			_g(Vector3(0.1, 0.26, 0.1), Vector3.ZERO, Color(0.4, 1.0, 0.7))
+			_p(Vector3(0.14, 0.05, 0.14), Vector3(0, 0.15, 0), Color(0.6, 0.62, 0.64))
+			_p(Vector3(0.14, 0.05, 0.14), Vector3(0, -0.15, 0), Color(0.6, 0.62, 0.64))
+			_g(Vector3(0.03, 0.2, 0.03), Vector3(0.09, 0, 0), Color(0.95, 0.5, 1.0))
+		"pistol":
+			_p(Vector3(0.06, 0.07, 0.26), Vector3.ZERO, Color(0.24, 0.25, 0.27))
+			_p(Vector3(0.05, 0.14, 0.07), Vector3(0, -0.09, 0.08), Color(0.13, 0.13, 0.14))
 		"tether":
 			_p(Vector3(0.13, 0.12, 0.3), Vector3.ZERO, Color(0.46, 0.48, 0.5))
 			_p(Vector3(0.08, 0.05, 0.24), Vector3(0, 0.08, 0.02), Color(0.26, 0.26, 0.28))
@@ -66,12 +77,13 @@ func _g(size: Vector3, pos: Vector3, col: Color) -> void:
 
 func _process(dt: float) -> void:
 	t += dt
+	delay -= dt
 	model.rotation.y = t * 1.4
 	model.position.y = 0.45 + sin(t * 2.5) * 0.07
 	if not G.alive_player():
 		return
 	var pp: Vector3 = G.player.global_position
 	var me := global_position
-	if absf(pp.y - me.y) < 1.6 and Vector2(pp.x - me.x, pp.z - me.z).length() < 1.0:
+	if delay <= 0.0 and absf(pp.y - me.y) < 1.6 and Vector2(pp.x - me.x, pp.z - me.z).length() < 1.0:
 		if G.player.try_pickup(kind):
 			queue_free()

@@ -143,6 +143,7 @@ func _clutter() -> void:
 		spawns.props.append([ep[0], cell_center(ec.x, ec.y)])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7741
+	var keep_clear: Array = def.get("stations", [])
 	var used := {}
 	for area in def.clutter:
 		var cells: Array[Vector2i] = []
@@ -161,6 +162,9 @@ func _clutter() -> void:
 				for d in DIRS:
 					if not is_solid(x + d.x, z + d.y):
 						open += 1
+				for sc in keep_clear:
+					if absi((sc as Vector2i).x - x) <= 1 and absi((sc as Vector2i).y - z) <= 1:
+						near_special = true
 				if open >= 3 and not near_special:
 					cells.append(Vector2i(x, z))
 		for entry in area[4]:

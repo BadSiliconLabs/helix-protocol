@@ -41,6 +41,14 @@ var spawn_panel: Control
 var spawn_at := Vector3.ZERO
 var spawn_yaw := 0.0
 var spawn_n := 0
+# the Helix + inventory
+var gene_panel: PanelContainer
+var gene_val: Label
+var inv_label: RichTextLabel
+var prompt: Label
+var slow_rect: ColorRect
+var helix_panel: Control
+var helix_station = null
 
 
 class Crosshair extends Control:
@@ -56,8 +64,23 @@ class Crosshair extends Control:
 			var a: float = h[0]
 			var t: float = h[1]
 			draw_arc(c, 120.0, a - 0.35, a + 0.35, 16, Color(1, 0.15, 0.1, clampf(t, 0.0, 1.0)), 9.0)
-		# tether: brackets when something grabbable is under the crosshair
 		var pl = G.player
+		# Echo Sense: mark every enemy nearby, through walls
+		if pl != null and is_instance_valid(pl) and pl.alive and pl.has_mut("echo"):
+			var cam: Camera3D = pl.cam
+			for e in G.enemies:
+				if not is_instance_valid(e) or not e.alive:
+					continue
+				var wp: Vector3 = e.global_position + Vector3(0, 1.1, 0)
+				var dd := wp.distance_to(cam.global_position)
+				if dd > 32.0 or cam.is_position_behind(wp):
+					continue
+				var sp := cam.unproject_position(wp)
+				var a := clampf(1.2 - dd / 32.0, 0.25, 1.0)
+				var ecol := Color(1.0, 0.55, 0.2, a)
+				var er := 7.0
+				draw_polyline(PackedVector2Array([sp + Vector2(0, -er), sp + Vector2(er, 0), sp + Vector2(0, er), sp + Vector2(-er, 0), sp + Vector2(0, -er)]), ecol, 2.0)
+		# tether: brackets when something grabbable is under the crosshair
 		if pl != null and is_instance_valid(pl) and (pl.tether_hint or pl.held_body != null):
 			var bc := Color(0.45, 1.0, 0.9, 0.9)
 			var bs := 26.0 if pl.held_body != null else 20.0
@@ -132,6 +155,27 @@ func _ready() -> void:
 	hb.add_child(gr_val)
 	fps_label = _label(16, Color(0.8, 0.9, 0.85))
 	root.add_child(fps_label)
+	r = _panel("HELIX")
+	gene_panel = r[0]
+	gene_val = r[1]
+	gene_val.add_theme_color_override("font_color", Color(0.55, 1.0, 0.75))
+	inv_label = RichTextLabel.new()
+	inv_label.bbcode_enabled = true
+	inv_label.fit_content = true
+	inv_label.scroll_active = false
+	inv_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	inv_label.custom_minimum_size = Vector2(420, 0)
+	inv_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inv_label.add_theme_font_size_override("normal_font_size", 17)
+	root.add_child(inv_label)
+	prompt = _label(24, Color(0.9, 1.0, 0.95))
+	root.add_child(prompt)
+	slow_rect = ColorRect.new()
+	slow_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	slow_rect.color = Color(0.2, 0.9, 0.8, 0.0)
+	slow_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(slow_rect)
+	root.move_child(slow_rect, 0)
 
 	title = _label(54, Color(0.85, 0.92, 0.9))
 	sub = _label(24, TEAL)
@@ -317,6 +361,141 @@ func spawn(kind: String) -> void:
 	message("SPAWNED " + kind.to_upper())
 
 
+# ------------------------------------------------------- helix sequencer ----
+
+func helix_open() -> bool:
+	return helix_panel != null and is_instance_valid(helix_panel)
+
+
+func open_helix(station) -> void:
+	if helix_open() or not G.alive_player():
+		return
+	helix_station = station
+	get_tree().paused = true
+	if touch:
+		touch.release_all()
+		touch.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	G.sfx.play("tether_grab", null, -4.0, 0.0)
+	_build_helix()
+
+
+func close_helix() -> void:
+	if helix_open():
+		helix_panel.queue_free()
+	helix_panel = null
+	helix_station = null
+	get_tree().paused = false
+	if touch:
+		touch.visible = true
+	if not G.touch_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _build_helix() -> void:
+	if helix_open():
+		helix_panel.queue_free()
+	var p: Player = G.player
+	var st = helix_station
+	helix_panel = Control.new()
+	helix_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	helix_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+	root.add_child(helix_panel)
+	var bg := ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.0, 0.05, 0.05, 0.88)
+	helix_panel.add_child(bg)
+	var vs := root.get_viewport_rect().size
+	var vb := VBoxContainer.new()
+	vb.name = "box"
+	vb.position = Vector2(40, 18)
+	vb.custom_minimum_size = Vector2(vs.x - 80, 0)
+	vb.add_theme_constant_override("separation", 8)
+	helix_panel.add_child(vb)
+	var t := _label(34, Color(0.75, 1.0, 0.9))
+	t.text = "HELIX SEQUENCER"
+	vb.add_child(t)
+	var price: int = st.price(p.mutation_count())
+	var info := _label(19, Color(0.75, 0.9, 0.85))
+	info.text = "Gene samples: %d      Next edit costs: %s" % [p.genes, "FREE" if price == 0 else str(price)]
+	vb.add_child(info)
+	var owned := []
+	for id in p.mutations:
+		var nm: String = Mutations.DEFS[id].name
+		owned.append(nm + (" x%d" % p.mutations[id] if int(p.mutations[id]) > 1 else ""))
+	var ol := _label(16, Color(0.55, 0.8, 0.72))
+	ol.text = "Your genome: " + (", ".join(owned) if not owned.is_empty() else "unmodified")
+	ol.autowrap_mode = TextServer.AUTOWRAP_WORD
+	ol.custom_minimum_size = Vector2(vs.x - 80, 0)
+	vb.add_child(ol)
+	var offers: Array = st.get_offers(p.mutations)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(vs.x - 80, vs.y - 250)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.name = "offers"
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	scroll.add_child(grid)
+	var card_w := (vs.x - 80 - 24) / 3.0 - 4.0
+	if offers.is_empty():
+		var none := _label(20, TEAL)
+		none.text = "Nothing left to sequence here."
+		grid.add_child(none)
+	for id in offers:
+		var d: Dictionary = Mutations.DEFS[id]
+		var b := Button.new()
+		b.name = "buy_" + str(id)
+		var tag := "ACTIVE [%s]" % d.button if d.active else "PASSIVE"
+		b.text = "%s\n%s\n\n%s" % [d.name, tag, d.desc]
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(card_w, 150)
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size", 17)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.05, 0.14, 0.13, 0.95)
+		sb.border_color = Color(0.55, 0.45, 0.95) if d.active else Color(0.35, 0.75, 0.65)
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(8)
+		sb.content_margin_left = 12
+		sb.content_margin_right = 12
+		sb.content_margin_top = 8
+		sb.content_margin_bottom = 8
+		b.add_theme_stylebox_override("normal", sb)
+		var sh := sb.duplicate() as StyleBoxFlat
+		sh.bg_color = Color(0.1, 0.25, 0.24, 0.95)
+		b.add_theme_stylebox_override("hover", sh)
+		b.add_theme_stylebox_override("pressed", sh)
+		b.add_theme_stylebox_override("disabled", sb)
+		b.add_theme_color_override("font_color", Color(0.85, 1.0, 0.95))
+		b.add_theme_color_override("font_disabled_color", Color(0.4, 0.5, 0.48))
+		b.disabled = p.genes < price
+		var mid: String = id
+		b.pressed.connect(func(): buy_mutation(mid))
+		grid.add_child(b)
+	var close := _spawn_button("CLOSE")
+	close.pressed.connect(close_helix)
+	vb.add_child(close)
+
+
+func buy_mutation(id: String) -> bool:
+	var p: Player = G.player
+	if p == null or helix_station == null:
+		return false
+	var price: int = helix_station.price(p.mutation_count())
+	if p.genes < price or not Mutations.available(p.mutations).has(id):
+		return false
+	p.genes -= price
+	p.apply_mutation(id)
+	_build_helix()
+	if touch:
+		touch.queue_redraw()
+	return true
+
+
 func hitmarker(kill: bool, head: bool) -> void:
 	hm_t = 0.22 if kill else 0.14
 	hm_kill = kill
@@ -362,6 +541,21 @@ func _process(dt: float) -> void:
 		am_name.text = Player.WDEF[p.cur].name
 		am_val.add_theme_color_override("font_color", WARN if int(w.mag) == 0 and p.cur != "tether" else TEAL)
 		gr_val.text = "  NADES %d" % p.grenades
+		gene_val.text = str(p.genes)
+		var parts := []
+		for i in p.slots:
+			if i < p.inv.size():
+				var k: String = p.inv[i]
+				var nm: String = Player.SHORT[k]
+				parts.append(("[color=#9ff5dd][b] %s [/b][/color]" if k == p.cur else "[color=#6f9a90] %s [/color]") % nm)
+			else:
+				parts.append("[color=#3d5752] --- [/color]")
+		inv_label.text = "[center]" + " | ".join(parts) + "[/center]"
+		# context prompt (desktop shows the key; touch shows a USE button)
+		prompt.visible = p.alive and p.context != "" and not G.touch_mode and overlay == null
+		if prompt.visible:
+			prompt.text = "[E]  " + ("SEQUENCE DNA" if p.context == "helix" else "SWAP FOR " + str(Player.WDEF[p.context_target.kind].name))
+			prompt.position = Vector2((vs.x - prompt.size.x) * 0.5, vs.y * 0.62)
 		# low-health heartbeat + pulsing red edge
 		if p.alive and p.health < 25.0:
 			heart_t -= dt
@@ -373,13 +567,18 @@ func _process(dt: float) -> void:
 	if G.touch_mode:
 		hp_panel.position = Vector2(m, 14)
 		ar_panel.position = Vector2(m + hp_panel.size.x + 10, 14)
+		gene_panel.position = Vector2(ar_panel.position.x + ar_panel.size.x + 10, 14)
+		inv_label.position = Vector2((vs.x - inv_label.size.x) * 0.5, 84)
 		am_panel.position = Vector2(vs.x - am_panel.size.x - (275 if spawn_panel else 190), 14)
 	else:
 		hp_panel.position = Vector2(m, vs.y - hp_panel.size.y - m)
 		ar_panel.position = Vector2(m + hp_panel.size.x + 12, vs.y - ar_panel.size.y - m)
+		gene_panel.position = Vector2(ar_panel.position.x + ar_panel.size.x + 12, vs.y - gene_panel.size.y - m)
+		inv_label.position = Vector2((vs.x - inv_label.size.x) * 0.5, vs.y - 44)
 		am_panel.position = Vector2(vs.x - am_panel.size.x - m, vs.y - am_panel.size.y - m)
 
 	hm_t = maxf(0.0, hm_t - dt)
+	slow_rect.color.a = 0.12 if Engine.time_scale < 1.0 else 0.0
 	fps_label.visible = bool(G.settings.fps)
 	if fps_label.visible:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
@@ -389,7 +588,7 @@ func _process(dt: float) -> void:
 	for h in hits:
 		h[1] = float(h[1]) - dt * 0.9
 	hits = hits.filter(func(h): return float(h[1]) > 0.0)
-	cross.visible = p != null and p.alive and overlay == null and not spawn_menu_open()
+	cross.visible = p != null and p.alive and overlay == null and not spawn_menu_open() and not helix_open()
 	cross.queue_redraw()
 
 	title_t = maxf(0.0, title_t - dt)
@@ -449,10 +648,10 @@ func show_death() -> void:
 	])
 
 
-func show_complete(kills: int, total: int, secs: float, deaths: int) -> void:
+func show_complete(kills: int, total: int, secs: float, deaths: int, muts := 0) -> void:
 	var mins := int(secs) / 60
 	var s := int(secs) % 60
-	var body := "Hostiles neutralised: %d / %d\nTime: %d:%02d\nDeaths: %d\n\nEvac lift engaged. To be continued..." % [kills, total, mins, s, deaths]
+	var body := "Hostiles neutralised: %d / %d\nTime: %d:%02d\nDeaths: %d\nMutations: %d\n\nEvac lift engaged. To be continued..." % [kills, total, mins, s, deaths, muts]
 	_screen("SECTOR CLEARED", body, Color(0.0, 0.08, 0.08, 0.7), [
 		["PLAY AGAIN", func(): G.main.start_game()],
 		["MAIN MENU", func(): G.main.to_menu()],

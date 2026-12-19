@@ -163,7 +163,41 @@ func tracer(a: Vector3, b: Vector3) -> void:
 	t.visible = true
 
 
+## Thick glowing beam (Ocular Lance) that fades by thinning out.
+var beams: Array = []
+
+func beam(a: Vector3, b: Vector3, col: Color, width: float, life: float) -> void:
+	var dist := a.distance_to(b)
+	if dist < 0.3:
+		return
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(width, width, 1.0)
+	mi.mesh = bm
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = col
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mi.material_override = m
+	add_child(mi)
+	var dir := (b - a) / dist
+	var up := Vector3.RIGHT if absf(dir.y) > 0.9 else Vector3.UP
+	mi.transform = Transform3D(Basis.looking_at(dir, up), (a + b) * 0.5)
+	mi.scale = Vector3(1, 1, dist)
+	beams.append([mi, life, life])
+	for i in 8:
+		spawn("spark", a.lerp(b, randf()), Vector3(randf_range(-1, 1), randf_range(0, 2), randf_range(-1, 1)), 0.4, 0.08, 4.0)
+
+
 func _process(dt: float) -> void:
+	for bm in beams:
+		bm[1] -= dt
+		var k: float = maxf(float(bm[1]) / float(bm[2]), 0.0)
+		(bm[0] as MeshInstance3D).scale.x = k
+		(bm[0] as MeshInstance3D).scale.y = k
+		if bm[1] <= 0.0:
+			(bm[0] as MeshInstance3D).queue_free()
+	beams = beams.filter(func(x): return x[1] > 0.0)
 	for p in parts:
 		var pp: P = p
 		if pp.life <= 0.0:

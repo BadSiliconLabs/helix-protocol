@@ -41,6 +41,40 @@ evac lift.
 - Automatic sliding blast doors, a stealth/alert system (enemies hear gunfire and
   call each other), and flow-field pathfinding so they hunt you through the map.
 
+## The Helix
+
+The game's gimmick: **edit your own DNA mid-run**.
+
+- **Gene samples** drop from enemies (Husks carry 2, Wardens 1) and are hidden around the level.
+- Spend them at **Helix Sequencer** tanks (4 in Chapter 1). Walk up and press **SEQUENCE**
+  (touch) or **E**. Each sequencer offers 3 random mutations, and every edit costs more than the
+  last (3, 5, 7...), so each run ends up with a different build.
+- Your genome is saved at checkpoints and wiped when you restart the level.
+- The Sandbox has a free sequencer that offers everything.
+
+| Mutation | | What it does |
+|---|---|---|
+| Kinetic Graft | active (GRAFT / F) | integrated tether: grab and launch objects while holding any gun; uses no slot |
+| Ocular Lance | active (LANCE / V) | huge single beam from your eye that pierces enemies; 8 s recharge |
+| Reflex Overclock | active (SLOW / C) | 4 s of bullet time; you move and shoot at full speed |
+| Storage Gland | passive, x2 | +1 inventory slot |
+| Spring Tendons | passive | double jump |
+| Hollow Bones | passive | much higher jump |
+| Echo Sense | passive | enemies marked on screen through walls |
+| Second Heart | passive | survive one lethal hit on 40 HP (regrows at checkpoints) |
+| Toxic Blood | passive | melee attackers take heavy poison damage |
+| Pheromone Mask | passive | enemies notice you later and hear your gunfire from half as far |
+| Regenerative Tissue | passive | heal up to 60 out of combat |
+| Chitin Plating | passive | suit charge cap 150, 20% less damage |
+| Adrenal Gland | passive | faster sprint, 30% faster reloads |
+
+### Inventory
+
+You carry **2 weapons** (Storage Gland adds more). With a free slot, walking over a weapon picks it
+up. When you're full, a **SWAP** button (E on desktop) trades the weapon in your hands for the one on
+the floor; the old one drops at your feet. The Kinetic Tether item takes a slot, but the Kinetic
+Graft mutation does not.
+
 ## Levels
 
 Pick a level from **PLAY** on the main menu:
@@ -67,13 +101,15 @@ another one is mostly drawing a new map.
 | FIRE (right, and a second one on the left) | Hold to shoot with either thumb. You can drag on it to aim while firing. |
 | JUMP / RELOAD / SWAP | Jump, reload, next weapon. With the Kinetic Tether, RELOAD becomes GRAB / DROP. |
 | NADE | Throw a grenade (the label shows how many you have) |
+| SEQUENCE / SWAP (center) | Appears at a Helix station, or on a weapon when your inventory is full |
+| GRAFT / LANCE / SLOW | Active mutation abilities (appear once you have them) |
 | RESTART (top right) | Restart the level (tap twice to confirm) |
 | SPAWN (top right, sandbox only) | Open the spawn menu |
 | `II` (top right) | Pause |
 
 **Keyboard and mouse (desktop testing)**: WASD to move, mouse to look, left click to fire,
 Space to jump, Shift to sprint, R to reload, Q / mouse wheel / 1-2-3 to switch weapons,
-G to throw a grenade, E or right click to GRAB with the tether, 4 to select the tether, Esc to pause. Click the game window to capture the mouse.
+G to throw a grenade, E to sequence/swap, T or right click to GRAB with the tether, F/V/C for abilities, 4 to select the tether, Esc to pause. Click the game window to capture the mouse.
 
 ## Running it
 
@@ -121,6 +157,8 @@ scripts/
   levels.gd            level definitions (maps, clutter, checkpoints, spawners)
   level.gd             ASCII map -> meshes + baked vertex lighting + collision + pathfinding
   spawner.gd           sandbox spawner consoles
+  mutations.gd         Helix mutation definitions + offer rolling
+  helix_station.gd     Helix Sequencer tank
   tex_gen.gd           procedural pixel textures and box/cylinder meshes
   sfx.gd               procedural sound synthesis + voice pools
   player.gd            movement, weapons, viewmodel
@@ -146,6 +184,7 @@ godot --headless res://tests/touch.tscn          # injects real multi-touch even
 godot --headless res://tests/physics.tscn        # props settle, tether grab/carry/launch, impact kills, ragdolls
 godot --headless res://tests/saw.tscn            # sawblades, dismemberment, crawling/disarmed enemies, wall embedding
 godot --headless res://tests/sandbox.tscn        # level select, spawner consoles, spawn menu, sandbox toggles
+godot --headless res://tests/helix.tscn          # inventory/swap, gene samples, sequencer, every mutation
 xvfb-run godot --rendering-driver opengl3 res://tests/closeup.tscn -- /tmp/shots # viewmodel / pickup close-ups
 xvfb-run godot --rendering-driver opengl3 res://tests/shots.tscn -- /tmp/shots   # screenshots
 ```

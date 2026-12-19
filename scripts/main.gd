@@ -70,7 +70,11 @@ func _setup_input() -> void:
 	_add_action("sprint", [KEY_SHIFT])
 	_add_action("reload", [KEY_R])
 	_add_action("grenade", [KEY_G])
-	_add_action("grab", [KEY_E], MOUSE_BUTTON_RIGHT)
+	_add_action("grab", [KEY_T], MOUSE_BUTTON_RIGHT)
+	_add_action("use", [KEY_E])
+	_add_action("ability_graft", [KEY_F])
+	_add_action("ability_lance", [KEY_V])
+	_add_action("ability_slow", [KEY_C])
 	_add_action("slot4", [KEY_4])
 	_add_action("spawn_menu", [KEY_TAB, KEY_B])
 	_add_action("fire", [KEY_CTRL], MOUSE_BUTTON_LEFT)
@@ -98,6 +102,7 @@ func _setup_env() -> void:
 
 func _load_world(actors: bool, level_id := "ch1") -> void:
 	get_tree().paused = false
+	_end_slowmo()
 	level_def = Levels.DEFS[level_id]
 	if world:
 		remove_child(world)
@@ -149,6 +154,12 @@ func _load_world(actors: bool, level_id := "ch1") -> void:
 			p2.position = p.position + Vector3(randf_range(-0.1, 0.1), 1.12, randf_range(-0.1, 0.1))
 	for pk in lvl.spawns.pickups:
 		spawn_pickup(pk[0], pk[1])
+	for sc in level_def.get("stations", []):
+		var st := HelixStation.new()
+		world.add_child(st)
+		st.setup(lvl.cell_center(sc.x, sc.y), level_def.get("free_helix", false))
+	for gc in level_def.get("genes", []):
+		spawn_pickup("gene", lvl.cell_center(gc.x, gc.y))
 	for sp in level_def.spawners:
 		var con := Spawner.new()
 		world.add_child(con)
@@ -179,12 +190,30 @@ func _load_world(actors: bool, level_id := "ch1") -> void:
 		menu_cam.current = true
 
 
-func spawn_pickup(kind: String, pos: Vector3) -> void:
+func spawn_pickup(kind: String, pos: Vector3) -> Pickup:
 	if world == null:
-		return
+		return null
 	var pk := Pickup.new()
 	world.add_child(pk)
 	pk.setup(kind, pos)
+	return pk
+
+
+## Reflex Overclock: slow the world (sound too) for `secs` of real time.
+var slow_real_t := 0.0
+
+func start_slowmo(secs: float) -> void:
+	slow_real_t = secs
+	Engine.time_scale = 0.35
+	AudioServer.playback_speed_scale = 0.6
+	G.sfx.play("slowmo_in", null, -2.0, 0.0)
+
+
+func _end_slowmo() -> void:
+	if slow_real_t > 0.0 or Engine.time_scale != 1.0:
+		slow_real_t = 0.0
+		Engine.time_scale = 1.0
+		AudioServer.playback_speed_scale = 1.0
 
 
 ## Sandbox: spawn an enemy, prop or pickup at a point (yaw = which way an enemy faces).
@@ -296,6 +325,7 @@ func start_game(level_id := "") -> void:
 
 
 func to_menu() -> void:
+	_end_slowmo()
 	_load_world(false)
 	_show_menu()
 
@@ -313,8 +343,11 @@ func _show_menu() -> void:
 
 func _save_checkpoint(pos: Vector3, yaw: float) -> void:
 	var p: Player = G.player
-	checkpoint = {"pos": pos, "yaw": yaw, "health": p.health, "armor": p.armor,
-		"weapons": p.weapons.duplicate(true), "cur": p.cur, "grenades": p.grenades}
+	checkpoint = p.capture_state()
+	checkpoint.pos = pos
+	checkpoint.yaw = yaw
+	# Second Heart regrows at every checkpoint
+	p.second_heart_used = false
 
 
 func check_checkpoint(c: Vector2i) -> void:
@@ -342,12 +375,7 @@ func respawn() -> void:
 	var pl := Player.new()
 	world.add_child(pl)
 	pl.setup(checkpoint.pos, checkpoint.yaw)
-	pl.weapons = (checkpoint.weapons as Dictionary).duplicate(true)
-	pl.cur = checkpoint.cur
-	pl._show_weapon()
-	pl.grenades = checkpoint.grenades
-	pl.health = maxf(float(checkpoint.health), 60.0)
-	pl.armor = checkpoint.armor
+	pl.restore_state(checkpoint)
 	G.player = pl
 	for e in G.enemies:
 		if is_instance_valid(e) and e.alive:
@@ -363,6 +391,7 @@ func respawn() -> void:
 
 
 func on_player_died() -> void:
+	_end_slowmo()
 	deaths += 1
 	state = "dead"
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -379,7 +408,7 @@ func level_complete() -> void:
 	if G.alive_player():
 		G.player.frozen = true
 		G.player.touch_fire = false
-	hud.show_complete(G.kills, total_enemies, play_time, deaths)
+	hud.show_complete(G.kills, total_enemies, play_time, deaths, G.player.mutation_count() if G.player else 0)
 
 
 func toggle_pause() -> void:
@@ -387,6 +416,9 @@ func toggle_pause() -> void:
 		return
 	if hud and hud.spawn_menu_open():
 		hud.toggle_spawn_menu()
+		return
+	if hud and hud.helix_open():
+		hud.close_helix()
 		return
 	var p := not get_tree().paused
 	get_tree().paused = p
@@ -441,6 +473,11 @@ func _process(dt: float) -> void:
 		menu_cam.look_at(MENU_CENTER + Vector3(0, 1.8, 0))
 	if state == "play" and not get_tree().paused:
 		play_time += dt
+	if slow_real_t > 0.0 and not get_tree().paused:
+		slow_real_t -= dt / Engine.time_scale
+		if slow_real_t <= 0.0:
+			G.sfx.play("slowmo_out", null, -4.0, 0.0)
+			_end_slowmo()
 	if menu_layer.visible:
 		menu_title.position = Vector2(70, vs.y * 0.16)
 		menu_sub.position = Vector2(78, vs.y * 0.16 + 96)

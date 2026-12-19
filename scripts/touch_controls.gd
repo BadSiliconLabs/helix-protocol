@@ -49,6 +49,17 @@ func _layout() -> void:
 	}
 	if G.main and G.main.level_def.sandbox:
 		buttons["spawn"] = [Vector2(s.x - 220, 50), 34.0, "SPAWN"]
+	# active mutations get their own buttons
+	if pl:
+		var slots_pos := [Vector2(s.x - 330 * k, s.y - 345 * k), Vector2(s.x - 450 * k, s.y - 300 * k), Vector2(s.x - 455 * k, s.y - 180 * k)]
+		var n := 0
+		for id in ["graft", "lance", "slow"]:
+			if pl.has_mut(id):
+				buttons["ab_" + id] = [slots_pos[n], 42.0 * k, str(Mutations.DEFS[id].button)]
+				n += 1
+		# context button: sequence at a Helix station / swap weapons
+		if pl.context != "":
+			buttons["use"] = [Vector2(s.x * 0.5, s.y - 150), 58.0 * k, "SEQUENCE" if pl.context == "helix" else "SWAP"]
 
 
 func _reload_label(pl: Player) -> String:
@@ -65,7 +76,9 @@ func _player() -> Player:
 
 func _process(dt: float) -> void:
 	var pl := _player()
-	if pl and (pl.grenades != shown_nades or _reload_label(pl) != str(buttons.get("reload", [0, 0, ""])[2])):
+	# redraw every frame while anything on the pad is dynamic (cooldowns, context button)
+	if pl and (pl.grenades != shown_nades or _reload_label(pl) != str(buttons.get("reload", [0, 0, ""])[2]) \
+			or pl.context != "" or buttons.has("use") or not pl.mutations.is_empty()):
 		queue_redraw()
 	if restart_armed > 0.0:
 		restart_armed -= dt
@@ -126,6 +139,12 @@ func _down(i: int, p: Vector2) -> void:
 				"spawn":
 					if G.hud:
 						G.hud.toggle_spawn_menu()
+				"use":
+					if pl:
+						pl.want_use = true
+				"ab_graft", "ab_lance", "ab_slow":
+					if pl:
+						pl.want_ability = str(bname).substr(3)
 			return
 	if p.x < get_viewport_rect().size.x * 0.42 and joy_id == -1:
 		joy_id = i
@@ -198,8 +217,21 @@ func _draw() -> void:
 		var c: Vector2 = b[0]
 		var r: float = b[1]
 		var col := warn if bname == "restart" and restart_armed > 0.0 else teal
+		if str(bname).begins_with("ab_"):
+			col = Color(0.75, 0.6, 1.0)
+		elif bname == "use":
+			col = Color(0.6, 1.0, 0.75)
 		draw_circle(c, r, Color(col, 0.3) if held else Color(0, 0, 0, 0.28))
 		draw_arc(c, r, 0, TAU, 40, Color(col, 0.55), 3.0)
+		# ability cooldown: dark wedge + shrinking ring
+		var pl2 := _player()
+		if pl2 and str(bname).begins_with("ab_"):
+			var aid := str(bname).substr(3)
+			var cdv: float = pl2.ability_cd.get(aid, 0.0)
+			var full := {"graft": 0.3, "lance": Player.LANCE_CD, "slow": Player.SLOW_CD}[aid] as float
+			if cdv > 0.0:
+				draw_circle(c, r, Color(0, 0, 0, 0.45))
+				draw_arc(c, r + 4.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - cdv / full), 32, Color(col, 0.9), 4.0)
 		var fs := int((22 if r > 60 * sc else 15) * sc)
 		if bname == "restart" or bname == "pause" or bname == "spawn":
 			fs = 15 if bname == "pause" else 12

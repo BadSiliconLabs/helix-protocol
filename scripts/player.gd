@@ -70,6 +70,29 @@ var hint_t := 0.0
 var beam: MeshInstance3D
 var hum: AudioStreamPlayer
 var glow_mats: Array = []
+# --- inventory + the Helix
+const BASE_SLOTS := 2
+const WEAPON_KINDS := ["pistol", "smg", "shotgun", "tether"]
+const SHORT := {"pistol": "P-9", "smg": "SMG", "shotgun": "BREACHER", "tether": "TETHER"}
+const LANCE_CD := 8.0
+const SLOW_CD := 22.0
+var slots := BASE_SLOTS
+## extra slots granted outside the Helix (the sandbox loadout)
+var bonus_slots := 0
+var inv: Array = ["pistol"]
+var genes := 0
+var mutations := {}
+var ability_cd := {"graft": 0.0, "lance": 0.0, "slow": 0.0}
+var want_ability := ""
+var want_use := false
+var context := ""
+var context_target = null
+var air_jumps := 0
+var second_heart_used := false
+var calm_t := 0.0
+var max_armor := 100.0
+var graft_hold := false
+var reload_total := 1.0
 
 
 func setup(pos: Vector3, facing: float) -> void:
@@ -101,6 +124,7 @@ func setup(pos: Vector3, facing: float) -> void:
 	cam.add_child(vm)
 	for k in ORDER:
 		weapons[k] = {"owned": k == "pistol", "mag": 15 if k == "pistol" else 0, "reserve": 45 if k == "pistol" else 0}
+	inv = ["pistol"]
 	_build_vm()
 	_show_weapon()
 
@@ -266,7 +290,11 @@ func _physics_process(dt: float) -> void:
 	rotation.y = yaw
 	var wish := global_transform.basis * Vector3(inp.x, 0, inp.y)
 	wish.y = 0.0
-	var wish_speed := wish.length() * (7.0 if sprint else 4.6)
+	# (Reflex Overclock slows the world, not you)
+	var tc := 1.0 / Engine.time_scale
+	var sprint_speed := 9.5 if has_mut("adrenal") else 7.0
+	var wish_speed := wish.length() * (sprint_speed if sprint else 4.6) * tc
+	var jump_v := 7.6 if has_mut("high_jump") else 5.2
 	var wish_dir := wish.normalized() if wish.length() > 0.01 else Vector3.ZERO
 	var hv := Vector3(velocity.x, 0, velocity.z)
 	var jump := want_jump or Input.is_action_just_pressed("jump")
@@ -280,8 +308,9 @@ func _physics_process(dt: float) -> void:
 			var drop := maxf(sp, 2.0) * 7.0 * dt
 			hv *= maxf(sp - drop, 0.0) / sp
 		hv = _accel(hv, wish_dir, wish_speed, 11.0, dt)
+		air_jumps = 1 if has_mut("double_jump") else 0
 		if jump:
-			velocity.y = 5.2
+			velocity.y = jump_v
 			G.sfx.play("step", null, -4.0, 0.2)
 		var spd := hv.length()
 		if spd > 1.0:
@@ -291,7 +320,12 @@ func _physics_process(dt: float) -> void:
 				G.sfx.play("step", null, -9.0, 0.15)
 	else:
 		was_air = true
-		hv = _accel(hv, wish_dir, minf(wish_speed, 1.4), 30.0, dt)
+		hv = _accel(hv, wish_dir, minf(wish_speed, 1.4 * tc), 30.0, dt)
+		if jump and air_jumps > 0:
+			air_jumps -= 1
+			velocity.y = jump_v * 0.9
+			G.sfx.play("tether_grab", null, -10.0, 0.1)
+			G.fx.sparks(global_position, Vector3.UP, 4)
 	velocity.x = hv.x
 	velocity.z = hv.z
 	velocity.y -= 15.0 * dt
@@ -309,6 +343,8 @@ func _physics_process(dt: float) -> void:
 		return
 	G.main.check_checkpoint(cc)
 	_update_assist(dt)
+	_context()
+	_abilities(dt)
 	_weapons(dt)
 	_update_held(dt)
 
@@ -354,6 +390,7 @@ func _update_assist(dt: float) -> void:
 # ------------------------------------------------------------- weapons ----
 
 func _weapons(dt: float) -> void:
+	dt /= Engine.time_scale
 	fire_cd -= dt
 	var firing := touch_fire or (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed("fire"))
 	if Input.is_action_just_pressed("reload"):
@@ -417,7 +454,7 @@ func _fire(w: Dictionary, d: Dictionary) -> void:
 	punch += float(d.kick)
 	flash_t = 0.05
 	flash.rotation.z = randf() * TAU
-	G.main.noise(global_position, 20.0)
+	G.main.noise(global_position, 10.0 if has_mut("pheromone") else 20.0)
 	var space := get_world_3d().direct_space_state
 	var o := cam.global_position
 	var b := cam.global_transform.basis
@@ -482,23 +519,23 @@ func _start_reload() -> void:
 	var w: Dictionary = weapons[cur]
 	var d: Dictionary = WDEF[cur]
 	if w.mag < d.mag and w.reserve > 0:
-		reloading = d.reload
+		reloading = float(d.reload) * (0.7 if has_mut("adrenal") else 1.0)
+		reload_total = reloading
 		G.sfx.play("reload", null, -4.0, 0.02)
 
 
 func _cycle() -> void:
-	var i := ORDER.find(cur)
-	for n in range(1, ORDER.size() + 1):
-		var k: String = ORDER[(i + n) % ORDER.size()]
-		if weapons[k].owned:
-			_select(k)
-			return
+	if inv.is_empty():
+		return
+	var i := inv.find(cur)
+	_select(inv[(i + 1) % inv.size()])
 
 
 func _select(k: String) -> void:
 	if not weapons[k].owned or k == cur:
 		return
-	_drop(false)
+	if not graft_hold:
+		_drop(false)
 	cur = k
 	switch_t = 0.35
 	reloading = 0.0
@@ -531,7 +568,7 @@ func _process(dt: float) -> void:
 	var rx := kick * 0.12
 	if reloading > 0.0:
 		var d: Dictionary = WDEF[cur]
-		var k := 1.0 - reloading / float(d.reload)
+		var k := 1.0 - reloading / maxf(reload_total, 0.01)
 		var r := sin(k * PI)
 		rx -= r * 0.6
 		pos.y -= r * 0.12
@@ -667,6 +704,7 @@ func _drop(thrown: bool) -> void:
 		return
 	var b := held_body
 	held_body = null
+	graft_hold = false
 	hum.stop()
 	if is_instance_valid(b):
 		b.gravity_scale = 1.0
@@ -708,10 +746,11 @@ func _update_held(dt: float) -> void:
 
 func _update_beam(dt: float) -> void:
 	hint_t -= dt
-	if cur == "tether" and held_body == null and hint_t <= 0.0 and alive:
+	var tether_ready := cur == "tether" or has_mut("graft")
+	if tether_ready and held_body == null and hint_t <= 0.0 and alive:
 		hint_t = 0.12
 		tether_hint = _tether_find(TETHER_GRAB_RANGE) != null
-	elif cur != "tether" or held_body != null:
+	elif not tether_ready or held_body != null:
 		tether_hint = false
 	var pulse := 1.0
 	if held_body != null and is_instance_valid(held_body):
@@ -733,6 +772,9 @@ func _update_beam(dt: float) -> void:
 
 ## Sandbox loadout: every weapon, full ammo, max grenades.
 func give_all() -> void:
+	inv = ORDER.duplicate()
+	bonus_slots = ORDER.size() - BASE_SLOTS
+	_apply_stats()
 	for k in ORDER:
 		var w: Dictionary = weapons[k]
 		w.owned = true
@@ -750,7 +792,17 @@ func take_damage(amount: float, from: Vector3) -> void:
 		var ab := minf(armor, a * 0.7)
 		armor -= ab
 		a -= ab
+	if has_mut("chitin"):
+		a *= 0.8
 	health -= a
+	calm_t = 0.0
+	if health <= 0.0 and has_mut("second_heart") and not second_heart_used:
+		second_heart_used = true
+		health = 40.0
+		G.sfx.play("heart", null, 4.0, 0.0)
+		if G.hud:
+			G.hud.flash_white(0.7)
+			G.hud.message("SECOND HEART")
 	shake = minf(shake + amount * 0.03, 1.0)
 	punch += randf_range(-0.03, 0.05)
 	G.sfx.play("hurt", null, -4.0, 0.1)
@@ -774,9 +826,9 @@ func try_pickup(kind: String) -> bool:
 			health = minf(100.0, health + 25.0)
 			_picked("+25 HEALTH", "pickup")
 		"armor":
-			if armor >= 100.0:
+			if armor >= max_armor:
 				return false
-			armor = minf(100.0, armor + 25.0)
+			armor = minf(max_armor, armor + 25.0)
 			_picked("+25 SUIT CHARGE", "armor")
 		"ammo":
 			var got := false
@@ -788,35 +840,243 @@ func try_pickup(kind: String) -> bool:
 			if not got:
 				return false
 			_picked("AMMUNITION", "pickup")
-		"tether":
-			var tw: Dictionary = weapons["tether"]
-			if tw.owned:
-				return false
-			tw.owned = true
-			_picked("KINETIC TETHER", "switch")
-			_select("tether")
-			if G.hud:
-				G.hud.message("KINETIC TETHER  -  GRAB to carry, FIRE to launch")
+		"gene":
+			genes += 1
+			_picked("+1 GENE SAMPLE  (%d)" % genes, "armor")
 		"grenade":
 			if grenades >= MAX_GRENADES:
 				return false
 			grenades = mini(MAX_GRENADES, grenades + 2)
 			_picked("+2 GRENADES", "pickup")
-		"smg", "shotgun":
+		"pistol", "smg", "shotgun", "tether":
 			var w: Dictionary = weapons[kind]
 			var d: Dictionary = WDEF[kind]
-			if not w.owned:
-				w.owned = true
-				w.mag = d.mag
-				w.reserve = d.mag
-				_picked(d.name, "switch")
-				_select(kind)
-			else:
-				if w.reserve >= d.max:
+			if w.owned:
+				if kind == "tether" or w.reserve >= d.max:
 					return false
 				w.reserve = mini(int(d.max), int(w.reserve) + int(d.mag))
 				_picked("AMMUNITION", "pickup")
+			elif inv.size() < slots:
+				inv.append(kind)
+				_give_weapon(kind)
+				_picked(d.name, "switch")
+				_select(kind)
+				if kind == "tether" and G.hud:
+					G.hud.message("KINETIC TETHER  -  GRAB to carry, FIRE to launch")
+			else:
+				# inventory full: the SWAP prompt handles it
+				return false
 	return true
+
+
+func _give_weapon(kind: String) -> void:
+	var w: Dictionary = weapons[kind]
+	var d: Dictionary = WDEF[kind]
+	w.owned = true
+	w.mag = maxi(int(d.mag), 0)
+	w.reserve = maxi(int(d.mag), 0)
+
+
+## Inventory full: trade the weapon in your hands for the one on the floor.
+func swap_for(kind: String) -> void:
+	var old := cur
+	var idx := inv.find(old)
+	if idx < 0:
+		idx = inv.size() - 1
+		old = inv[idx]
+	_drop(false)
+	inv[idx] = kind
+	weapons[old].owned = false
+	_give_weapon(kind)
+	var fwd := -global_transform.basis.z
+	var pk = G.main.spawn_pickup(old, global_position + Vector3(fwd.x, 0, fwd.z).normalized() * 1.1)
+	if pk:
+		pk.delay = 1.5
+	cur = kind
+	switch_t = 0.35
+	reloading = 0.0
+	_show_weapon()
+	_picked("SWAPPED %s FOR %s" % [WDEF[old].name, WDEF[kind].name], "switch")
+
+
+## What the USE button would do here: sequence at a Helix station, or swap
+## for a weapon on the floor when the inventory is full.
+func _context() -> void:
+	context = ""
+	context_target = null
+	var me := global_position
+	for st in get_tree().get_nodes_in_group("helix_station"):
+		var sp: Vector3 = st.global_position
+		if Vector2(sp.x - me.x, sp.z - me.z).length() < 2.4:
+			context = "helix"
+			context_target = st
+			break
+	if context == "" and inv.size() >= slots:
+		for pk in get_tree().get_nodes_in_group("pickups"):
+			if not WEAPON_KINDS.has(pk.kind) or weapons[pk.kind].owned or pk.delay > 0.0:
+				continue
+			var pp: Vector3 = pk.global_position
+			if Vector2(pp.x - me.x, pp.z - me.z).length() < 1.4 and absf(pp.y - me.y) < 1.6:
+				context = "swap"
+				context_target = pk
+				break
+	var use := want_use or Input.is_action_just_pressed("use")
+	want_use = false
+	if not use or context == "":
+		return
+	var what := context
+	var target = context_target
+	# the target may be consumed below: don't keep pointing at it
+	context = ""
+	context_target = null
+	match what:
+		"helix":
+			if G.hud:
+				G.hud.open_helix(target)
+		"swap":
+			swap_for(target.kind)
+			target.queue_free()
+
+
+# ------------------------------------------------------------- the Helix ----
+
+func has_mut(id: String) -> bool:
+	return mutations.has(id)
+
+
+func mutation_count() -> int:
+	var n := 0
+	for k in mutations:
+		n += int(mutations[k])
+	return n
+
+
+func apply_mutation(id: String) -> void:
+	mutations[id] = int(mutations.get(id, 0)) + 1
+	_apply_stats()
+	G.sfx.play("checkpoint", null, -2.0, 0.0)
+	G.vibrate(60)
+	if G.hud:
+		G.hud.flash_white(0.25)
+		G.hud.message("MUTATION: " + str(Mutations.DEFS[id].name))
+
+
+func _apply_stats() -> void:
+	slots = BASE_SLOTS + bonus_slots + int(mutations.get("storage", 0))
+	max_armor = 150.0 if has_mut("chitin") else 100.0
+
+
+func capture_state() -> Dictionary:
+	return {"health": health, "armor": armor, "weapons": weapons.duplicate(true), "cur": cur,
+		"grenades": grenades, "inv": inv.duplicate(), "genes": genes,
+		"mutations": mutations.duplicate(), "bonus_slots": bonus_slots}
+
+
+func restore_state(s: Dictionary) -> void:
+	weapons = (s.weapons as Dictionary).duplicate(true)
+	inv = (s.inv as Array).duplicate()
+	mutations = (s.mutations as Dictionary).duplicate()
+	genes = s.genes
+	grenades = s.grenades
+	bonus_slots = s.get("bonus_slots", 0)
+	cur = s.cur
+	health = maxf(float(s.health), 60.0)
+	armor = s.armor
+	second_heart_used = false
+	_apply_stats()
+	_show_weapon()
+
+
+func _abilities(dt: float) -> void:
+	var rdt := dt / Engine.time_scale
+	for k in ability_cd:
+		ability_cd[k] = maxf(0.0, float(ability_cd[k]) - rdt)
+	calm_t += rdt
+	if has_mut("regen") and calm_t > 4.0 and health < 60.0:
+		health = minf(60.0, health + 6.0 * rdt)
+	var req := want_ability
+	want_ability = ""
+	for id in ["graft", "lance", "slow"]:
+		if Input.is_action_just_pressed("ability_" + id):
+			req = id
+	if req == "" or not has_mut(req):
+		return
+	if float(ability_cd[req]) > 0.0:
+		G.sfx.play("tether_dry", null, -8.0)
+		return
+	match req:
+		"graft":
+			_graft()
+		"lance":
+			_lance()
+		"slow":
+			ability_cd.slow = SLOW_CD
+			G.main.start_slowmo(4.0)
+
+
+## Kinetic Graft: tap to grab what you look at, tap again to launch it.
+func _graft() -> void:
+	ability_cd.graft = 0.3
+	var fwd := -cam.global_transform.basis.z
+	kick = 0.6
+	if held_body:
+		var hb := held_body
+		_drop(true)
+		if hb is Prop and (hb as Prop).is_saw:
+			(hb as Prop).launch_saw(fwd, 26.0)
+		else:
+			hb.apply_central_impulse(fwd * hb.mass * 24.0)
+		G.sfx.play("tether_punt", null, -2.0, 0.05)
+		G.vibrate(25)
+		return
+	var b := _tether_find(TETHER_GRAB_RANGE)
+	if b == null:
+		G.sfx.play("tether_dry", null, -6.0)
+	elif b.mass > TETHER_MAX_MASS:
+		b.sleeping = false
+		b.apply_central_impulse(fwd * b.mass * 6.0)
+		G.sfx.play("tether_punt", null, -4.0, 0.05)
+	else:
+		_grab(b)
+		graft_hold = true
+
+
+## Ocular Lance: one enormous piercing beam.
+func _lance() -> void:
+	ability_cd.lance = LANCE_CD
+	var space := get_world_3d().direct_space_state
+	var o := cam.global_position
+	var dir := -cam.global_transform.basis.z
+	var end := o + dir * 150.0
+	var exclude: Array[RID] = []
+	for i in 6:
+		var q := PhysicsRayQueryParameters3D.create(o, o + dir * 150.0, G.L_WORLD | G.L_ENEMY | G.L_PROP | G.L_DEBRIS, exclude)
+		var r := space.intersect_ray(q)
+		if r.is_empty():
+			break
+		var col = r.collider
+		if col is Enemy:
+			col.take_damage(200.0, r.position, dir)
+			G.fx.blood(r.position, dir, col.kind == "husk")
+			if G.hud:
+				G.hud.hitmarker(not col.alive, false)
+			exclude.append((col as CollisionObject3D).get_rid())
+		elif col != null and col.has_method("take_damage") and not (col is Door) and not (col is Spawner):
+			col.take_damage(90.0, r.position, dir)
+			exclude.append((col as CollisionObject3D).get_rid())
+		else:
+			if col != null and col.has_method("take_damage"):
+				col.take_damage(40.0, r.position, dir)
+			end = r.position
+			G.fx.decal(r.position, r.normal)
+			G.fx.sparks(r.position, r.normal, 12)
+			break
+	G.fx.beam(cam.global_position - cam.global_transform.basis.y * 0.12, end, Color(0.55, 1.0, 0.9), 0.09, 0.25)
+	G.sfx.play("lance", null, 0.0, 0.03)
+	shake = minf(1.0, shake + 0.45)
+	punch += 0.08
+	G.vibrate(70)
+	G.main.noise(global_position, 15.0 if has_mut("pheromone") else 30.0)
 
 
 func _picked(text: String, snd: String) -> void:

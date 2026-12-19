@@ -264,7 +264,8 @@ func _physics_process(dt: float) -> void:
 			last_known = pp
 			if not alerted:
 				var fwd := -model.global_transform.basis.z
-				if dist < 6.0 or (dist < 26.0 and fwd.dot(dir_p) > 0.2):
+				var pher: bool = G.player.has_mut("pheromone")
+				if dist < (2.5 if pher else 6.0) or (dist < (12.0 if pher else 26.0) and fwd.dot(dir_p) > 0.2):
 					alert()
 	var move := Vector3.ZERO
 	if alerted:
@@ -351,6 +352,10 @@ func _husk_think(dt: float, dist: float, dir_p: Vector3) -> Vector3:
 			fire_t = 0.6
 			if dist < 2.4 and sees:
 				G.player.take_damage(randf_range(11.0, 15.0) * melee_mult, global_position)
+				if G.alive_player() and G.player.has_mut("toxic"):
+					# Toxic Blood: biting the player poisons the attacker
+					G.fx.blood(global_position + Vector3(0, 1.2, 0), -dir_p, true)
+					take_damage(30.0, global_position + Vector3(0, 1.0, 0), -dir_p)
 	elif dist < 1.2:
 		move = Vector3.ZERO
 	return move
@@ -564,5 +569,9 @@ func _die(dir: Vector3, dmg: float) -> void:
 	get_parent().add_child(rd)
 	rd.build(self, dir, clampf(dmg * 0.07, 2.0, 5.0))
 	set_physics_process(false)
+	# gene samples: husks are already half-mutated and carry more
+	for i in (2 if kind == "husk" else 1):
+		var gp := global_position + Vector3(randf_range(-0.7, 0.7), 0, randf_range(-0.7, 0.7))
+		G.main.spawn_pickup("gene", Vector3(gp.x, 0.0, gp.z))
 	if kind == "warden" and randf() < 0.6:
 		G.main.spawn_pickup("ammo", Vector3(global_position.x, 0.0, global_position.z) - away.normalized() * 0.6)

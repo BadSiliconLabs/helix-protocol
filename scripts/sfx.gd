@@ -275,6 +275,16 @@ func _gib() -> PackedFloat32Array:
 	return out
 
 
+func _lance() -> PackedFloat32Array:
+	var out := _shot(0.7, 4000.0, 300.0, 70.0, 1.0, 5.0, 0.9)
+	var ph := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		ph += TAU * (2400.0 - t * 2800.0) / RATE
+		out[i] += (signf(sin(ph)) * 0.15 + sin(ph * 0.5) * 0.2) * exp(-t * 5.0)
+	return out
+
+
 func _gen() -> void:
 	streams["pistol"] = _wav(_shot(0.24, 6500.0, 500.0, 110.0, 0.7, 17.0, 0.85))
 	streams["smg"] = _wav(_shot(0.14, 7500.0, 900.0, 140.0, 0.5, 26.0, 0.7))
@@ -316,4 +326,7 @@ func _gen() -> void:
 	streams["saw_cut"] = _wav(_saw_cut())
 	streams["gib"] = _wav(_gib())
 	streams["saw_embed"] = _wav(_clang())
+	streams["lance"] = _wav(_lance())
+	streams["slowmo_in"] = _wav(_sweep(600.0, 90.0, 0.6, 0.45, false))
+	streams["slowmo_out"] = _wav(_sweep(90.0, 600.0, 0.4, 0.35, false))
 	streams["ambient"] = _drone()

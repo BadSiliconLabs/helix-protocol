@@ -7,6 +7,8 @@ extends RefCounted
 ##   extra:       [[prop kind, cell], ...]
 ##   checkpoints: [[tier, trigger cells, spawn cell, facing yaw], ...]
 ##   spawners:    [[thing, cell, facing direction], ...]  (sandbox consoles)
+##   stations:    [cell, ...]  Helix Sequencers ("free_helix" makes them free + offer everything)
+##   genes:       [cell, ...]  gene samples lying around
 
 const ORDER := ["ch1", "sandbox"]
 
@@ -67,6 +69,9 @@ const DEFS := {
 			[3, [Vector2i(42, 5), Vector2i(43, 5)], Vector2i(43, 5), -PI * 0.5],
 		],
 		"spawners": [],
+		"stations": [Vector2i(9, 27), Vector2i(34, 16), Vector2i(38, 10), Vector2i(42, 6)],
+		"genes": [Vector2i(6, 9), Vector2i(16, 2), Vector2i(25, 27), Vector2i(24, 10), Vector2i(45, 18), Vector2i(2, 18), Vector2i(30, 3)],
+		"free_helix": false,
 	},
 	"sandbox": {
 		"title": "SANDBOX",
@@ -104,6 +109,9 @@ const DEFS := {
 		],
 		"extra": [["saw", Vector2i(10, 6)], ["saw", Vector2i(11, 7)], ["saw", Vector2i(13, 7)]],
 		"checkpoints": [],
+		"stations": [Vector2i(20, 5)],
+		"genes": [],
+		"free_helix": true,
 		"spawners": [
 			["warden", Vector2i(2, 1), Vector2i(0, 1)],
 			["husk", Vector2i(5, 1), Vector2i(0, 1)],
