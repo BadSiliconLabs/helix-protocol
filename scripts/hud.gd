@@ -181,7 +181,7 @@ func _process(dt: float) -> void:
 	if G.touch_mode:
 		hp_panel.position = Vector2(m, 14)
 		ar_panel.position = Vector2(m + hp_panel.size.x + 10, 14)
-		am_panel.position = Vector2(vs.x - am_panel.size.x - 100, 14)
+		am_panel.position = Vector2(vs.x - am_panel.size.x - 190, 14)
 	else:
 		hp_panel.position = Vector2(m, vs.y - hp_panel.size.y - m)
 		ar_panel.position = Vector2(m + hp_panel.size.x + 12, vs.y - ar_panel.size.y - m)
@@ -199,7 +199,7 @@ func _process(dt: float) -> void:
 	var ta := clampf(minf(title_t, 6.0 - title_t) / 1.2, 0.0, 1.0)
 	title.add_theme_color_override("font_color", Color(0.85, 0.92, 0.9, ta))
 	sub.add_theme_color_override("font_color", Color(0.55, 0.95, 0.85, ta))
-	var ty := vs.y * (0.3 if G.touch_mode else 0.62)
+	var ty := vs.y * (0.2 if G.touch_mode else 0.62)
 	title.position = Vector2(70, ty)
 	sub.position = Vector2(74, ty + 66)
 	msg_t = maxf(0.0, msg_t - dt)

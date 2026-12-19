@@ -34,8 +34,9 @@ evac lift.
 |---|---|
 | Left side of screen | Floating move stick (push it all the way to sprint) |
 | Right side of screen | Drag to look |
-| FIRE | Hold to shoot. You can drag on it to aim while firing. |
+| FIRE (right, and a second one on the left) | Hold to shoot with either thumb. You can drag on it to aim while firing. |
 | JUMP / RELOAD / SWAP | Jump, reload, next weapon |
+| RESTART (top right) | Restart the chapter (tap twice to confirm) |
 | `II` (top right) | Pause |
 
 **Keyboard and mouse (desktop testing)**: WASD to move, mouse to look, left click to fire,
