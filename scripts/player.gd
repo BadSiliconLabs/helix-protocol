@@ -441,9 +441,15 @@ func _weapons(dt: float) -> void:
 	if switch_t > 0.0:
 		switch_t -= dt
 		return
-	if hand_carry:
-		if firing:
-			_hand_release(has_mut("graft"))
+	# holding something (however you picked it up): FIRE releases it, the
+	# tether's GRAB button sets it down; guns don't fire while your hands are full
+	if held_body:
+		var grab_pressed := want_reload or Input.is_action_just_pressed("grab")
+		want_reload = false
+		if grab_pressed and cur == "tether":
+			_release_held(false)
+		elif firing:
+			_release_held(can_launch())
 		return
 	if cur == "tether":
 		if Input.is_action_just_pressed("grab"):
@@ -575,98 +581,114 @@ func equip_slot(j: int) -> void:
 	if is_obj(e):
 		_equip_item(j)
 		return
-	var had_item := item_out >= 0
-	_put_away_item()
-	if e == cur:
-		if had_item:
-			switch_t = 0.25
-			_show_weapon()
-	else:
+	if item_out >= 0:
+		_stow()
+	if e != cur:
 		_select(e)
 
 
 func _equip_item(j: int) -> void:
 	if j == item_out:
 		return
-	_put_away_item()
-	if held_body:
-		_drop(false)
+	_empty_hands()
 	var kind: String = (inv[j] as String).substr(4)
 	var pr := Prop.new()
 	get_parent().add_child(pr)
 	pr.setup(kind, global_position)
 	pr.global_position = cam.global_position - cam.global_transform.basis.z * 0.9 - cam.global_transform.basis.y * 0.2
-	_hand_grab(pr)
+	_take(pr, false)
 	item_out = j
 
 
-## Take a small object into your hands (no tether needed).
-func _hand_grab(pr: Prop) -> void:
-	_put_away_item()
-	if held_body:
-		_drop(false)
-	_grab(pr)
-	hum.stop()
-	hand_carry = true
-	item_prop = pr
-	vm.visible = false
-	lance_armed = false
-	switch_t = 0.2
-	G.sfx.play("switch", null, -6.0)
+func can_launch() -> bool:
+	return cur == "tether" or has_mut("graft")
 
 
-## Empty your hands: an inventory object goes back in its slot, something
-## picked up from the world is set down.
-func _put_away_item() -> void:
-	if not hand_carry:
-		return
-	if item_out < 0:
-		_hand_release(false)
-		return
-	if held_body == item_prop:
-		held_body = null
-		graft_hold = false
+func is_small(b) -> bool:
+	return b is Prop and STORABLE.has((b as Prop).kind)
+
+
+## Every way of picking something up ends here (by hand, tether or graft):
+## one held state, one hold point, the same STORE / PUT AWAY / set-down.
+func _take(b: RigidBody3D, powered: bool) -> void:
+	_empty_hands()
+	_grab(b)
+	if not powered:
 		hum.stop()
-	if is_instance_valid(item_prop):
-		item_prop.queue_free()
-	item_prop = null
+	hand_carry = true
+	item_prop = b
+	lance_armed = false
+	_refresh_vm()
+
+
+## Guns hide while your hands are full, unless the tether is doing the holding.
+func _refresh_vm() -> void:
+	if vm:
+		var was := vm.visible
+		vm.visible = alive and (held_body == null or cur == "tether")
+		if vm.visible and not was:
+			switch_t = maxf(switch_t, 0.25)
+			_show_weapon()
+
+
+## Put an inventory object back in its slot (it stays in the inventory).
+func _stow() -> void:
+	if item_out < 0:
+		return
+	var pr := held_body
 	item_out = -1
-	hand_carry = false
-	vm.visible = alive
+	_drop(true)
+	if is_instance_valid(pr):
+		pr.queue_free()
 
 
-## Let go of what's in your hands. Without the Kinetic Graft it's just set
-## down in front of you; with it, it's launched.
-func _hand_release(launch: bool) -> void:
-	var pr := item_prop
+## Hands free: stow inventory objects, set anything else down.
+func _empty_hands() -> void:
+	if item_out >= 0:
+		_stow()
+	elif held_body:
+		_release_held(false)
+
+
+## Let go of the held object. It's launched if you can (tether in hand or the
+## graft), otherwise just set down in front of you.
+func _release_held(launch: bool) -> void:
+	var pr := held_body
 	var j := item_out
 	item_out = -1
-	item_prop = null
-	hand_carry = false
 	_drop(true)
 	if j >= 0 and j < inv.size():
 		inv.remove_at(j)
 	fire_latch = true
 	var fwd := -cam.global_transform.basis.z
-	if is_instance_valid(pr):
-		if launch:
-			kick = 0.8
-			if pr is Prop and (pr as Prop).is_saw:
-				(pr as Prop).launch_saw(fwd, 24.0)
-			else:
-				pr.apply_central_impulse(fwd * pr.mass * minf(18.0, 140.0 / pr.mass))
-			G.sfx.play("tether_punt", null, -2.0, 0.05)
-			G.vibrate(25)
+	if not is_instance_valid(pr):
+		return
+	if launch:
+		# fly from where it's held toward whatever the crosshair is on
+		var o := cam.global_position
+		var ex: Array[RID] = [pr.get_rid()]
+		var q := PhysicsRayQueryParameters3D.create(o, o + fwd * 60.0, G.L_WORLD | G.L_ENEMY | G.L_PROP | G.L_DEBRIS, ex)
+		var r := get_world_3d().direct_space_state.intersect_ray(q)
+		var aim: Vector3 = r.position if not r.is_empty() else o + fwd * 60.0
+		if aim.distance_to(pr.global_position) > 1.0:
+			fwd = (aim - pr.global_position).normalized()
+		kick = 1.0
+		punch += 0.04
+		if pr is Prop and (pr as Prop).is_saw:
+			(pr as Prop).launch_saw(fwd, 26.0)
 		else:
-			pr.linear_velocity = Vector3(velocity.x, 0, velocity.z) + Vector3(fwd.x, 0.3, fwd.z).normalized() * 1.5
-			pr.angular_velocity = Vector3.ZERO
-			G.sfx.play("tether_drop", null, -12.0, 0.1)
-			if not launch_hint_shown and G.hud:
-				launch_hint_shown = true
-				G.hud.message("SET DOWN  -  LAUNCHING NEEDS THE KINETIC TETHER OR GRAFT")
-	vm.visible = alive
-	switch_t = 0.25
-	_show_weapon()
+			pr.apply_central_impulse(fwd * pr.mass * 24.0 * minf(1.0, 60.0 / pr.mass))
+		G.sfx.play("tether_punt", null, -2.0, 0.05)
+		G.vibrate(25)
+		G.main.noise(global_position, 12.0)
+		fire_cd = WDEF.tether.rate
+	else:
+		pr.linear_velocity = Vector3(velocity.x, 0, velocity.z) + Vector3(fwd.x, 0.3, fwd.z).normalized() * 1.5
+		pr.angular_velocity = Vector3.ZERO
+		G.sfx.play("tether_drop", null, -12.0, 0.1)
+		if not can_launch() and not launch_hint_shown and G.hud:
+			launch_hint_shown = true
+			G.hud.message("SET DOWN  -  LAUNCHING NEEDS THE KINETIC TETHER OR GRAFT")
 
 
 ## The storable object you're looking at: forgiving, because small things
@@ -699,17 +721,7 @@ func store_object(pr: Prop) -> bool:
 	if inv.size() >= slots or not is_instance_valid(pr) or not STORABLE.has(pr.kind):
 		return false
 	if held_body == pr:
-		held_body = null
-		graft_hold = false
-		hum.stop()
-		remove_collision_exception_with(pr)
-	if hand_carry and item_prop == pr:
-		hand_carry = false
-		item_prop = null
-		item_out = -1
-		vm.visible = alive
-		switch_t = 0.25
-		_show_weapon()
+		_drop(true)
 	inv.append("obj:" + pr.kind)
 	pr.dead = true
 	pr.queue_free()
@@ -726,7 +738,7 @@ func drop_slot(j: int) -> void:
 	var at := global_position + Vector3(fwd.x, 0, fwd.z).normalized() * 1.2
 	if is_obj(e):
 		if j == item_out:
-			_put_away_item()
+			_stow()
 		elif item_out > j:
 			item_out -= 1
 		inv.remove_at(j)
@@ -757,9 +769,10 @@ func drop_slot(j: int) -> void:
 func _select(k: String) -> void:
 	if not weapons[k].owned or k == cur:
 		return
-	_put_away_item()
-	if not graft_hold:
-		_drop(false)
+	if item_out >= 0:
+		_stow()
+	elif held_body and not is_small(held_body) and k != "tether" and not has_mut("graft"):
+		_release_held(false)
 	cur = k
 	switch_t = 0.35
 	reloading = 0.0
@@ -851,18 +864,15 @@ func _tether(firing: bool) -> void:
 	var fwd := -cam.global_transform.basis.z
 	if want_reload:
 		want_reload = false
-		if held_body:
-			_drop(false)
+		var b := _tether_find(TETHER_GRAB_RANGE)
+		if b == null:
+			G.sfx.play("tether_dry", null, -6.0)
+		elif b.mass > TETHER_MAX_MASS:
+			G.sfx.play("tether_dry", null, -6.0)
+			if G.hud:
+				G.hud.message("TOO HEAVY")
 		else:
-			var b := _tether_find(TETHER_GRAB_RANGE)
-			if b == null:
-				G.sfx.play("tether_dry", null, -6.0)
-			elif b.mass > TETHER_MAX_MASS:
-				G.sfx.play("tether_dry", null, -6.0)
-				if G.hud:
-					G.hud.message("TOO HEAVY")
-			else:
-				_grab(b)
+			_take(b, true)
 	if not firing or fire_cd > 0.0:
 		return
 	fire_cd = WDEF.tether.rate
@@ -870,15 +880,6 @@ func _tether(firing: bool) -> void:
 	punch += 0.04
 	G.vibrate(25)
 	G.main.noise(global_position, 12.0)
-	if held_body:
-		var hb := held_body
-		_drop(true)
-		if hb is Prop and (hb as Prop).is_saw:
-			(hb as Prop).launch_saw(fwd, 26.0)
-		else:
-			hb.apply_central_impulse(fwd * hb.mass * 24.0)
-		G.sfx.play("tether_punt", null, -2.0, 0.05)
-		return
 	var b := _tether_find(TETHER_PUNT_RANGE)
 	if b and b is Prop and (b as Prop).is_saw:
 		(b as Prop).launch_saw(fwd, 20.0)
@@ -929,6 +930,8 @@ func _drop(thrown: bool) -> void:
 	var b := held_body
 	held_body = null
 	graft_hold = false
+	hand_carry = false
+	item_prop = null
 	hum.stop()
 	if is_instance_valid(b):
 		b.gravity_scale = 1.0
@@ -936,6 +939,16 @@ func _drop(thrown: bool) -> void:
 		remove_collision_exception_with(b)
 		if not thrown:
 			G.sfx.play("tether_drop", null, -6.0)
+	_refresh_vm()
+
+
+## Where a held object floats: the same whether it was picked up by hand,
+## with the tether or with the graft.
+func hold_point() -> Vector3:
+	var fwd := -cam.global_transform.basis.z
+	# ragdolls dangle below the held limb, so keep them further out of the face
+	var extra := 1.3 if held_body is RagdollPart else 0.0
+	return cam.global_position + fwd * (0.75 + held_r + extra) - cam.global_transform.basis.y * 0.2
 
 
 ## Carry the held object in front of the camera by steering its velocity.
@@ -944,27 +957,19 @@ func _update_held(dt: float) -> void:
 		return
 	if not is_instance_valid(held_body) or held_body.get("dead") == true:
 		held_body = null
+		hand_carry = false
+		item_prop = null
 		hum.stop()
-		if hand_carry:
-			# the object in your hands broke: it's gone from the inventory too
-			if item_out >= 0 and item_out < inv.size():
-				inv.remove_at(item_out)
-			item_out = -1
-			item_prop = null
-			hand_carry = false
-			vm.visible = alive
+		# it broke: if it came out of the inventory, it's gone from there too
+		if item_out >= 0 and item_out < inv.size():
+			inv.remove_at(item_out)
+		item_out = -1
+		_refresh_vm()
 		return
 	held_t += dt
-	var fwd := -cam.global_transform.basis.z
-	# ragdolls dangle below the held limb, so keep them further out of the face
-	var extra := 1.3 if held_body is RagdollPart else 0.0
-	var hold := cam.global_position + fwd * (1.0 + held_r + extra)
-	if hand_carry:
-		# carried in your hands: closer and a little low
-		hold = cam.global_position + fwd * (0.55 + held_r) - cam.global_transform.basis.y * 0.25
-	var to := hold - held_body.global_position
+	var to := hold_point() - held_body.global_position
 	if to.length() > 5.0 and held_t > 1.0:
-		_drop(false)
+		_release_held(false)
 		return
 	var v := to * 12.0
 	if v.length() > 22.0:
@@ -988,7 +993,7 @@ func _update_beam(dt: float) -> void:
 	elif not tether_ready or held_body != null:
 		tether_hint = false
 	var pulse := 1.0
-	if held_body != null and is_instance_valid(held_body) and not hand_carry:
+	if held_body != null and is_instance_valid(held_body) and (cur == "tether" or has_mut("graft")):
 		pulse = 1.35 + 0.25 * sin(Time.get_ticks_msec() * 0.03)
 		var a := flash.global_position
 		var b := held_body.global_position
@@ -1049,8 +1054,7 @@ func take_damage(amount: float, from: Vector3) -> void:
 		alive = false
 		touch_fire = false
 		lance_armed = false
-		_put_away_item()
-		_drop(false)
+		_empty_hands()
 		vm.visible = false
 		G.main.on_player_died()
 
@@ -1117,11 +1121,11 @@ func _give_weapon(kind: String) -> void:
 ## Inventory full: trade the weapon in your hands for the one on the floor.
 func swap_for(kind: String) -> void:
 	var old := cur
+	_empty_hands()
 	var idx := inv.find(old)
 	if idx < 0:
 		idx = inv.size() - 1
 		old = inv[idx]
-	_drop(false)
 	inv[idx] = kind
 	weapons[old].owned = false
 	_give_weapon(kind)
@@ -1192,9 +1196,9 @@ func _context() -> void:
 			store_object(target)
 		"pickup":
 			if is_instance_valid(target):
-				_hand_grab(target)
+				_take(target, false)
 		"stow":
-			_put_away_item()
+			_stow()
 
 
 # ------------------------------------------------------------- the Helix ----
@@ -1285,18 +1289,8 @@ func _graft() -> void:
 	ability_cd.graft = 0.3
 	var fwd := -cam.global_transform.basis.z
 	kick = 0.6
-	if hand_carry:
-		_hand_release(true)
-		return
 	if held_body:
-		var hb := held_body
-		_drop(true)
-		if hb is Prop and (hb as Prop).is_saw:
-			(hb as Prop).launch_saw(fwd, 26.0)
-		else:
-			hb.apply_central_impulse(fwd * hb.mass * 24.0)
-		G.sfx.play("tether_punt", null, -2.0, 0.05)
-		G.vibrate(25)
+		_release_held(true)
 		return
 	var b := _tether_find(TETHER_GRAB_RANGE)
 	if b == null:
@@ -1306,8 +1300,7 @@ func _graft() -> void:
 		b.apply_central_impulse(fwd * b.mass * 6.0)
 		G.sfx.play("tether_punt", null, -4.0, 0.05)
 	else:
-		_grab(b)
-		graft_hold = true
+		_take(b, true)
 
 
 ## Ocular Lance: one enormous piercing beam.

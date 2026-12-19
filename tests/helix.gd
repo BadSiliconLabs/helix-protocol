@@ -127,6 +127,9 @@ func _ready() -> void:
 	p.yaw = 0.0
 	p.pitch = 0.0
 	await frames(3)
+	# hands-only rules first: no tether in hand, no graft
+	p._select("pistol")
+	await wait(0.5)
 	var ci := p.inv.find("obj:can")
 	p.equip_slot(ci)
 	await wait(0.4)
@@ -154,6 +157,76 @@ func _ready() -> void:
 	p.touch_fire = false
 	await frames(2)
 	ok(not p.hand_carry and blade.saw_fly_t <= 0.0 and blade.linear_velocity.length() < 4.0, "...and placed, not launched")
+	# ---- picking up by hand == grabbing with the tether
+	p.try_pickup("tether") if not p.weapons["tether"].owned else null
+	var c3 := Prop.new()
+	G.main.world.add_child(c3)
+	c3.setup("can", p.global_position + Vector3(0, 0, -1.5))
+	var c4 := Prop.new()
+	G.main.world.add_child(c4)
+	c4.setup("can", p.global_position + Vector3(1.0, 0, -1.5))
+	p.yaw = 0.0
+	await wait(0.5)
+	# by hand
+	aim_at(p, c3.global_position)
+	await frames(2)
+	p.want_use = true
+	await wait(0.6)
+	var off_hand := c3.global_position - p.hold_point()
+	p.touch_fire = true
+	await frames(2)
+	p.touch_fire = false
+	await wait(0.4)
+	# with the tether
+	if p.inv.has("tether"):
+		p._select("tether")
+	await wait(0.5)
+	aim_at(p, c4.global_position)
+	await frames(2)
+	p.want_reload = true
+	await wait(0.6)
+	ok(p.held_body == c4 and p.hand_carry, "tether grab = the same held state")
+	ok(c4.global_position.distance_to(p.hold_point()) < 0.3 and off_hand.length() < 0.3, "both float at the same hold point")
+	ok(p.context == "store" or p.inv.size() >= p.slots, "a tether-held small object can be STOREd too")
+	p.want_reload = true
+	await frames(3)
+	ok(p.held_body == null and c4.linear_velocity.length() < 4.0, "tether GRAB again sets it down")
+	# pick up by hand with a gun, switch to the tether, FIRE launches
+	var blade2 := Prop.new()
+	G.main.world.add_child(blade2)
+	blade2.setup("saw", p.global_position + Vector3(-0.8, 0, -1.4))
+	p._select("pistol")
+	await wait(0.6)
+	aim_at(p, blade2.global_position)
+	await frames(2)
+	p.want_use = true
+	await wait(0.4)
+	ok(p.held_body == blade2 and not p.can_launch(), "blade picked up by hand (pistol out, can't launch)")
+	p._select("tether")
+	await wait(0.5)
+	ok(p.held_body == blade2 and p.can_launch(), "switching to the tether keeps holding it")
+	p.pitch = 0.0
+	p.touch_fire = true
+	await frames(2)
+	p.touch_fire = false
+	ok(p.held_body == null and blade2.saw_fly_t > 0.0, "now FIRE launches it spinning")
+	# heavy object held with the tether, switch to a gun without the graft: set down
+	var cr2 := Prop.new()
+	G.main.world.add_child(cr2)
+	cr2.setup("crate", p.global_position + Vector3(0, 0, -2.5))
+	await wait(0.6)
+	aim_at(p, cr2.global_position)
+	await frames(2)
+	p.want_reload = true
+	await wait(0.5)
+	ok(p.held_body == cr2, "tether holds a crate")
+	p._select("pistol")
+	await frames(3)
+	ok(p.held_body == null, "switching to the pistol sets a heavy crate down (no graft)")
+	for junk in [c3, c4, blade2, cr2]:
+		if is_instance_valid(junk):
+			junk.queue_free()
+	await frames(2)
 	# PUT AWAY returns an inventory object to its slot
 	var bi0 := p.inv.find("obj:block")
 	p.equip_slot(bi0)

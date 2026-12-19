@@ -72,12 +72,12 @@ func _ready() -> void:
 	p.want_reload = true   # GRAB
 	await wait(0.6)
 	ok(p.held_body == crate, "grab crate")
-	var hold := p.cam.global_position - p.cam.global_transform.basis.z * (1.0 + crate.radius)
+	var hold := p.hold_point()
 	ok(crate.global_position.distance_to(hold) < 0.6, "crate floats at hold point (%.2f)" % crate.global_position.distance_to(hold))
 	# carry it while turning
 	p.yaw += 1.2
 	await wait(0.6)
-	hold = p.cam.global_position - p.cam.global_transform.basis.z * (1.0 + crate.radius)
+	hold = p.hold_point()
 	ok(crate.global_position.distance_to(hold) < 0.8, "crate follows view")
 	# drop
 	p.want_reload = true

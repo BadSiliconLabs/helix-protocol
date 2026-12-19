@@ -667,10 +667,11 @@ func _process(dt: float) -> void:
 		am_res.text = "" if p.cur == "tether" else str(w.reserve)
 		if p.hand_carry:
 			am_val.text = "--"
-			am_res.text = "FIRE: LAUNCH" if p.has_mut("graft") else "FIRE: SET DOWN"
+			am_res.text = "FIRE: LAUNCH" if p.can_launch() else "FIRE: SET DOWN"
 		am_name.text = Player.WDEF[p.cur].name
-		if p.hand_carry and is_instance_valid(p.item_prop):
-			am_name.text = str(Player.STORABLE.get((p.item_prop as Prop).kind, "OBJECT"))
+		if p.hand_carry and is_instance_valid(p.held_body):
+			var hb = p.held_body
+			am_name.text = "BODY" if hb is RagdollPart else ("GRENADE" if hb is Grenade else str(Player.STORABLE.get(hb.kind, str(hb.kind).to_upper())))
 		am_val.add_theme_color_override("font_color", WARN if int(w.mag) == 0 and p.cur != "tether" else TEAL)
 		gr_val.text = "  NADES %d" % p.grenades
 		gene_val.text = str(p.genes)
@@ -686,7 +687,8 @@ func _process(dt: float) -> void:
 				parts.append("[color=#3d5752] --- [/color]")
 		inv_label.text = "[center]" + " | ".join(parts) + "[/center]"
 		# context prompt (desktop shows the key; touch shows a USE button)
-		prompt.visible = p.alive and p.context != "" and not G.touch_mode and overlay == null
+		# (the target can be destroyed between the physics step and this frame)
+		prompt.visible = p.alive and p.context != "" and is_instance_valid(p.context_target) and not G.touch_mode and overlay == null
 		if prompt.visible:
 			match p.context:
 				"helix":

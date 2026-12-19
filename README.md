@@ -76,13 +76,16 @@ your genome is listed underneath.
 
 - **Weapons:** walking over one fills a free slot. When you're full, a **SWAP** button (E) trades the
   gun in your hands for the one on the floor.
-- **Small objects** (paint cans, cinder blocks, pipes, cardboard boxes, **sawblades**) can be handled
-  by hand: look at one and tap **PICK UP** to carry it, **STORE** (E) to put it in a slot, select the
-  slot later to take it out (**PUT AWAY** returns it). **FIRE only sets it down** in front of you.
-- **Launching** anything needs the **Kinetic Tether** weapon or the **Kinetic Graft** mutation (with
-  the Graft, FIRE launches what you carry by hand; blades come out spinning).
-- **Heavy objects** (crates, barrels, cabinets, desks, chairs) can't be picked up by hand at all;
-  they need the tether or the graft.
+- **Holding objects is one system**: whether you **PICK UP** something by hand, grab it with the
+  **Kinetic Tether** (GRAB) or the **Kinetic Graft**, it's held the same way, in the same place, and
+  you can **STORE** it (small objects) or set it down the same way.
+- **What you can do depends on the tool, not on how you picked it up:**
+  - by hand: only small objects (paint cans, cinder blocks, pipes, cardboard boxes, sawblades)
+    within reach; FIRE **sets it down**
+  - tether in hand or the Graft: heavy objects too, from range; FIRE **launches** it toward the
+    crosshair (blades come out spinning)
+- Pick a sawblade up by hand, switch to the tether, and FIRE launches it. Switching away from the
+  tether while holding something heavy (without the Graft) sets it down.
 - The Kinetic Tether item takes a slot, but the Kinetic Graft mutation does not.
 
 ## Levels
