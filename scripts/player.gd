@@ -10,8 +10,13 @@ const WDEF := {
 		"spread": 0.035, "pellets": 1, "reload": 1.6, "kick": 0.014, "snd": "smg"},
 	"shotgun": {"name": "BREACHER", "dmg": 8.0, "rate": 0.9, "mag": 6, "max": 36,
 		"spread": 0.085, "pellets": 9, "reload": 2.1, "kick": 0.08, "snd": "shotgun"},
+	"tether": {"name": "KINETIC TETHER", "dmg": 0.0, "rate": 0.55, "mag": -1, "max": 0,
+		"spread": 0.0, "pellets": 0, "reload": 0.0, "kick": 0.05, "snd": "tether_punt"},
 }
-const ORDER := ["pistol", "smg", "shotgun"]
+const ORDER := ["pistol", "smg", "shotgun", "tether"]
+const TETHER_GRAB_RANGE := 12.0
+const TETHER_PUNT_RANGE := 7.0
+const TETHER_MAX_MASS := 90.0
 const AMMO_GIVE := {"pistol": 15, "smg": 36, "shotgun": 6}
 const VM_BASE := Vector3(0.15, -0.155, -0.3)
 
@@ -56,6 +61,15 @@ var throw_cd := 0.0
 var assist_target = null
 var sprinting := false
 const MAX_GRENADES := 5
+# kinetic tether
+var held_body: RigidBody3D = null
+var held_r := 0.5
+var held_t := 0.0
+var tether_hint := false
+var hint_t := 0.0
+var beam: MeshInstance3D
+var hum: AudioStreamPlayer
+var glow_mats: Array = []
 
 
 func setup(pos: Vector3, facing: float) -> void:
@@ -93,7 +107,7 @@ func setup(pos: Vector3, facing: float) -> void:
 
 # ----------------------------------------------------------- viewmodel ----
 
-func _vp(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO) -> void:
+func _vp(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO, glow := false) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = TexGen.box(size)
 	var m := TexGen.vm_mat(col)
@@ -102,7 +116,9 @@ func _vp(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3
 	mi.rotation = rot
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
-	vm_mats.append([m, col])
+	vm_mats.append([m, col, glow])
+	if glow:
+		glow_mats.append([m, col])
 
 
 func _build_vm() -> void:
@@ -148,6 +164,38 @@ func _build_vm() -> void:
 	_vp(g, Vector3(0.08, 0.08, 0.1), Vector3(-0.01, -0.06, -0.28), glove)
 	_vp(g, Vector3(0.085, 0.1, 0.1), Vector3(0, -0.07, 0.13), glove)
 	muzzles["shotgun"] = Vector3(0, 0.04, -0.52)
+
+	# Kinetic Tether: squat emitter with two glowing coil rings
+	g = Node3D.new()
+	vm.add_child(g)
+	vm_guns["tether"] = g
+	var coil := Color(0.3, 0.85, 0.75)
+	_vp(g, Vector3(0.11, 0.11, 0.26), Vector3(0.02, -0.16, 0.22), sleeve, Vector3(0.45, 0, 0))
+	_vp(g, Vector3(0.05, 0.12, 0.07), Vector3(0, -0.08, 0.06), dark, Vector3(0.25, 0, 0))
+	_vp(g, Vector3(0.13, 0.12, 0.28), Vector3(0, 0.02, -0.04), steel)
+	_vp(g, Vector3(0.08, 0.05, 0.24), Vector3(0, 0.1, -0.02), dark)
+	_vp(g, Vector3(0.06, 0.06, 0.12), Vector3(0, 0.02, -0.22), dark)
+	for rz in [-0.2, -0.27]:
+		_vp(g, Vector3(0.13, 0.018, 0.018), Vector3(0, 0.08, rz), coil, Vector3.ZERO, true)
+		_vp(g, Vector3(0.13, 0.018, 0.018), Vector3(0, -0.04, rz), coil, Vector3.ZERO, true)
+		_vp(g, Vector3(0.018, 0.12, 0.018), Vector3(0.056, 0.02, rz), coil, Vector3.ZERO, true)
+		_vp(g, Vector3(0.018, 0.12, 0.018), Vector3(-0.056, 0.02, rz), coil, Vector3.ZERO, true)
+	_vp(g, Vector3(0.035, 0.035, 0.035), Vector3(0, 0.02, -0.3), Color(0.6, 1.2, 1.1), Vector3.ZERO, true)
+	_vp(g, Vector3(0.085, 0.1, 0.1), Vector3(0, -0.075, 0.08), glove)
+	muzzles["tether"] = Vector3(0, 0.02, -0.33)
+
+	beam = MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.035, 0.035, 1.0)
+	beam.mesh = bm
+	beam.material_override = TexGen.glow_mat(Color(0.45, 1.0, 0.9))
+	beam.top_level = true
+	beam.visible = false
+	add_child(beam)
+	hum = AudioStreamPlayer.new()
+	hum.stream = G.sfx.streams["tether_hum"]
+	hum.volume_db = -12.0
+	add_child(hum)
 
 	flash = MeshInstance3D.new()
 	var q := QuadMesh.new()
@@ -262,6 +310,7 @@ func _physics_process(dt: float) -> void:
 	G.main.check_checkpoint(cc)
 	_update_assist(dt)
 	_weapons(dt)
+	_update_held(dt)
 
 
 ## Touch aim assist: find an enemy near the crosshair. Look input is slowed
@@ -322,7 +371,7 @@ func _weapons(dt: float) -> void:
 		elif throw_cd <= 0.0:
 			_throw()
 			return
-	for i in 3:
+	for i in ORDER.size():
 		if Input.is_action_just_pressed("slot%d" % (i + 1)):
 			_select(ORDER[i])
 	if want_switch:
@@ -330,6 +379,11 @@ func _weapons(dt: float) -> void:
 		_cycle()
 	if switch_t > 0.0:
 		switch_t -= dt
+		return
+	if cur == "tether":
+		if Input.is_action_just_pressed("grab"):
+			want_reload = true
+		_tether(firing)
 		return
 	var w: Dictionary = weapons[cur]
 	var d: Dictionary = WDEF[cur]
@@ -375,7 +429,7 @@ func _fire(w: Dictionary, d: Dictionary) -> void:
 		var ang := randf() * TAU
 		var rr := sqrt(randf()) * spread
 		var dir := (-b.z + b.x * cos(ang) * rr + b.y * sin(ang) * rr).normalized()
-		var q := PhysicsRayQueryParameters3D.create(o, o + dir * 150.0, G.L_WORLD | G.L_ENEMY | G.L_PROP)
+		var q := PhysicsRayQueryParameters3D.create(o, o + dir * 150.0, G.L_WORLD | G.L_ENEMY | G.L_PROP | G.L_DEBRIS)
 		var r := space.intersect_ray(q)
 		if r.is_empty():
 			continue
@@ -442,6 +496,7 @@ func _cycle() -> void:
 func _select(k: String) -> void:
 	if not weapons[k].owned or k == cur:
 		return
+	_drop(false)
 	cur = k
 	switch_t = 0.35
 	reloading = 0.0
@@ -488,7 +543,165 @@ func _process(dt: float) -> void:
 		var lc: Color = G.level.sample_light(global_position)
 		lc = (lc * 1.2 + Color(0.35, 0.35, 0.35)) * 0.85
 		for m in vm_mats:
-			(m[0] as ShaderMaterial).set_shader_parameter("tint", (m[1] as Color) * lc)
+			if not m[2]:
+				(m[0] as ShaderMaterial).set_shader_parameter("tint", (m[1] as Color) * lc)
+	_update_beam(dt)
+
+
+# ------------------------------------------------------ kinetic tether ----
+
+## Best physics object in front of the camera: direct hit first, then a
+## narrow cone so small things are easy to pick on a touchscreen.
+func _tether_find(reach: float) -> RigidBody3D:
+	var o := cam.global_position
+	var fwd := -cam.global_transform.basis.z
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(o, o + fwd * reach, G.L_WORLD | G.L_PROP | G.L_DEBRIS)
+	var r := space.intersect_ray(q)
+	if not r.is_empty() and r.collider is RigidBody3D and r.collider.get("dead") != true:
+		return r.collider
+	var best: RigidBody3D = null
+	var best_c := cos(0.15)
+	for n in get_tree().get_nodes_in_group("physics"):
+		var rb := n as RigidBody3D
+		if rb == null or rb.get("dead") == true:
+			continue
+		var to := rb.global_position - o
+		var d := to.length()
+		if d > reach or d < 0.3:
+			continue
+		var c := fwd.dot(to / d)
+		if c <= best_c:
+			continue
+		var lq := PhysicsRayQueryParameters3D.create(o, rb.global_position, G.L_WORLD | G.L_PROP | G.L_DEBRIS)
+		var lr := space.intersect_ray(lq)
+		if lr.is_empty() or lr.collider == rb:
+			best = rb
+			best_c = c
+	return best
+
+
+func _tether(firing: bool) -> void:
+	var fwd := -cam.global_transform.basis.z
+	if want_reload:
+		want_reload = false
+		if held_body:
+			_drop(false)
+		else:
+			var b := _tether_find(TETHER_GRAB_RANGE)
+			if b == null:
+				G.sfx.play("tether_dry", null, -6.0)
+			elif b.mass > TETHER_MAX_MASS:
+				G.sfx.play("tether_dry", null, -6.0)
+				if G.hud:
+					G.hud.message("TOO HEAVY")
+			else:
+				_grab(b)
+	if not firing or fire_cd > 0.0:
+		return
+	fire_cd = WDEF.tether.rate
+	kick = 1.0
+	punch += 0.04
+	G.vibrate(25)
+	G.main.noise(global_position, 12.0)
+	if held_body:
+		var hb := held_body
+		_drop(true)
+		hb.apply_central_impulse(fwd * hb.mass * 24.0)
+		G.sfx.play("tether_punt", null, -2.0, 0.05)
+		return
+	var b := _tether_find(TETHER_PUNT_RANGE)
+	if b:
+		b.sleeping = false
+		var speed := 18.0 * minf(1.0, 60.0 / b.mass)
+		b.apply_impulse((fwd + Vector3(0, 0.12, 0)) * b.mass * speed, (b.global_position - cam.global_position).normalized() * -0.1)
+		G.fx.sparks(b.global_position, -fwd, 5)
+		G.sfx.play("tether_punt", null, -2.0, 0.05)
+		return
+	# no object: shove an enemy right in front of us
+	for e in G.enemies:
+		if is_instance_valid(e) and e.alive:
+			var to: Vector3 = e.global_position + Vector3(0, 1.0, 0) - cam.global_position
+			if to.length() < 4.0 and fwd.dot(to.normalized()) > 0.8:
+				e.velocity += fwd * 9.0
+				e.take_damage(20.0, e.global_position + Vector3(0, 1.1, 0), fwd)
+				G.sfx.play("tether_punt", null, -2.0, 0.05)
+				return
+	G.sfx.play("tether_dry", null, -4.0)
+
+
+func _grab(b: RigidBody3D) -> void:
+	held_body = b
+	held_t = 0.0
+	var r = b.get("radius")
+	held_r = float(r) if r != null else 0.3
+	b.sleeping = false
+	b.gravity_scale = 0.0
+	b.set("held", true)
+	add_collision_exception_with(b)
+	G.sfx.play("tether_grab", null, -4.0)
+	hum.play()
+
+
+func _drop(thrown: bool) -> void:
+	if held_body == null:
+		return
+	var b := held_body
+	held_body = null
+	hum.stop()
+	if is_instance_valid(b):
+		b.gravity_scale = 1.0
+		b.set("held", false)
+		remove_collision_exception_with(b)
+		if not thrown:
+			G.sfx.play("tether_drop", null, -6.0)
+
+
+## Carry the held object in front of the camera by steering its velocity.
+func _update_held(dt: float) -> void:
+	if held_body == null:
+		return
+	if not is_instance_valid(held_body) or held_body.get("dead") == true:
+		held_body = null
+		hum.stop()
+		return
+	held_t += dt
+	var fwd := -cam.global_transform.basis.z
+	var hold := cam.global_position + fwd * (1.0 + held_r)
+	var to := hold - held_body.global_position
+	if to.length() > 5.0 and held_t > 1.0:
+		_drop(false)
+		return
+	var v := to * 12.0
+	if v.length() > 22.0:
+		v = v.normalized() * 22.0
+	held_body.linear_velocity = v
+	held_body.angular_velocity = held_body.angular_velocity.lerp(Vector3.ZERO, 0.25)
+
+
+func _update_beam(dt: float) -> void:
+	hint_t -= dt
+	if cur == "tether" and held_body == null and hint_t <= 0.0 and alive:
+		hint_t = 0.12
+		tether_hint = _tether_find(TETHER_GRAB_RANGE) != null
+	elif cur != "tether" or held_body != null:
+		tether_hint = false
+	var pulse := 1.0
+	if held_body != null and is_instance_valid(held_body):
+		pulse = 1.35 + 0.25 * sin(Time.get_ticks_msec() * 0.03)
+		var a := flash.global_position
+		var b := held_body.global_position
+		var dist := a.distance_to(b)
+		if dist > 0.2:
+			var dir := (b - a) / dist
+			var up := Vector3.RIGHT if absf(dir.y) > 0.9 else Vector3.UP
+			beam.global_transform = Transform3D(Basis.looking_at(dir, up), (a + b) * 0.5)
+			beam.scale = Vector3(randf_range(0.6, 1.4), randf_range(0.6, 1.4), dist)
+			beam.visible = true
+	else:
+		beam.visible = false
+	for m in glow_mats:
+		(m[0] as ShaderMaterial).set_shader_parameter("tint", (m[1] as Color) * pulse)
 
 
 func take_damage(amount: float, from: Vector3) -> void:
@@ -510,6 +723,7 @@ func take_damage(amount: float, from: Vector3) -> void:
 		health = 0.0
 		alive = false
 		touch_fire = false
+		_drop(false)
 		vm.visible = false
 		G.main.on_player_died()
 
@@ -536,6 +750,15 @@ func try_pickup(kind: String) -> bool:
 			if not got:
 				return false
 			_picked("AMMUNITION", "pickup")
+		"tether":
+			var tw: Dictionary = weapons["tether"]
+			if tw.owned:
+				return false
+			tw.owned = true
+			_picked("KINETIC TETHER", "switch")
+			_select("tether")
+			if G.hud:
+				G.hud.message("KINETIC TETHER  -  GRAB to carry, FIRE to launch")
 		"grenade":
 			if grenades >= MAX_GRENADES:
 				return false

@@ -42,11 +42,17 @@ func _layout() -> void:
 		"fire_l": [Vector2(120 * k, s.y - 360 * k), 62.0 * k, "FIRE"],
 		"jump": [Vector2(s.x - 310 * k, s.y - 85 * k), 50.0 * k, "JUMP"],
 		"nade": [Vector2(s.x - 335 * k, s.y - 232 * k), 42.0 * k, "NADE %d" % shown_nades],
-		"reload": [Vector2(s.x - 85 * k, s.y - 340 * k), 44.0 * k, "RELOAD"],
+		"reload": [Vector2(s.x - 85 * k, s.y - 340 * k), 44.0 * k, _reload_label(pl)],
 		"switch": [Vector2(s.x - 210 * k, s.y - 345 * k), 44.0 * k, "SWAP"],
 		"restart": [Vector2(s.x - 135, 50), 34.0, "SURE?" if restart_armed > 0.0 else "RESTART"],
 		"pause": [Vector2(s.x - 50, 50), 34.0, "II"],
 	}
+
+
+func _reload_label(pl: Player) -> String:
+	if pl and pl.cur == "tether":
+		return "DROP" if pl.held_body != null else "GRAB"
+	return "RELOAD"
 
 
 func _player() -> Player:
@@ -57,7 +63,7 @@ func _player() -> Player:
 
 func _process(dt: float) -> void:
 	var pl := _player()
-	if pl and pl.grenades != shown_nades:
+	if pl and (pl.grenades != shown_nades or _reload_label(pl) != str(buttons.get("reload", [0, 0, ""])[2])):
 		queue_redraw()
 	if restart_armed > 0.0:
 		restart_armed -= dt

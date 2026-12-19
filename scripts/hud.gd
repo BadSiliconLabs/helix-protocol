@@ -47,6 +47,16 @@ class Crosshair extends Control:
 			var a: float = h[0]
 			var t: float = h[1]
 			draw_arc(c, 120.0, a - 0.35, a + 0.35, 16, Color(1, 0.15, 0.1, clampf(t, 0.0, 1.0)), 9.0)
+		# tether: brackets when something grabbable is under the crosshair
+		var pl = G.player
+		if pl != null and is_instance_valid(pl) and (pl.tether_hint or pl.held_body != null):
+			var bc := Color(0.45, 1.0, 0.9, 0.9)
+			var bs := 26.0 if pl.held_body != null else 20.0
+			for sx in [-1.0, 1.0]:
+				for sy in [-1.0, 1.0]:
+					var corner := c + Vector2(sx, sy) * bs
+					draw_line(corner, corner - Vector2(sx * 8.0, 0), bc, 2.0)
+					draw_line(corner, corner - Vector2(0, sy * 8.0), bc, 2.0)
 		# hit marker
 		if hud.hm_t > 0.0:
 			var k := clampf(hud.hm_t / 0.18, 0.0, 1.0)
@@ -211,10 +221,10 @@ func _process(dt: float) -> void:
 		hp_val.add_theme_color_override("font_color", WARN if p.health < 25.0 else TEAL)
 		ar_val.text = str(int(p.armor))
 		var w: Dictionary = p.weapons[p.cur]
-		am_val.text = str(w.mag)
-		am_res.text = str(w.reserve)
+		am_val.text = "--" if p.cur == "tether" else str(w.mag)
+		am_res.text = "" if p.cur == "tether" else str(w.reserve)
 		am_name.text = Player.WDEF[p.cur].name
-		am_val.add_theme_color_override("font_color", WARN if int(w.mag) == 0 else TEAL)
+		am_val.add_theme_color_override("font_color", WARN if int(w.mag) == 0 and p.cur != "tether" else TEAL)
 		gr_val.text = "  NADES %d" % p.grenades
 		# low-health heartbeat + pulsing red edge
 		if p.alive and p.health < 25.0:

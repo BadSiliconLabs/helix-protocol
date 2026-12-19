@@ -62,6 +62,10 @@ static func tex(tname: String) -> ImageTexture:
 		"crate": img = _crate()
 		"barrel": img = _barrel()
 		"door": img = _door()
+		"cardboard": img = _cardboard()
+		"paintcan": img = _paintcan()
+		"cabinet": img = _cabinet()
+		"desk": img = _desk()
 		"exit": img = _exit()
 		"hole": img = _hole()
 		"flash": img = _flash()
@@ -235,6 +239,72 @@ static func _barrel() -> Image:
 				c = Color(0.55, 0.53, 0.5)
 			if y < 3 or y > 60:
 				c = c * 0.6
+			img.set_pixel(x, y, c)
+	return img
+
+
+static func _cardboard() -> Image:
+	var img := _img()
+	for y in S:
+		for x in S:
+			var u := float(x) / S
+			var v := float(y) / S
+			var c := Color(0.62, 0.46, 0.28) * (0.88 + fbm(u, v, 8, 121) * 0.2)
+			if x % 6 == 0:
+				c = c * 0.94
+			if y >= 28 and y < 36:
+				c = Color(0.72, 0.66, 0.5) * (0.92 + hsh(x, y, 4) * 0.1)
+			if x < 2 or x > 61 or y < 2 or y > 61:
+				c = c * 0.7
+			if x > 8 and x < 22 and y > 44 and y < 54 and hsh(x / 2, y / 2, 8) > 0.45:
+				c = Color(0.15, 0.13, 0.1)
+			img.set_pixel(x, y, c)
+	return img
+
+
+static func _paintcan() -> Image:
+	var img := _img()
+	for y in S:
+		for x in S:
+			var c := Color(0.78, 0.78, 0.76) * (0.9 + hsh(x, y, 3) * 0.1)
+			if y > 20 and y < 44:
+				c = Color(0.2, 0.45, 0.6) if (x / 32) % 2 == 0 else Color(0.75, 0.3, 0.15)
+			if y < 4 or y > 59:
+				c = Color(0.5, 0.5, 0.5)
+			if hsh(x, y, 9) > 0.97:
+				c = c * 0.6
+			img.set_pixel(x, y, c)
+	return img
+
+
+static func _cabinet() -> Image:
+	var img := _img()
+	for y in S:
+		for x in S:
+			var u := float(x) / S
+			var v := float(y) / S
+			var c := Color(0.42, 0.44, 0.42) * (0.9 + fbm(u, v, 8, 141) * 0.15)
+			var dy := y % 21
+			if dy == 0:
+				c = c * 0.45
+			elif dy == 1:
+				c = c * 1.2
+			if dy >= 7 and dy <= 9 and x >= 24 and x <= 39:
+				c = Color(0.7, 0.7, 0.68)
+			if dy >= 3 and dy <= 5 and x >= 28 and x <= 35:
+				c = Color(0.85, 0.83, 0.75)
+			img.set_pixel(x, y, c)
+	return img
+
+
+static func _desk() -> Image:
+	var img := _img()
+	for y in S:
+		for x in S:
+			var g := 0.85 + hsh(x / 8, y, 7) * 0.15
+			var c := Color(0.55, 0.42, 0.3) * g
+			if x < 2 or x > 61 or y < 2 or y > 61:
+				c = Color(0.2, 0.2, 0.2)
 			img.set_pixel(x, y, c)
 	return img
 

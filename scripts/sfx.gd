@@ -221,6 +221,34 @@ func _ping(f: float, dur: float, gain: float) -> PackedFloat32Array:
 	return out
 
 
+func _clang() -> PackedFloat32Array:
+	var out := _ping(430.0, 0.3, 0.3)
+	for i in mini(out.size(), int(0.03 * RATE)):
+		out[i] += (randf() * 2.0 - 1.0) * 0.5 * (1.0 - float(i) / (0.03 * RATE))
+	return out
+
+
+func _punt() -> PackedFloat32Array:
+	var out := _shot(0.45, 2200.0, 150.0, 55.0, 1.0, 7.0, 0.9)
+	var ph := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		ph += TAU * (900.0 - t * 1600.0) / RATE
+		out[i] += sin(ph) * 0.25 * exp(-t * 14.0)
+	return out
+
+
+## Loopable 1 s hum: all frequencies are whole multiples of 1 Hz.
+func _hum() -> AudioStreamWAV:
+	var out := _buf(1.0)
+	for i in out.size():
+		var t := float(i) / RATE
+		var saw := fmod(t * 110.0, 1.0) * 2.0 - 1.0
+		var v := saw * 0.12 + sin(TAU * 220.0 * t) * 0.15 + sin(TAU * 333.0 * t) * 0.06
+		out[i] = v * (0.75 + 0.25 * sin(TAU * 6.0 * t))
+	return _wav(out, true)
+
+
 func _gen() -> void:
 	streams["pistol"] = _wav(_shot(0.24, 6500.0, 500.0, 110.0, 0.7, 17.0, 0.85))
 	streams["smg"] = _wav(_shot(0.14, 7500.0, 900.0, 140.0, 0.5, 26.0, 0.7))
@@ -249,4 +277,14 @@ func _gen() -> void:
 	streams["bounce"] = _wav(_shot(0.06, 5000.0, 2000.0, 300.0, 0.3, 50.0, 0.4))
 	streams["heart"] = _wav(_sweep(70.0, 45.0, 0.16, 0.7, false))
 	streams["checkpoint"] = _wav(_beep([660.0, 990.0, 1320.0], 0.09))
+	streams["thud_wood"] = _wav(_shot(0.14, 1400.0, 300.0, 120.0, 0.6, 30.0, 0.7))
+	streams["thud_soft"] = _wav(_shot(0.1, 900.0, 300.0, 90.0, 0.3, 40.0, 0.5))
+	streams["thud_concrete"] = _wav(_shot(0.12, 3000.0, 600.0, 160.0, 0.5, 35.0, 0.7))
+	streams["thud_metal"] = _wav(_clang())
+	streams["thud_flesh"] = _wav(_shot(0.16, 700.0, 150.0, 65.0, 0.8, 22.0, 0.7))
+	streams["tether_punt"] = _wav(_punt())
+	streams["tether_grab"] = _wav(_sweep(260.0, 900.0, 0.18, 0.4, true))
+	streams["tether_drop"] = _wav(_sweep(700.0, 220.0, 0.15, 0.35, true))
+	streams["tether_dry"] = _wav(_sweep(500.0, 380.0, 0.08, 0.3, true))
+	streams["tether_hum"] = _hum()
 	streams["ambient"] = _drone()

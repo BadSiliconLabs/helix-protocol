@@ -5,6 +5,7 @@ const L_WORLD := 1
 const L_PLAYER := 2
 const L_ENEMY := 4
 const L_PROP := 8
+const L_DEBRIS := 16
 
 var main = null
 var level = null

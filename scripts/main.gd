@@ -75,7 +75,9 @@ func _setup_input() -> void:
 	_add_action("jump", [KEY_SPACE])
 	_add_action("sprint", [KEY_SHIFT])
 	_add_action("reload", [KEY_R])
-	_add_action("grenade", [KEY_G], MOUSE_BUTTON_RIGHT)
+	_add_action("grenade", [KEY_G])
+	_add_action("grab", [KEY_E], MOUSE_BUTTON_RIGHT)
+	_add_action("slot4", [KEY_4])
 	_add_action("fire", [KEY_CTRL], MOUSE_BUTTON_LEFT)
 	_add_action("next_weapon", [KEY_Q], MOUSE_BUTTON_WHEEL_UP)
 	_add_action("slot1", [KEY_1])
@@ -209,15 +211,18 @@ func explode(pos: Vector3, radius: float, dmg: float) -> void:
 			pl.shake = minf(1.0, pl.shake + (1.0 - d / (radius * 3.0)) * 0.9)
 			if hud:
 				hud.flash_white((1.0 - d / (radius * 3.0)) * 0.5)
-	for pr in get_tree().get_nodes_in_group("props"):
-		var prop := pr as Prop
-		if prop == null or prop.dead:
+	for pr in get_tree().get_nodes_in_group("physics"):
+		var rb := pr as RigidBody3D
+		if rb == null or rb.get("dead") == true:
 			continue
-		var d := prop.global_position.distance_to(pos)
-		if d < radius:
-			var dir := (prop.global_position - pos).normalized()
-			prop.sleeping = false
-			prop.apply_central_impulse((dir + Vector3(0, 0.6, 0)) * (1.0 - d / radius) * prop.mass * 9.0)
+		var d := rb.global_position.distance_to(pos)
+		if d >= radius:
+			continue
+		var dir := (rb.global_position - pos).normalized()
+		rb.sleeping = false
+		rb.apply_central_impulse((dir + Vector3(0, 0.6, 0)) * (1.0 - d / radius) * minf(rb.mass, 60.0) * 9.0)
+		var prop := rb as Prop
+		if prop:
 			var amt := dmg * (1.0 - d / radius)
 			# delayed so barrels chain-react in sequence
 			get_tree().create_timer(randf_range(0.12, 0.3), false).timeout.connect(func():

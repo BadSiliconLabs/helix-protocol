@@ -9,7 +9,7 @@ extends Node3D
 ##   . indoor floor    , outdoor floor (open sky)    L floor + ceiling lamp
 ##   D door            X exit lift    P player start
 ##   w Warden (soldier)  h Husk (mutant)
-##   + medkit  * suit cell  a ammo  n grenades  G SMG  S shotgun
+##   + medkit  * suit cell  a ammo  n grenades  G SMG  S shotgun  K kinetic tether
 ##   c crate   b explosive barrel
 
 const CELL := 2.5
@@ -19,6 +19,16 @@ const SUN := Vector3(0.45, 0.8, 0.35)
 const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 const DIRS8 := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
 	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
+
+## Loose physics clutter per area: [x0, z0, x1, z1, [[kind, count], ...]].
+## Cells are picked with a fixed seed, so the layout is the same every run.
+const CLUTTER := [
+	[1, 1, 18, 10, [["desk", 6], ["chair", 7], ["cabinet", 4], ["cardboard", 4], ["can", 3]]],
+	[1, 17, 10, 28, [["desk", 2], ["chair", 3], ["cabinet", 3], ["can", 4], ["cardboard", 2]]],
+	[20, 14, 35, 28, [["cardboard", 8], ["pipe", 5], ["block", 7], ["can", 5]]],
+	[21, 1, 40, 11, [["block", 8], ["pipe", 4], ["can", 4], ["cardboard", 2]]],
+	[38, 16, 46, 21, [["cabinet", 2], ["cardboard", 3], ["block", 2]]],
+]
 
 const MAP := [
 	"TTTTTTTTTTTTTTTTTTTT#####################MMMMMMM",
@@ -43,7 +53,7 @@ const MAP := [
 	"T........n.T########....cc....w.....#M.b.....b.M",
 	"T...+......T########....cc.........h#M..h...h..M",
 	"T..........TMMMMMMM#..b......cc.....#M.n..+....M",
-	"T....P.....D...L...D........wcc.....#MMMM.L.MMMM",
+	"T....P.....D..KL...D........wcc.....#MMMM.L.MMMM",
 	"T..........D.......D..n...........a.#MMMM...MMMM",
 	"T..........TMMMMMMM#...L...bc..L....#MMMMXXXMMMM",
 	"T..........T########.cc.........w...#MMMMMMMMMMM",
@@ -99,6 +109,7 @@ func world_to_cell(p: Vector3) -> Vector2i:
 
 func build() -> void:
 	_parse()
+	_clutter()
 	_build_mesh()
 	_build_collision()
 	_build_lamps()
@@ -152,6 +163,8 @@ func _parse() -> void:
 					spawns.pickups.append(["ammo", p])
 				"n":
 					spawns.pickups.append(["grenade", p])
+				"K":
+					spawns.pickups.append(["tether", p])
 				"G":
 					spawns.pickups.append(["smg", p])
 				"S":
@@ -160,6 +173,43 @@ func _parse() -> void:
 					spawns.props.append(["crate", p])
 				"b":
 					spawns.props.append(["barrel", p])
+
+
+func _clutter() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7741
+	var used := {}
+	for area in CLUTTER:
+		var cells: Array[Vector2i] = []
+		for z in range(area[1], area[3] + 1):
+			for x in range(area[0], area[2] + 1):
+				var c := ch(x, z)
+				if c != "." and c != ",":
+					continue
+				var open := 0
+				var near_special := false
+				for dz in range(-1, 2):
+					for dx in range(-1, 2):
+						var nc := ch(x + dx, z + dz)
+						if "DPKX".contains(nc):
+							near_special = true
+				for d in DIRS:
+					if not is_solid(x + d.x, z + d.y):
+						open += 1
+				if open >= 3 and not near_special:
+					cells.append(Vector2i(x, z))
+		for entry in area[4]:
+			for i in int(entry[1]):
+				if cells.is_empty():
+					break
+				var cell: Vector2i = cells[rng.randi_range(0, cells.size() - 1)]
+				# small things may share a cell, big furniture gets its own
+				if str(entry[0]) in ["desk", "cabinet"]:
+					cells.erase(cell)
+					if used.has(cell):
+						continue
+				used[cell] = true
+				spawns.props.append([entry[0], cell_center(cell.x, cell.y)])
 
 
 # Visibility test in the XZ plane against solid cells.

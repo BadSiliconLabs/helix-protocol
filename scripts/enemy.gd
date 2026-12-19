@@ -196,10 +196,6 @@ func _physics_process(dt: float) -> void:
 		if hit_flash <= 0.0:
 			_relight()
 	if not alive:
-		if death_t < 1.0:
-			death_t = minf(1.0, death_t + dt * 2.2)
-			model.rotation.x = ease(death_t, 0.4) * PI * 0.48
-			model.position.y = -ease(death_t, 0.4) * 0.12
 		return
 	if not G.alive_player():
 		velocity = Vector3(0, velocity.y - 15.0 * dt, 0)
@@ -373,20 +369,24 @@ func take_damage(dmg: float, hit_pos: Vector3, dir: Vector3) -> void:
 	if not alerted:
 		alert()
 	if hp <= 0.0:
-		_die(dir)
+		_die(dir, dmg)
 	elif randf() < 0.35:
 		G.sfx.play("warden_pain" if kind == "warden" else "husk_pain", global_position + Vector3(0, 1.5, 0))
 
 
-func _die(dir: Vector3) -> void:
+func _die(dir: Vector3, dmg: float) -> void:
 	alive = false
 	collision_layer = 0
-	collision_mask = G.L_WORLD
+	collision_mask = 0
 	G.kills += 1
 	G.sfx.play("warden_die" if kind == "warden" else "husk_die", global_position + Vector3(0, 1.2, 0))
-	# fall away from the shot
 	var away := Vector3(dir.x, 0, dir.z)
-	if away.length() > 0.01:
-		model.rotation.y = atan2(away.x, away.z)
+	# hand the model over to a rigid-body corpse that the killing blow knocks over
+	hit_flash = 0.0
+	_relight()
+	var corpse := Corpse.new()
+	get_parent().add_child(corpse)
+	corpse.setup(self, model, dir, clampf(dmg * 5.0, 100.0, 270.0), kind == "husk")
+	set_physics_process(false)
 	if kind == "warden" and randf() < 0.6:
 		G.main.spawn_pickup("ammo", Vector3(global_position.x, 0.0, global_position.z) - away.normalized() * 0.6)

@@ -72,6 +72,42 @@ func _ready() -> void:
 	p.want_throw = true
 	await wait(2.3)
 	await snap("09_grenade")
+	# offices full of furniture
+	await wait(2.5)
+	place(Vector2i(10, 8), -PI * 0.35, -0.12)
+	await wait(0.8)
+	await snap("11_offices_physics")
+	# tether carrying a crate in the warehouse
+	p.try_pickup("tether")
+	place(Vector2i(22, 23), -PI * 0.4, -0.15)
+	await wait(0.6)
+	var best: Prop = null
+	for pr in get_tree().get_nodes_in_group("props"):
+		if pr.kind == "crate" and (best == null or pr.global_position.distance_to(p.global_position) < best.global_position.distance_to(p.global_position)):
+			best = pr
+	var d := best.global_position - p.cam.global_position
+	p.yaw = atan2(-d.x, -d.z)
+	p.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	await wait(0.1)
+	p.want_reload = true
+	await wait(0.8)
+	p.pitch = -0.05
+	await wait(0.6)
+	await snap("12_tether_carry")
+	# ragdolled warden
+	var w2: Enemy = null
+	for e in G.enemies:
+		if e.kind == "warden" and e.alive:
+			w2 = e
+			break
+	p.want_reload = true
+	await wait(0.2)
+	p.global_position = w2.global_position + Vector3(0, 0, 4.5)
+	p.yaw = 0.0
+	p.pitch = -0.3
+	w2.take_damage(80.0, w2.global_position + Vector3(0, 1.2, 0), Vector3(0.3, 0, -1).normalized())
+	await wait(3.0)
+	await snap("13_ragdoll")
 	# options screen
 	G.main.toggle_pause()
 	G.main._open_options("pause")

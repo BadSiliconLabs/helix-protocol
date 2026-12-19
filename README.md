@@ -20,8 +20,14 @@ evac lift.
 - **Enemies:**
   - *Wardens*: armoured security troopers. They keep their distance, strafe and fire bursts.
   - *Husks*: mutated staff. They charge and claw you at close range.
-- **Physics props:** crates you can push, shoot and smash (some have supplies inside),
-  and explosive barrels that chain-react.
+- **Kinetic Tether:** a physics manipulator. GRAB pulls an object to you and carries it,
+  FIRE launches it (or punts whatever is in front of you). Thrown objects crush enemies,
+  crates smash on impact, barrels explode, and you can catch live grenades and send them back.
+- **Physics everywhere (~130 rigid bodies):** desks, office chairs, filing cabinets, cardboard
+  boxes, cinder blocks, pipes, paint cans, crates and explosive barrels. They react to bullets,
+  explosions, the player and enemies, with impact sounds per material.
+- **Ragdoll-style deaths:** enemies become physics bodies knocked over by the killing blow,
+  which you can shoot around or carry with the tether.
 - **Pickups:** medkits, suit cells (armour), ammo.
 - **Checkpoints** at the warehouse, courtyard and final corridor. Dying lets you respawn there with the loadout you had.
 - **Touch aim assist** (adjustable), hit markers, a headshot sound, hit flashes and vibration.
@@ -37,14 +43,14 @@ evac lift.
 | Left side of screen | Floating move stick (push it all the way to sprint) |
 | Right side of screen | Drag to look |
 | FIRE (right, and a second one on the left) | Hold to shoot with either thumb. You can drag on it to aim while firing. |
-| JUMP / RELOAD / SWAP | Jump, reload, next weapon |
+| JUMP / RELOAD / SWAP | Jump, reload, next weapon. With the Kinetic Tether, RELOAD becomes GRAB / DROP. |
 | NADE | Throw a grenade (the label shows how many you have) |
 | RESTART (top right) | Restart the chapter (tap twice to confirm) |
 | `II` (top right) | Pause |
 
 **Keyboard and mouse (desktop testing)**: WASD to move, mouse to look, left click to fire,
 Space to jump, Shift to sprint, R to reload, Q / mouse wheel / 1-2-3 to switch weapons,
-G or right click to throw a grenade, Esc to pause. Click the game window to capture the mouse.
+G to throw a grenade, E or right click to GRAB with the tether, 4 to select the tether, Esc to pause. Click the game window to capture the mouse.
 
 ## Running it
 
@@ -94,7 +100,9 @@ scripts/
   sfx.gd               procedural sound synthesis + voice pools
   player.gd            movement, weapons, viewmodel
   enemy.gd             Warden and Husk AI
-  door.gd, prop.gd, pickup.gd, fx.gd
+  prop.gd              physics props (crates, barrels, furniture, junk) + impact damage
+  corpse.gd            rigid-body enemy corpses
+  grenade.gd, door.gd, pickup.gd, fx.gd
   hud.gd, touch_controls.gd
 ```
 
@@ -110,6 +118,7 @@ enemies (`w`, `h`), props (`c`, `b`) or pickups (`+ * a G S`), or carve new room
 ```
 godot --headless res://tests/smoke.tscn          # plays through: move, shoot, explode, die, reach exit
 godot --headless res://tests/touch.tscn          # injects real multi-touch events: stick, look, fire
+godot --headless res://tests/physics.tscn        # props settle, tether grab/carry/launch, impact kills, ragdolls
 xvfb-run godot --rendering-driver opengl3 res://tests/closeup.tscn -- /tmp/shots # viewmodel / pickup close-ups
 xvfb-run godot --rendering-driver opengl3 res://tests/shots.tscn -- /tmp/shots   # screenshots
 ```
