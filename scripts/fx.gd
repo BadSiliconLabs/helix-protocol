@@ -1,0 +1,188 @@
+class_name Fx
+extends Node3D
+## Pooled particles, bullet-hole decals and tracers.
+
+const MAXP := 160
+const MAXD := 64
+const MAXT := 12
+
+
+class P:
+	var mi: MeshInstance3D
+	var vel := Vector3.ZERO
+	var life := 0.0
+	var max_life := 1.0
+	var size := 0.1
+	var grav := 0.0
+	var grow := 0.0
+
+
+var parts: Array = []
+var pidx := 0
+var decals: Array = []
+var didx := 0
+var tracers: Array = []
+var tlife: Array = []
+var tidx := 0
+var pmats := {}
+var quad: QuadMesh
+var hole_mat: StandardMaterial3D
+
+
+func _ready() -> void:
+	quad = QuadMesh.new()
+	quad.size = Vector2.ONE
+	var defs := {
+		"spark": Color(1.0, 0.85, 0.45),
+		"blood": Color(0.45, 0.04, 0.03),
+		"goo": Color(0.55, 0.6, 0.15),
+		"debris": Color(0.42, 0.3, 0.17),
+		"smoke": Color(0.22, 0.22, 0.22),
+		"fire": Color(1.0, 0.55, 0.15),
+		"dust": Color(0.5, 0.48, 0.44),
+	}
+	for k in defs:
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = defs[k]
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		m.billboard_keep_scale = true
+		if k == "fire" or k == "spark":
+			m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.albedo_texture = TexGen.tex("flash")
+		pmats[k] = m
+	for i in MAXP:
+		var p := P.new()
+		p.mi = MeshInstance3D.new()
+		p.mi.mesh = quad
+		p.mi.visible = false
+		p.mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(p.mi)
+		parts.append(p)
+	hole_mat = StandardMaterial3D.new()
+	hole_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hole_mat.albedo_texture = TexGen.tex("hole")
+	hole_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	hole_mat.alpha_scissor_threshold = 0.5
+	hole_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	hole_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	var tm := TexGen.glow_mat(Color(1.0, 0.85, 0.45))
+	var tb := BoxMesh.new()
+	tb.size = Vector3(0.025, 0.025, 1.0)
+	for i in MAXT:
+		var t := MeshInstance3D.new()
+		t.mesh = tb
+		t.material_override = tm
+		t.visible = false
+		add_child(t)
+		tracers.append(t)
+		tlife.append(0.0)
+
+
+func spawn(kind: String, pos: Vector3, vel: Vector3, life: float, size: float, grav := 0.0, grow := 0.0) -> void:
+	var p: P = parts[pidx]
+	pidx = (pidx + 1) % MAXP
+	p.mi.material_override = pmats[kind]
+	p.mi.position = pos
+	p.mi.scale = Vector3.ONE * size
+	p.mi.visible = true
+	p.vel = vel
+	p.life = life
+	p.max_life = life
+	p.size = size
+	p.grav = grav
+	p.grow = grow
+
+
+func _rv(s: float) -> Vector3:
+	return Vector3(randf_range(-s, s), randf_range(-s, s), randf_range(-s, s))
+
+
+func sparks(pos: Vector3, n: Vector3, count: int) -> void:
+	for i in count:
+		spawn("spark", pos + n * 0.03, (n * 2.5 + _rv(2.2)), randf_range(0.15, 0.35), 0.09, 9.0)
+	spawn("dust", pos + n * 0.05, n * 0.4 + Vector3(0, 0.3, 0), 0.5, 0.18, 0.0, 1.5)
+
+
+func blood(pos: Vector3, dir: Vector3, goo: bool) -> void:
+	var k := "goo" if goo else "blood"
+	for i in 6:
+		spawn(k, pos, dir * 1.5 + _rv(1.6) + Vector3(0, 1.0, 0), randf_range(0.3, 0.6), randf_range(0.07, 0.14), 9.0)
+
+
+func debris(pos: Vector3, count: int) -> void:
+	for i in count:
+		spawn("debris", pos + _rv(0.3), _rv(3.0) + Vector3(0, 3.0, 0), randf_range(0.5, 0.9), randf_range(0.08, 0.2), 12.0)
+	spawn("dust", pos, Vector3(0, 0.5, 0), 0.7, 0.5, 0.0, 1.5)
+
+
+func muzzle(pos: Vector3) -> void:
+	spawn("fire", pos, Vector3.ZERO, 0.05, 0.35)
+
+
+func explosion(pos: Vector3) -> void:
+	spawn("fire", pos, Vector3.ZERO, 0.25, 3.2, 0.0, 0.5)
+	for i in 18:
+		spawn("fire", pos + _rv(0.6), _rv(5.0) + Vector3(0, 2.5, 0), randf_range(0.25, 0.55), randf_range(0.5, 1.0), 2.0)
+	for i in 12:
+		spawn("smoke", pos + _rv(0.8), _rv(1.0) + Vector3(0, 1.6, 0), randf_range(1.2, 2.2), randf_range(0.6, 1.0), -0.5, 2.0)
+	for i in 10:
+		spawn("debris", pos, _rv(7.0) + Vector3(0, 5.0, 0), randf_range(0.6, 1.1), randf_range(0.08, 0.16), 14.0)
+
+
+func decal(pos: Vector3, n: Vector3) -> void:
+	var d: MeshInstance3D
+	if decals.size() < MAXD:
+		d = MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(0.17, 0.17)
+		d.mesh = q
+		d.material_override = hole_mat
+		add_child(d)
+		decals.append(d)
+	else:
+		d = decals[didx]
+		didx = (didx + 1) % MAXD
+	var up := Vector3.RIGHT if absf(n.y) > 0.9 else Vector3.UP
+	d.transform = Transform3D(Basis.looking_at(-n, up), pos + n * 0.012)
+	d.rotate_object_local(Vector3(0, 0, 1), randf() * TAU)
+
+
+func tracer(a: Vector3, b: Vector3) -> void:
+	var dist := a.distance_to(b)
+	if dist < 0.5:
+		return
+	var t: MeshInstance3D = tracers[tidx]
+	tlife[tidx] = 0.06
+	tidx = (tidx + 1) % MAXT
+	var dir := (b - a) / dist
+	var up := Vector3.RIGHT if absf(dir.y) > 0.9 else Vector3.UP
+	t.transform = Transform3D(Basis.looking_at(dir, up), (a + b) * 0.5)
+	t.scale = Vector3(1, 1, dist)
+	t.visible = true
+
+
+func _process(dt: float) -> void:
+	for p in parts:
+		var pp: P = p
+		if pp.life <= 0.0:
+			continue
+		pp.life -= dt
+		if pp.life <= 0.0:
+			pp.mi.visible = false
+			continue
+		pp.vel.y -= pp.grav * dt
+		pp.mi.position += pp.vel * dt
+		if pp.mi.position.y < 0.03 and pp.vel.y < 0.0:
+			pp.vel = Vector3(pp.vel.x * 0.3, 0.0, pp.vel.z * 0.3)
+		var k := pp.life / pp.max_life
+		var s := pp.size * (k if pp.grow == 0.0 else 1.0 + (1.0 - k) * pp.grow)
+		if pp.grow != 0.0 and k < 0.3:
+			s *= k / 0.3
+		pp.mi.scale = Vector3.ONE * s
+	for i in MAXT:
+		if tlife[i] > 0.0:
+			tlife[i] -= dt
+			if tlife[i] <= 0.0:
+				(tracers[i] as MeshInstance3D).visible = false

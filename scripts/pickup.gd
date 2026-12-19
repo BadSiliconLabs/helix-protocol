@@ -1,0 +1,66 @@
+class_name Pickup
+extends Node3D
+## Floating item. Collected by walking over it.
+
+var kind := ""
+var t := 0.0
+var model: Node3D
+var light := Color.WHITE
+
+
+func setup(k: String, pos: Vector3) -> void:
+	kind = k
+	position = pos
+	t = randf() * 6.0
+	light = (G.level.sample_light(pos) as Color) * 1.3 + Color(0.1, 0.1, 0.1)
+	model = Node3D.new()
+	add_child(model)
+	match k:
+		"health":
+			_p(Vector3(0.5, 0.26, 0.32), Vector3.ZERO, Color(0.85, 0.87, 0.85))
+			_g(Vector3(0.3, 0.03, 0.08), Vector3(0, 0.14, 0), Color(0.3, 1.0, 0.75))
+			_g(Vector3(0.08, 0.03, 0.22), Vector3(0, 0.14, 0), Color(0.3, 1.0, 0.75))
+		"armor":
+			_p(Vector3(0.24, 0.46, 0.24), Vector3.ZERO, Color(0.2, 0.24, 0.26))
+			_g(Vector3(0.26, 0.08, 0.26), Vector3(0, 0.05, 0), Color(0.3, 0.8, 1.0))
+			_p(Vector3(0.12, 0.06, 0.12), Vector3(0, 0.26, 0), Color(0.6, 0.6, 0.6))
+		"ammo":
+			_p(Vector3(0.42, 0.24, 0.26), Vector3.ZERO, Color(0.35, 0.38, 0.2))
+			_p(Vector3(0.44, 0.05, 0.28), Vector3(0, 0.04, 0), Color(0.75, 0.6, 0.25))
+		"smg":
+			_p(Vector3(0.08, 0.1, 0.5), Vector3.ZERO, Color(0.15, 0.15, 0.16))
+			_p(Vector3(0.05, 0.2, 0.07), Vector3(0, -0.12, 0.02), Color(0.12, 0.12, 0.12))
+			_g(Vector3(0.09, 0.02, 0.2), Vector3(0, 0.06, -0.05), Color(0.3, 1.0, 0.8))
+		"shotgun":
+			_p(Vector3(0.07, 0.07, 0.8), Vector3(0, 0.02, -0.1), Color(0.16, 0.16, 0.17))
+			_p(Vector3(0.08, 0.1, 0.3), Vector3(0, -0.02, 0.3), Color(0.38, 0.24, 0.13))
+			_p(Vector3(0.08, 0.07, 0.18), Vector3(0, -0.04, -0.2), Color(0.38, 0.24, 0.13))
+
+
+func _p(size: Vector3, pos: Vector3, col: Color) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = TexGen.box(size)
+	mi.material_override = TexGen.lit_mat("grain", col * light)
+	mi.position = pos
+	model.add_child(mi)
+
+
+func _g(size: Vector3, pos: Vector3, col: Color) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = TexGen.box(size)
+	mi.material_override = TexGen.glow_mat(col)
+	mi.position = pos
+	model.add_child(mi)
+
+
+func _process(dt: float) -> void:
+	t += dt
+	model.rotation.y = t * 1.4
+	model.position.y = 0.45 + sin(t * 2.5) * 0.07
+	if not G.alive_player():
+		return
+	var pp: Vector3 = G.player.global_position
+	var me := global_position
+	if absf(pp.y - me.y) < 1.6 and Vector2(pp.x - me.x, pp.z - me.z).length() < 1.0:
+		if G.player.try_pickup(kind):
+			queue_free()

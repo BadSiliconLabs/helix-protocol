@@ -1,0 +1,95 @@
+# HELIX PROTOCOL
+
+An old-school, single player first-person shooter for mobile, built with **Godot 4**
+(native Android / iOS export). The look is a throwback to mid-2000s PC shooters:
+low-res pixel textures, baked lighting, boxy physics props, chunky HUD.
+
+Everything is generated in code at startup: the level geometry, the lighting,
+all textures, every sound effect. There are no binary assets in the repo.
+
+## The game
+
+*Meridian Biolabs, Sector 7.* Containment failed. Fight your way out of the
+lab wing, through the offices, the warehouse and the open courtyard to the
+evac lift.
+
+- **Weapons:** P-9 sidearm, Kestrel SMG, Breacher shotgun (hitscan, spread, recoil, reloads)
+- **Enemies:**
+  - *Wardens*: armoured security troopers. They keep their distance, strafe and fire bursts.
+  - *Husks*: mutated staff. They charge and claw you at close range.
+- **Physics props:** crates you can push, shoot and smash (some have supplies inside),
+  and explosive barrels that chain-react.
+- **Pickups:** medkits, suit cells (armour), ammo.
+- Automatic sliding blast doors, a stealth/alert system (enemies hear gunfire and
+  call each other), and flow-field pathfinding so they hunt you through the map.
+
+## Controls
+
+**Touch (phone / tablet, landscape)**
+
+| Control | Action |
+|---|---|
+| Left side of screen | Floating move stick (push it all the way to sprint) |
+| Right side of screen | Drag to look |
+| FIRE | Hold to shoot. You can drag on it to aim while firing. |
+| JUMP / RELOAD / SWAP | Jump, reload, next weapon |
+| `II` (top right) | Pause |
+
+**Keyboard and mouse (desktop testing)**: WASD to move, mouse to look, left click to fire,
+Space to jump, Shift to sprint, R to reload, Q / mouse wheel / 1-2-3 to switch weapons,
+Esc to pause. Click the game window to capture the mouse.
+
+## Running it
+
+1. Install **Godot 4.3 or newer** (standard build, not .NET): https://godotengine.org/download
+2. Open Godot, choose **Import**, and select `project.godot` in this folder.
+3. Press **F5** to play on desktop.
+
+## Building the Android app (APK)
+
+1. In Godot: **Editor > Manage Export Templates > Download and Install**.
+2. Install the Android SDK (Android Studio is the easiest way), plus **OpenJDK 17**.
+3. **Editor > Editor Settings > Export > Android**: set the *Java SDK Path* and the *Android SDK Path*.
+   Godot creates a debug keystore for you automatically.
+4. **Project > Export > Add... > Android**. Recommended settings:
+   - *Architectures*: `arm64-v8a` (also tick `armeabi-v7a` for older phones)
+   - *Screen > Orientation* follows the project setting (sensor landscape)
+   - *Package > Unique Name*: e.g. `com.yourname.helixprotocol`
+5. Plug in a phone with USB debugging enabled and click the **Remote Debug / one-click deploy**
+   icon in the editor toolbar, or click **Export Project** to get an `.apk`.
+
+For a Play Store release, export an `.aab` with your own release keystore.
+
+## Building for iOS
+
+You need a Mac with Xcode. Use **Project > Export > Add... > iOS**, set your Apple Team ID
+and bundle identifier, export the Xcode project, then build and run it from Xcode.
+
+## Project layout
+
+```
+project.godot          engine config (GL Compatibility renderer, landscape, 0.75 render scale)
+scenes/main.tscn       entry scene, just runs scripts/main.gd
+scripts/
+  g.gd                 autoload: shared state, settings
+  main.gd              menus, pause, options, game flow, explosions
+  level.gd             ASCII map -> meshes + baked vertex lighting + collision + pathfinding
+  tex_gen.gd           procedural pixel textures and box/cylinder meshes
+  sfx.gd               procedural sound synthesis + voice pools
+  player.gd            movement, weapons, viewmodel
+  enemy.gd             Warden and Husk AI
+  door.gd, prop.gd, pickup.gd, fx.gd
+  hud.gd, touch_controls.gd
+```
+
+### Editing the level
+
+The level lives in `Level.MAP` in `scripts/level.gd` as ASCII art (one character per
+2.5 m cell). The legend is at the top of that file. You can add a light (`L`), drop in
+enemies (`w`, `h`), props (`c`, `b`) or pickups (`+ * a G S`), or carve new rooms with
+`.` (indoor) or `,` (open sky). Lighting is re-baked each time the level loads.
+
+### Performance knobs
+
+- *Options > Render Scale* (default 0.75) is the single biggest win on weaker phones.
+- All materials are unshaded and lit by baked vertex colours, so there are no real-time lights.

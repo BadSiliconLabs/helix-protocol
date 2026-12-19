@@ -1,0 +1,461 @@
+class_name Player
+extends CharacterBody3D
+## First-person player with Source-style ground/air acceleration,
+## hitscan weapons and a boxy viewmodel.
+
+const WDEF := {
+	"pistol": {"name": "P-9 SIDEARM", "dmg": 14.0, "rate": 0.24, "mag": 15, "max": 150,
+		"spread": 0.012, "pellets": 1, "reload": 1.3, "kick": 0.025, "snd": "pistol"},
+	"smg": {"name": "KESTREL SMG", "dmg": 9.0, "rate": 0.08, "mag": 36, "max": 216,
+		"spread": 0.035, "pellets": 1, "reload": 1.6, "kick": 0.014, "snd": "smg"},
+	"shotgun": {"name": "BREACHER", "dmg": 8.0, "rate": 0.9, "mag": 6, "max": 36,
+		"spread": 0.085, "pellets": 9, "reload": 2.1, "kick": 0.08, "snd": "shotgun"},
+}
+const ORDER := ["pistol", "smg", "shotgun"]
+const AMMO_GIVE := {"pistol": 15, "smg": 36, "shotgun": 6}
+const VM_BASE := Vector3(0.2, -0.22, -0.36)
+
+var head: Node3D
+var cam: Camera3D
+var vm: Node3D
+var vm_guns := {}
+var vm_mats: Array = []
+var muzzles := {}
+var flash: MeshInstance3D
+var yaw := 0.0
+var pitch := 0.0
+var health := 100.0
+var armor := 0.0
+var alive := true
+var frozen := false
+var weapons := {}
+var cur := "pistol"
+var fire_cd := 0.0
+var reloading := 0.0
+var switch_t := 0.0
+var punch := 0.0
+var kick := 0.0
+var shake := 0.0
+var bob_t := 0.0
+var step_acc := 0.0
+var flash_t := 0.0
+var light_t := 0.0
+var sway := Vector2.ZERO
+var was_air := false
+var exit_done := false
+# touch input (written by TouchControls)
+var touch_move := Vector2.ZERO
+var touch_fire := false
+var want_jump := false
+var want_reload := false
+var want_switch := false
+
+
+func setup(pos: Vector3, facing: float) -> void:
+	position = pos + Vector3(0, 0.05, 0)
+	yaw = facing
+	rotation.y = yaw
+	collision_layer = G.L_PLAYER
+	collision_mask = G.L_WORLD | G.L_PROP | G.L_ENEMY
+	floor_snap_length = 0.3
+	var cs := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.35
+	cap.height = 1.8
+	cs.shape = cap
+	cs.position.y = 0.9
+	add_child(cs)
+	head = Node3D.new()
+	head.position.y = 1.62
+	add_child(head)
+	cam = Camera3D.new()
+	cam.fov = float(G.settings.fov)
+	cam.near = 0.03
+	cam.far = 150.0
+	head.add_child(cam)
+	cam.current = true
+	vm = Node3D.new()
+	vm.position = VM_BASE
+	cam.add_child(vm)
+	for k in ORDER:
+		weapons[k] = {"owned": k == "pistol", "mag": 15 if k == "pistol" else 0, "reserve": 45 if k == "pistol" else 0}
+	_build_vm()
+	_show_weapon()
+
+
+# ----------------------------------------------------------- viewmodel ----
+
+func _vp(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = TexGen.box(size)
+	var m := TexGen.lit_mat("grain", col)
+	m.no_depth_test = true
+	m.render_priority = 10
+	mi.material_override = m
+	mi.position = pos
+	mi.rotation = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	vm_mats.append([m, col])
+
+
+func _build_vm() -> void:
+	var dark := Color(0.13, 0.13, 0.14)
+	var steel := Color(0.24, 0.25, 0.27)
+	var glove := Color(0.18, 0.2, 0.18)
+	var sleeve := Color(0.2, 0.3, 0.31)
+	var wood := Color(0.36, 0.22, 0.12)
+
+	var g := Node3D.new()
+	vm.add_child(g)
+	vm_guns["pistol"] = g
+	_vp(g, Vector3(0.11, 0.11, 0.38), Vector3(0.01, -0.12, 0.25), sleeve, Vector3(0.25, 0, 0))
+	_vp(g, Vector3(0.05, 0.13, 0.07), Vector3(0, -0.08, 0.03), dark, Vector3(0.25, 0, 0))
+	_vp(g, Vector3(0.05, 0.04, 0.2), Vector3(0, -0.01, -0.05), dark)
+	_vp(g, Vector3(0.056, 0.06, 0.24), Vector3(0, 0.03, -0.06), steel)
+	_vp(g, Vector3(0.085, 0.1, 0.1), Vector3(0, -0.075, 0.06), glove)
+	muzzles["pistol"] = Vector3(0, 0.03, -0.22)
+
+	g = Node3D.new()
+	vm.add_child(g)
+	vm_guns["smg"] = g
+	_vp(g, Vector3(0.11, 0.11, 0.38), Vector3(0.01, -0.13, 0.27), sleeve, Vector3(0.25, 0, 0))
+	_vp(g, Vector3(0.04, 0.06, 0.18), Vector3(0, -0.01, 0.17), dark)
+	_vp(g, Vector3(0.05, 0.12, 0.06), Vector3(0, -0.08, 0.05), dark, Vector3(0.25, 0, 0))
+	_vp(g, Vector3(0.04, 0.17, 0.06), Vector3(0, -0.11, -0.12), dark, Vector3(-0.15, 0, 0))
+	_vp(g, Vector3(0.07, 0.09, 0.32), Vector3(0, 0.01, -0.08), steel)
+	_vp(g, Vector3(0.03, 0.02, 0.24), Vector3(0, 0.065, -0.08), dark)
+	_vp(g, Vector3(0.03, 0.03, 0.12), Vector3(0, 0.02, -0.29), dark)
+	_vp(g, Vector3(0.085, 0.1, 0.1), Vector3(0, -0.075, 0.07), glove)
+	muzzles["smg"] = Vector3(0, 0.02, -0.37)
+
+	g = Node3D.new()
+	vm.add_child(g)
+	vm_guns["shotgun"] = g
+	_vp(g, Vector3(0.11, 0.11, 0.38), Vector3(0.01, -0.13, 0.32), sleeve, Vector3(0.25, 0, 0))
+	_vp(g, Vector3(0.06, 0.09, 0.25), Vector3(0, -0.03, 0.25), wood)
+	_vp(g, Vector3(0.07, 0.09, 0.2), Vector3(0, 0.02, 0.05), steel)
+	_vp(g, Vector3(0.035, 0.035, 0.5), Vector3(0, -0.005, -0.18), dark)
+	_vp(g, Vector3(0.04, 0.04, 0.6), Vector3(0, 0.04, -0.2), steel)
+	_vp(g, Vector3(0.065, 0.06, 0.16), Vector3(0, 0.0, -0.28), wood)
+	_vp(g, Vector3(0.11, 0.1, 0.4), Vector3(-0.1, -0.12, -0.08), sleeve, Vector3(0.2, 0.45, 0))
+	_vp(g, Vector3(0.08, 0.08, 0.1), Vector3(-0.01, -0.06, -0.28), glove)
+	_vp(g, Vector3(0.085, 0.1, 0.1), Vector3(0, -0.07, 0.13), glove)
+	muzzles["shotgun"] = Vector3(0, 0.04, -0.52)
+
+	flash = MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.26, 0.26)
+	flash.mesh = q
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.albedo_texture = TexGen.tex("flash")
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	fm.no_depth_test = true
+	fm.render_priority = 20
+	fm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	flash.material_override = fm
+	flash.visible = false
+	vm.add_child(flash)
+
+
+func _show_weapon() -> void:
+	for k in vm_guns:
+		(vm_guns[k] as Node3D).visible = (k == cur)
+	flash.position = muzzles[cur]
+
+
+# --------------------------------------------------------------- input ----
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		add_look((e as InputEventMouseMotion).relative * 0.0022 * float(G.settings.sens))
+
+
+func add_look(d: Vector2) -> void:
+	if not alive or frozen:
+		return
+	yaw -= d.x
+	pitch = clampf(pitch - d.y, -1.5, 1.5)
+	sway += d
+
+
+# ------------------------------------------------------------ movement ----
+
+func _accel(v: Vector3, dir: Vector3, wish_speed: float, a: float, dt: float) -> Vector3:
+	var cur_speed := v.dot(dir)
+	var add := wish_speed - cur_speed
+	if add <= 0.0:
+		return v
+	return v + dir * minf(a * wish_speed * dt, add)
+
+
+func _physics_process(dt: float) -> void:
+	if frozen:
+		velocity = Vector3.ZERO
+		return
+	if not alive:
+		head.position.y = lerpf(head.position.y, 0.3, dt * 3.0)
+		head.rotation.z = lerpf(head.rotation.z, 0.6, dt * 3.0)
+		velocity.x *= 0.9
+		velocity.z *= 0.9
+		velocity.y -= 15.0 * dt
+		move_and_slide()
+		return
+
+	var inp := (Input.get_vector("move_left", "move_right", "move_forward", "move_back") + touch_move).limit_length(1.0)
+	var sprint := Input.is_action_pressed("sprint") or touch_move.length() > 0.92
+	rotation.y = yaw
+	var wish := global_transform.basis * Vector3(inp.x, 0, inp.y)
+	wish.y = 0.0
+	var wish_speed := wish.length() * (7.0 if sprint else 4.6)
+	var wish_dir := wish.normalized() if wish.length() > 0.01 else Vector3.ZERO
+	var hv := Vector3(velocity.x, 0, velocity.z)
+	var jump := want_jump or Input.is_action_just_pressed("jump")
+	want_jump = false
+	if is_on_floor():
+		if was_air:
+			was_air = false
+			G.sfx.play("step", null, -2.0, 0.1)
+		var sp := hv.length()
+		if sp > 0.0:
+			var drop := maxf(sp, 2.0) * 7.0 * dt
+			hv *= maxf(sp - drop, 0.0) / sp
+		hv = _accel(hv, wish_dir, wish_speed, 11.0, dt)
+		if jump:
+			velocity.y = 5.2
+			G.sfx.play("step", null, -4.0, 0.2)
+		var spd := hv.length()
+		if spd > 1.0:
+			step_acc += spd * dt
+			if step_acc > (2.6 if sprint else 2.2):
+				step_acc = 0.0
+				G.sfx.play("step", null, -9.0, 0.15)
+	else:
+		was_air = true
+		hv = _accel(hv, wish_dir, minf(wish_speed, 1.4), 30.0, dt)
+	velocity.x = hv.x
+	velocity.z = hv.z
+	velocity.y -= 15.0 * dt
+	move_and_slide()
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		var o := c.get_collider()
+		if o is RigidBody3D:
+			(o as RigidBody3D).apply_central_impulse(-c.get_normal() * 1.6)
+
+	if not exit_done:
+		var cc: Vector2i = G.level.world_to_cell(global_position)
+		if G.level.ch(cc.x, cc.y) == "X":
+			exit_done = true
+			G.main.level_complete()
+			return
+	_weapons(dt)
+
+
+# ------------------------------------------------------------- weapons ----
+
+func _weapons(dt: float) -> void:
+	fire_cd -= dt
+	var firing := touch_fire or (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed("fire"))
+	if Input.is_action_just_pressed("reload"):
+		want_reload = true
+	if Input.is_action_just_pressed("next_weapon"):
+		want_switch = true
+	for i in 3:
+		if Input.is_action_just_pressed("slot%d" % (i + 1)):
+			_select(ORDER[i])
+	if want_switch:
+		want_switch = false
+		_cycle()
+	if switch_t > 0.0:
+		switch_t -= dt
+		return
+	var w: Dictionary = weapons[cur]
+	var d: Dictionary = WDEF[cur]
+	if reloading > 0.0:
+		reloading -= dt
+		if reloading <= 0.0:
+			var n: int = mini(int(d.mag) - int(w.mag), int(w.reserve))
+			w.mag += n
+			w.reserve -= n
+		return
+	if want_reload:
+		want_reload = false
+		_start_reload()
+		return
+	if firing and fire_cd <= 0.0:
+		if w.mag > 0:
+			_fire(w, d)
+		elif w.reserve > 0:
+			_start_reload()
+		else:
+			G.sfx.play("empty")
+			fire_cd = 0.35
+
+
+func _fire(w: Dictionary, d: Dictionary) -> void:
+	w.mag -= 1
+	fire_cd = d.rate
+	G.sfx.play(d.snd, null, -3.0, 0.06)
+	kick = 1.0
+	punch += float(d.kick)
+	flash_t = 0.05
+	flash.rotation.z = randf() * TAU
+	G.main.noise(global_position, 20.0)
+	var space := get_world_3d().direct_space_state
+	var o := cam.global_position
+	var b := cam.global_transform.basis
+	var mv := Vector2(velocity.x, velocity.z).length()
+	var spread: float = float(d.spread) * (1.0 + mv * 0.08) * (1.0 if is_on_floor() else 1.6)
+	for i in int(d.pellets):
+		var ang := randf() * TAU
+		var rr := sqrt(randf()) * spread
+		var dir := (-b.z + b.x * cos(ang) * rr + b.y * sin(ang) * rr).normalized()
+		var q := PhysicsRayQueryParameters3D.create(o, o + dir * 150.0, G.L_WORLD | G.L_ENEMY | G.L_PROP)
+		var r := space.intersect_ray(q)
+		if r.is_empty():
+			continue
+		var col = r.collider
+		if col != null and col.has_method("take_damage"):
+			col.take_damage(float(d.dmg), r.position, dir)
+		else:
+			G.fx.decal(r.position, r.normal)
+			G.fx.sparks(r.position, r.normal, 4)
+			if i == 0:
+				G.sfx.play("impact", r.position, -6.0, 0.2)
+
+
+func _start_reload() -> void:
+	var w: Dictionary = weapons[cur]
+	var d: Dictionary = WDEF[cur]
+	if w.mag < d.mag and w.reserve > 0:
+		reloading = d.reload
+		G.sfx.play("reload", null, -4.0, 0.02)
+
+
+func _cycle() -> void:
+	var i := ORDER.find(cur)
+	for n in range(1, ORDER.size() + 1):
+		var k: String = ORDER[(i + n) % ORDER.size()]
+		if weapons[k].owned:
+			_select(k)
+			return
+
+
+func _select(k: String) -> void:
+	if not weapons[k].owned or k == cur:
+		return
+	cur = k
+	switch_t = 0.35
+	reloading = 0.0
+	G.sfx.play("switch", null, -6.0)
+	_show_weapon()
+
+
+# ------------------------------------------------------------ feedback ----
+
+func _process(dt: float) -> void:
+	if cam == null:
+		return
+	punch = move_toward(punch, 0.0, dt * (0.3 + absf(punch) * 8.0))
+	head.rotation.x = pitch + punch
+	kick = move_toward(kick, 0.0, dt * 8.0)
+	shake = move_toward(shake, 0.0, dt * 2.5)
+	cam.position = Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.08
+	var spd := Vector2(velocity.x, velocity.z).length()
+	if is_on_floor():
+		bob_t += dt * spd * 1.7
+	var bob := clampf(spd / 6.0, 0.0, 1.0)
+	sway = sway.lerp(Vector2.ZERO, minf(1.0, dt * 8.0))
+	var pos := VM_BASE + Vector3(sin(bob_t) * 0.014 * bob, -absf(cos(bob_t)) * 0.012 * bob, 0)
+	pos += Vector3(-sway.x * 0.25, sway.y * 0.25, 0).limit_length(0.04)
+	pos.z += kick * 0.06
+	if switch_t > 0.0:
+		pos.y -= switch_t * 0.9
+	var rx := kick * 0.12
+	if reloading > 0.0:
+		var d: Dictionary = WDEF[cur]
+		var k := 1.0 - reloading / float(d.reload)
+		var r := sin(k * PI)
+		rx -= r * 0.6
+		pos.y -= r * 0.12
+	vm.position = pos
+	vm.rotation = Vector3(rx, 0, 0)
+	flash_t -= dt
+	flash.visible = flash_t > 0.0
+	light_t -= dt
+	if light_t <= 0.0:
+		light_t = 0.2
+		var lc: Color = G.level.sample_light(global_position)
+		lc = lc * 1.15 + Color(0.08, 0.08, 0.08)
+		for m in vm_mats:
+			(m[0] as StandardMaterial3D).albedo_color = (m[1] as Color) * lc
+
+
+func take_damage(amount: float, from: Vector3) -> void:
+	if not alive or frozen:
+		return
+	var a := amount
+	if armor > 0.0:
+		var ab := minf(armor, a * 0.7)
+		armor -= ab
+		a -= ab
+	health -= a
+	shake = minf(shake + amount * 0.03, 1.0)
+	punch += randf_range(-0.03, 0.05)
+	G.sfx.play("hurt", null, -4.0, 0.1)
+	if G.hud:
+		G.hud.damage(from, amount)
+	if health <= 0.0:
+		health = 0.0
+		alive = false
+		touch_fire = false
+		vm.visible = false
+		G.main.on_player_died()
+
+
+func try_pickup(kind: String) -> bool:
+	match kind:
+		"health":
+			if health >= 100.0:
+				return false
+			health = minf(100.0, health + 25.0)
+			_picked("+25 HEALTH", "pickup")
+		"armor":
+			if armor >= 100.0:
+				return false
+			armor = minf(100.0, armor + 25.0)
+			_picked("+25 SUIT CHARGE", "armor")
+		"ammo":
+			var got := false
+			for k in ORDER:
+				var w: Dictionary = weapons[k]
+				if w.owned and w.reserve < WDEF[k].max:
+					w.reserve = mini(int(WDEF[k].max), int(w.reserve) + int(AMMO_GIVE[k]))
+					got = true
+			if not got:
+				return false
+			_picked("AMMUNITION", "pickup")
+		"smg", "shotgun":
+			var w: Dictionary = weapons[kind]
+			var d: Dictionary = WDEF[kind]
+			if not w.owned:
+				w.owned = true
+				w.mag = d.mag
+				w.reserve = d.mag
+				_picked(d.name, "switch")
+				_select(kind)
+			else:
+				if w.reserve >= d.max:
+					return false
+				w.reserve = mini(int(d.max), int(w.reserve) + int(d.mag))
+				_picked("AMMUNITION", "pickup")
+	return true
+
+
+func _picked(text: String, snd: String) -> void:
+	G.sfx.play(snd, null, -2.0, 0.02)
+	if G.hud:
+		G.hud.message(text)

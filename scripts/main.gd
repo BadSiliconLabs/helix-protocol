@@ -1,0 +1,438 @@
+extends Node
+## Game flow: main menu, options, pause, level loading, death and completion.
+
+const MENU_CENTER := Vector3(77.5, 0.0, 15.0)
+
+var world: Node3D = null
+var sky: MeshInstance3D = null
+var menu_cam: Camera3D = null
+var hud: Hud = null
+var state := "menu"
+var menu_layer: CanvasLayer
+var menu_box: VBoxContainer
+var menu_title: Label
+var menu_sub: Label
+var pause_layer: CanvasLayer
+var pause_box: VBoxContainer
+var opt_layer: CanvasLayer
+var opt_box: VBoxContainer
+var opt_from := "menu"
+var menu_t := 0.0
+var play_time := 0.0
+var total_enemies := 0
+
+
+func _ready() -> void:
+	G.main = self
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_setup_input()
+	var s := Sfx.new()
+	s.name = "Sfx"
+	add_child(s)
+	G.sfx = s
+	_setup_env()
+	_build_menu()
+	_build_pause()
+	_build_options()
+	get_viewport().scaling_3d_scale = float(G.settings.res)
+	_load_world(false)
+	_show_menu()
+
+
+# --------------------------------------------------------------- setup ----
+
+func _add_action(action: String, keys: Array, mouse := MOUSE_BUTTON_NONE) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	for k in keys:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = k
+		InputMap.action_add_event(action, ev)
+	if mouse != MOUSE_BUTTON_NONE:
+		var mb := InputEventMouseButton.new()
+		mb.button_index = mouse
+		InputMap.action_add_event(action, mb)
+
+
+func _setup_input() -> void:
+	_add_action("move_forward", [KEY_W, KEY_UP])
+	_add_action("move_back", [KEY_S, KEY_DOWN])
+	_add_action("move_left", [KEY_A, KEY_LEFT])
+	_add_action("move_right", [KEY_D, KEY_RIGHT])
+	_add_action("jump", [KEY_SPACE])
+	_add_action("sprint", [KEY_SHIFT])
+	_add_action("reload", [KEY_R])
+	_add_action("fire", [KEY_CTRL], MOUSE_BUTTON_LEFT)
+	_add_action("next_weapon", [KEY_Q], MOUSE_BUTTON_WHEEL_UP)
+	_add_action("slot1", [KEY_1])
+	_add_action("slot2", [KEY_2])
+	_add_action("slot3", [KEY_3])
+	_add_action("pause", [KEY_ESCAPE, KEY_P])
+
+
+func _setup_env() -> void:
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.05, 0.055, 0.06)
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.13, 0.14, 0.15)
+	env.fog_density = 0.018
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	we.environment = env
+	add_child(we)
+
+
+# ---------------------------------------------------------------- world ----
+
+func _load_world(actors: bool) -> void:
+	get_tree().paused = false
+	if world:
+		remove_child(world)
+		world.queue_free()
+		world = null
+	if hud:
+		hud.queue_free()
+		hud = null
+		G.hud = null
+	G.enemies.clear()
+	G.player = null
+	G.kills = 0
+	world = Node3D.new()
+	world.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(world)
+	var lvl := Level.new()
+	world.add_child(lvl)
+	G.level = lvl
+	lvl.build()
+	var fx := Fx.new()
+	world.add_child(fx)
+	G.fx = fx
+
+	sky = MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 60.0
+	sm.height = 120.0
+	sm.radial_segments = 24
+	sm.rings = 12
+	sky.mesh = sm
+	var skm := StandardMaterial3D.new()
+	skm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	skm.albedo_texture = TexGen.tex("sky")
+	skm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	skm.set("disable_fog", true)
+	sky.material_override = skm
+	sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.add_child(sky)
+
+	for pr in lvl.spawns.props:
+		var p := Prop.new()
+		world.add_child(p)
+		p.setup(pr[0], pr[1])
+		# occasionally stack a second crate
+		if pr[0] == "crate" and randf() < 0.3:
+			var p2 := Prop.new()
+			world.add_child(p2)
+			p2.setup("crate", pr[1])
+			p2.position = p.position + Vector3(randf_range(-0.1, 0.1), 1.12, randf_range(-0.1, 0.1))
+	for pk in lvl.spawns.pickups:
+		spawn_pickup(pk[0], pk[1])
+
+	if actors:
+		for e in lvl.spawns.enemies:
+			var en := Enemy.new()
+			world.add_child(en)
+			en.setup(e[0], e[1])
+		total_enemies = lvl.spawns.enemies.size()
+		var pl := Player.new()
+		world.add_child(pl)
+		pl.setup(lvl.spawns.player, -PI * 0.5)
+		G.player = pl
+		hud = Hud.new()
+		hud.process_mode = Node.PROCESS_MODE_PAUSABLE
+		add_child(hud)
+		G.hud = hud
+		menu_cam = null
+	else:
+		menu_cam = Camera3D.new()
+		menu_cam.fov = 70.0
+		world.add_child(menu_cam)
+		menu_cam.current = true
+
+
+func spawn_pickup(kind: String, pos: Vector3) -> void:
+	if world == null:
+		return
+	var pk := Pickup.new()
+	world.add_child(pk)
+	pk.setup(kind, pos)
+
+
+## Wake up enemies within earshot.
+func noise(pos: Vector3, radius: float) -> void:
+	for e in G.enemies:
+		if is_instance_valid(e) and e.alive and not e.alerted and e.global_position.distance_to(pos) < radius:
+			e.alert()
+
+
+func explode(pos: Vector3, radius: float, dmg: float) -> void:
+	G.fx.explosion(pos)
+	G.sfx.play("explode", pos, 4.0, 0.1)
+	noise(pos, 30.0)
+	for e in G.enemies:
+		if is_instance_valid(e) and e.alive:
+			var d: float = (e.global_position + Vector3(0, 0.9, 0)).distance_to(pos)
+			if d < radius:
+				var dir: Vector3 = ((e.global_position as Vector3) - pos).normalized()
+				e.take_damage(dmg * (1.0 - d / radius), e.global_position + Vector3(0, 1.0, 0), dir)
+	if G.alive_player():
+		var pl: Player = G.player
+		var d := (pl.global_position + Vector3(0, 0.9, 0)).distance_to(pos)
+		if d < radius:
+			pl.take_damage(dmg * 0.75 * (1.0 - d / radius), pos)
+			pl.velocity += (pl.global_position - pos).normalized() * (1.0 - d / radius) * 8.0
+		if d < radius * 3.0:
+			pl.shake = minf(1.0, pl.shake + (1.0 - d / (radius * 3.0)) * 0.9)
+			if hud:
+				hud.flash_white((1.0 - d / (radius * 3.0)) * 0.5)
+	for pr in get_tree().get_nodes_in_group("props"):
+		var prop := pr as Prop
+		if prop == null or prop.dead:
+			continue
+		var d := prop.global_position.distance_to(pos)
+		if d < radius:
+			var dir := (prop.global_position - pos).normalized()
+			prop.sleeping = false
+			prop.apply_central_impulse((dir + Vector3(0, 0.6, 0)) * (1.0 - d / radius) * prop.mass * 9.0)
+			var amt := dmg * (1.0 - d / radius)
+			# delayed so barrels chain-react in sequence
+			get_tree().create_timer(randf_range(0.12, 0.3), false).timeout.connect(func():
+				if is_instance_valid(prop) and not prop.dead:
+					prop.take_damage(amt, prop.global_position, dir))
+
+
+# ----------------------------------------------------------- game flow ----
+
+func start_game() -> void:
+	_load_world(true)
+	state = "play"
+	play_time = 0.0
+	menu_layer.visible = false
+	pause_layer.visible = false
+	opt_layer.visible = false
+	if not G.touch_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	hud.chapter("HELIX PROTOCOL", "CHAPTER 1  -  CONTAINMENT BREACH")
+	get_tree().create_timer(6.5, false).timeout.connect(func():
+		if hud and state == "play":
+			hud.message("OBJECTIVE: REACH THE EVAC LIFT"))
+
+
+func to_menu() -> void:
+	_load_world(false)
+	_show_menu()
+
+
+func _show_menu() -> void:
+	state = "menu"
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	menu_layer.visible = true
+	pause_layer.visible = false
+	opt_layer.visible = false
+
+
+func on_player_died() -> void:
+	state = "dead"
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().create_timer(1.8, false).timeout.connect(func():
+		if hud and state == "dead":
+			hud.show_death())
+
+
+func level_complete() -> void:
+	if state != "play":
+		return
+	state = "done"
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if G.alive_player():
+		G.player.frozen = true
+		G.player.touch_fire = false
+	hud.show_complete(G.kills, total_enemies, play_time)
+
+
+func toggle_pause() -> void:
+	if state != "play":
+		return
+	var p := not get_tree().paused
+	get_tree().paused = p
+	pause_layer.visible = p
+	opt_layer.visible = false
+	if hud and hud.touch:
+		hud.touch.release_all()
+	if p:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif not G.touch_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _notification(what: int) -> void:
+	# Android back button / app sent to background -> pause instead of quitting.
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if state == "play":
+			if opt_layer.visible:
+				_close_options()
+			else:
+				toggle_pause()
+		elif state == "menu" and opt_layer.visible:
+			_close_options()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		if state == "play" and not get_tree().paused:
+			toggle_pause()
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if state != "play":
+		return
+	if e.is_action_pressed("pause"):
+		if opt_layer.visible:
+			_close_options()
+		else:
+			toggle_pause()
+	elif e is InputEventMouseButton and e.pressed and e.device != InputEvent.DEVICE_ID_EMULATION:
+		if not get_tree().paused and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _process(dt: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if sky and cam:
+		sky.global_position = cam.global_position
+	var vs := get_viewport().get_visible_rect().size
+	if state == "menu" and menu_cam:
+		menu_t += dt * 0.07
+		menu_cam.position = MENU_CENTER + Vector3(cos(menu_t) * 11.0, 2.0, sin(menu_t) * 7.0)
+		menu_cam.look_at(MENU_CENTER + Vector3(0, 1.8, 0))
+	if state == "play" and not get_tree().paused:
+		play_time += dt
+	if menu_layer.visible:
+		menu_title.position = Vector2(70, vs.y * 0.16)
+		menu_sub.position = Vector2(76, vs.y * 0.16 + 84)
+		menu_box.position = Vector2(64, vs.y - menu_box.size.y - 50)
+	if pause_layer.visible:
+		pause_box.position = Vector2(64, vs.y - pause_box.size.y - 50)
+	if opt_layer.visible:
+		opt_box.position = Vector2(70, maxf(20.0, (vs.y - opt_box.size.y) * 0.5))
+
+
+# ---------------------------------------------------------------- menus ----
+
+func _menu_label(text: String, fsize: int, col: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", fsize)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	l.add_theme_constant_override("outline_size", 6)
+	return l
+
+
+func _shade(parent: Node) -> void:
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.0, 0.02, 0.03, 0.45)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(bg)
+
+
+func _button(box: VBoxContainer, text: String, cb: Callable) -> void:
+	var b := Button.new()
+	b.text = text
+	Hud.style_button(b, 30)
+	b.pressed.connect(cb)
+	box.add_child(b)
+
+
+func _build_menu() -> void:
+	menu_layer = CanvasLayer.new()
+	menu_layer.layer = 10
+	add_child(menu_layer)
+	_shade(menu_layer)
+	menu_title = _menu_label("HELIX PROTOCOL", 76, Color(0.88, 0.94, 0.92))
+	menu_layer.add_child(menu_title)
+	menu_sub = _menu_label("MERIDIAN BIOLABS  //  SECTOR 7 CONTAINMENT", 20, Color(0.55, 0.95, 0.85))
+	menu_layer.add_child(menu_sub)
+	menu_box = VBoxContainer.new()
+	menu_layer.add_child(menu_box)
+	_button(menu_box, "NEW GAME", start_game)
+	_button(menu_box, "OPTIONS", func(): _open_options("menu"))
+	if not OS.has_feature("ios") and not OS.has_feature("web"):
+		_button(menu_box, "QUIT", func(): get_tree().quit())
+
+
+func _build_pause() -> void:
+	pause_layer = CanvasLayer.new()
+	pause_layer.layer = 15
+	pause_layer.visible = false
+	add_child(pause_layer)
+	_shade(pause_layer)
+	var t := _menu_label("PAUSED", 56, Color(0.88, 0.94, 0.92))
+	t.position = Vector2(70, 60)
+	pause_layer.add_child(t)
+	pause_box = VBoxContainer.new()
+	pause_layer.add_child(pause_box)
+	_button(pause_box, "RESUME", toggle_pause)
+	_button(pause_box, "OPTIONS", func(): _open_options("pause"))
+	_button(pause_box, "RESTART CHAPTER", start_game)
+	_button(pause_box, "MAIN MENU", to_menu)
+
+
+func _slider(label: String, key: String, lo: float, hi: float, step: float, apply: Callable) -> void:
+	var l := _menu_label("", 22, Color(0.75, 0.88, 0.84))
+	opt_box.add_child(l)
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.value = float(G.settings[key])
+	s.custom_minimum_size = Vector2(420, 44)
+	s.focus_mode = Control.FOCUS_NONE
+	opt_box.add_child(s)
+	var refresh := func(v: float):
+		l.text = "%s:  %s" % [label, str(snappedf(v, step))]
+	refresh.call(s.value)
+	s.value_changed.connect(func(v: float):
+		G.settings[key] = v
+		refresh.call(v)
+		apply.call(v))
+
+
+func _build_options() -> void:
+	opt_layer = CanvasLayer.new()
+	opt_layer.layer = 20
+	opt_layer.visible = false
+	add_child(opt_layer)
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.0, 0.02, 0.03, 0.85)
+	opt_layer.add_child(bg)
+	opt_box = VBoxContainer.new()
+	opt_box.add_theme_constant_override("separation", 6)
+	opt_layer.add_child(opt_box)
+	opt_box.add_child(_menu_label("OPTIONS", 44, Color(0.88, 0.94, 0.92)))
+	_slider("LOOK SENSITIVITY", "sens", 0.2, 3.0, 0.05, func(_v): pass)
+	_slider("FIELD OF VIEW", "fov", 60.0, 100.0, 1.0, func(v):
+		if G.alive_player():
+			G.player.cam.fov = v)
+	_slider("RENDER SCALE", "res", 0.4, 1.0, 0.05, func(v): get_viewport().scaling_3d_scale = v)
+	_slider("VOLUME", "vol", 0.0, 1.0, 0.05, func(v): G.sfx.set_volume(v))
+	_button(opt_box, "BACK", _close_options)
+
+
+func _open_options(from: String) -> void:
+	opt_from = from
+	opt_layer.visible = true
+
+
+func _close_options() -> void:
+	opt_layer.visible = false
+	G.save_settings()

@@ -1,0 +1,41 @@
+extends Node
+## Global game state (autoload "G").
+
+const L_WORLD := 1
+const L_PLAYER := 2
+const L_ENEMY := 4
+const L_PROP := 8
+
+var main = null
+var level = null
+var player = null
+var fx = null
+var sfx = null
+var hud = null
+var enemies: Array = []
+var kills := 0
+var touch_mode := false
+var settings := {"sens": 1.0, "res": 0.75, "fov": 80.0, "vol": 0.8}
+
+
+func _ready() -> void:
+	touch_mode = OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
+	load_settings()
+
+
+func load_settings() -> void:
+	var cf := ConfigFile.new()
+	if cf.load("user://settings.cfg") == OK:
+		for k in settings.keys():
+			settings[k] = cf.get_value("s", k, settings[k])
+
+
+func save_settings() -> void:
+	var cf := ConfigFile.new()
+	for k in settings.keys():
+		cf.set_value("s", k, settings[k])
+	cf.save("user://settings.cfg")
+
+
+func alive_player() -> bool:
+	return player != null and is_instance_valid(player) and player.alive

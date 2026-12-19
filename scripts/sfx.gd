@@ -1,0 +1,237 @@
+class_name Sfx
+extends Node
+## Procedurally synthesised sound effects + simple voice pools.
+
+const RATE := 22050
+
+var streams := {}
+var p2d: Array = []
+var p3d: Array = []
+var i2d := 0
+var i3d := 0
+var amb: AudioStreamPlayer
+
+
+func _ready() -> void:
+	_gen()
+	for i in 8:
+		var p := AudioStreamPlayer.new()
+		add_child(p)
+		p2d.append(p)
+	for i in 14:
+		var p := AudioStreamPlayer3D.new()
+		p.unit_size = 8.0
+		p.max_distance = 55.0
+		add_child(p)
+		p3d.append(p)
+	amb = AudioStreamPlayer.new()
+	amb.stream = streams["ambient"]
+	amb.volume_db = -10.0
+	add_child(amb)
+	amb.play()
+	set_volume(float(G.settings.vol))
+
+
+func set_volume(v: float) -> void:
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v, 0.001)))
+
+
+func play(snd: String, pos = null, vol := 0.0, pr := 0.08) -> void:
+	if not streams.has(snd):
+		return
+	if pos == null:
+		var p: AudioStreamPlayer = p2d[i2d]
+		i2d = (i2d + 1) % p2d.size()
+		p.stream = streams[snd]
+		p.volume_db = vol
+		p.pitch_scale = 1.0 + randf_range(-pr, pr)
+		p.play()
+	else:
+		var p: AudioStreamPlayer3D = p3d[i3d]
+		i3d = (i3d + 1) % p3d.size()
+		p.stream = streams[snd]
+		p.volume_db = vol
+		p.pitch_scale = 1.0 + randf_range(-pr, pr)
+		p.global_position = pos
+		p.play()
+
+
+# ----------------------------------------------------------- synthesis ----
+
+func _wav(samples: PackedFloat32Array, loop := false) -> AudioStreamWAV:
+	var s := AudioStreamWAV.new()
+	s.format = AudioStreamWAV.FORMAT_16_BITS
+	s.mix_rate = RATE
+	s.stereo = false
+	var b := PackedByteArray()
+	b.resize(samples.size() * 2)
+	for i in samples.size():
+		b.encode_s16(i * 2, int(clampf(samples[i], -1.0, 1.0) * 32000.0))
+	s.data = b
+	if loop:
+		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		s.loop_begin = 0
+		s.loop_end = samples.size()
+	return s
+
+
+func _buf(dur: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(int(dur * RATE))
+	return out
+
+
+## Gunshot-like: filtered noise burst + pitch-dropping low thump.
+func _shot(dur: float, lp0: float, lp1: float, thump: float, thump_amt: float, decay: float, gain: float) -> PackedFloat32Array:
+	var out := _buf(dur)
+	var y := 0.0
+	var ph := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		var env := exp(-t * decay)
+		var cut := lerpf(lp0, lp1, t / dur)
+		var a := 1.0 - exp(-TAU * cut / RATE)
+		y += a * ((randf() * 2.0 - 1.0) - y)
+		ph += TAU * thump * (1.0 - t / dur * 0.6) / RATE
+		var crack := (randf() * 2.0 - 1.0) * exp(-t * 400.0) * 0.6
+		out[i] = (y * 1.8 + sin(ph) * thump_amt * exp(-t * decay * 0.6) + crack) * env * gain
+	return out
+
+
+func _clicks(times: Array, gain: float) -> PackedFloat32Array:
+	var out := _buf(float(times.back()) + 0.06)
+	for st in times:
+		var start := int(float(st) * RATE)
+		for i in int(0.04 * RATE):
+			if start + i >= out.size():
+				break
+			var t := float(i) / RATE
+			var v := (randf() * 2.0 - 1.0) * exp(-t * 260.0) + signf(sin(TAU * 2300.0 * t)) * 0.35 * exp(-t * 180.0)
+			out[start + i] += v * gain
+	return out
+
+
+func _beep(freqs: Array, seg: float) -> PackedFloat32Array:
+	var out := _buf(seg * freqs.size() + 0.02)
+	for n in freqs.size():
+		var f: float = freqs[n]
+		var start := int(seg * n * RATE)
+		for i in int(seg * RATE):
+			var t := float(i) / RATE
+			var env := minf(1.0, t * 200.0) * exp(-t * 18.0)
+			out[start + i] += signf(sin(TAU * f * t)) * 0.28 * env
+	return out
+
+
+func _sweep(f0: float, f1: float, dur: float, gain: float, noisy: bool) -> PackedFloat32Array:
+	var out := _buf(dur)
+	var ph := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		var k := t / dur
+		var f := f0 * pow(f1 / f0, k)
+		ph += TAU * f / RATE
+		var v := sin(ph) + 0.35 * sin(ph * 2.0)
+		if noisy:
+			v += (randf() * 2.0 - 1.0) * 0.4
+		out[i] = v * gain * minf(1.0, t * 80.0) * (1.0 - k)
+	return out
+
+
+func _growl(dur: float, f: float) -> PackedFloat32Array:
+	var out := _buf(dur)
+	var ph := 0.0
+	var y := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		var k := t / dur
+		var ff := f * (1.0 + 0.12 * sin(TAU * 7.0 * t) + 0.25 * (1.0 - k))
+		ph += ff / RATE
+		var saw := fmod(ph, 1.0) * 2.0 - 1.0
+		var rough := 0.6 + 0.4 * randf()
+		y += 0.25 * (saw * rough - y)
+		out[i] = y * 0.9 * sin(PI * k) * (0.7 + 0.3 * sin(TAU * 3.0 * t))
+	return out
+
+
+func _radio() -> PackedFloat32Array:
+	var out := _buf(0.5)
+	for i in out.size():
+		var t := float(i) / RATE
+		var v := (randf() * 2.0 - 1.0) * 0.18
+		if t < 0.08 or (t > 0.3 and t < 0.38):
+			var tt := fmod(t, 0.3)
+			v += signf(sin(TAU * (1100.0 + tt * 6000.0) * t)) * 0.22
+		elif t >= 0.1 and t < 0.28:
+			v += sin(TAU * 420.0 * t) * sin(TAU * 31.0 * t) * 0.3 + (randf() * 2.0 - 1.0) * 0.15
+		out[i] = v * 0.8
+	return out
+
+
+func _crunch() -> PackedFloat32Array:
+	var out := _buf(0.5)
+	var y := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		var burst := 1.0 if hsh_t(i / 220) > 0.45 else 0.25
+		y += 0.35 * ((randf() * 2.0 - 1.0) - y)
+		out[i] = y * burst * exp(-t * 7.0) * 1.3 + sin(TAU * 90.0 * t) * exp(-t * 25.0) * 0.5
+	return out
+
+
+func hsh_t(i: int) -> float:
+	return TexGen.hsh(i, 7, 3)
+
+
+func _door() -> PackedFloat32Array:
+	var out := _buf(0.8)
+	var y := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		y += 0.08 * ((randf() * 2.0 - 1.0) - y)
+		var hiss := y * 2.0 * minf(1.0, t * 12.0) * maxf(0.0, 1.0 - t / 0.6)
+		var hum := sin(TAU * 70.0 * t) * 0.25 * maxf(0.0, 1.0 - t / 0.6)
+		var thunk := 0.0
+		if t > 0.58:
+			thunk = sin(TAU * 55.0 * (t - 0.58)) * exp(-(t - 0.58) * 20.0) * 0.8
+		out[i] = (hiss + hum + thunk) * 0.6
+	return out
+
+
+func _drone() -> AudioStreamWAV:
+	var out := _buf(4.0)
+	var y := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		y += 0.01 * ((randf() * 2.0 - 1.0) - y)
+		var v := sin(TAU * 55.0 * t) * 0.22 + sin(TAU * 82.5 * t) * 0.12
+		v += sin(TAU * 110.0 * t) * 0.07 * (0.5 + 0.5 * sin(TAU * 0.25 * t))
+		v += y * 1.5
+		out[i] = v * 0.5
+	return _wav(out, true)
+
+
+func _gen() -> void:
+	streams["pistol"] = _wav(_shot(0.24, 6500.0, 500.0, 110.0, 0.7, 17.0, 0.85))
+	streams["smg"] = _wav(_shot(0.14, 7500.0, 900.0, 140.0, 0.5, 26.0, 0.7))
+	streams["shotgun"] = _wav(_shot(0.5, 5000.0, 220.0, 65.0, 1.0, 8.0, 0.95))
+	streams["eshot"] = _wav(_shot(0.18, 8500.0, 1600.0, 190.0, 0.35, 20.0, 0.65))
+	streams["explode"] = _wav(_shot(1.5, 2600.0, 110.0, 42.0, 1.0, 3.0, 1.0))
+	streams["impact"] = _wav(_shot(0.05, 9000.0, 3000.0, 900.0, 0.2, 60.0, 0.35))
+	streams["step"] = _wav(_shot(0.08, 900.0, 300.0, 75.0, 0.4, 42.0, 0.45))
+	streams["swipe"] = _wav(_shot(0.22, 1500.0, 4500.0, 0.0, 0.0, 9.0, 0.45))
+	streams["break"] = _wav(_crunch())
+	streams["reload"] = _wav(_clicks([0.0, 0.35, 0.85], 0.8))
+	streams["empty"] = _wav(_clicks([0.0], 0.55))
+	streams["switch"] = _wav(_clicks([0.0, 0.12], 0.55))
+	streams["pickup"] = _wav(_beep([880.0, 1320.0], 0.07))
+	streams["armor"] = _wav(_beep([520.0, 780.0, 1040.0], 0.06))
+	streams["hurt"] = _wav(_sweep(230.0, 90.0, 0.25, 0.5, true))
+	streams["door"] = _wav(_door())
+	streams["husk_alert"] = _wav(_growl(0.75, 95.0))
+	streams["husk_pain"] = _wav(_growl(0.3, 150.0))
+	streams["husk_die"] = _wav(_growl(1.0, 70.0))
+	streams["radio"] = _wav(_radio())
+	streams["warden_pain"] = _wav(_sweep(520.0, 300.0, 0.14, 0.4, true))
+	streams["warden_die"] = _wav(_sweep(650.0, 70.0, 0.6, 0.45, true))
+	streams["ambient"] = _drone()
