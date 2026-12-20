@@ -52,7 +52,7 @@ func _ready() -> void:
 	await wait(0.3)
 	p.want_use = true
 	await wait(0.2)
-	p.equip_slot(p.inv.find("obj:saw"))
+	p.equip_slot(slot_of(p, "saw"))
 	p.pitch = 0.0
 	for m in ["lance", "graft", "storage"]:
 		p.apply_mutation(m)
@@ -71,3 +71,11 @@ func _ready() -> void:
 	await wait(2.6)
 	await snap("i5_death_screen")
 	get_tree().quit()
+
+
+## Inventory slot holding an object of this kind (entries carry saved state).
+func slot_of(p: Player, kind: String) -> int:
+	for i in p.inv.size():
+		if p.is_obj(p.inv[i]) and p.obj_kind(p.inv[i]) == kind:
+			return i
+	return -1

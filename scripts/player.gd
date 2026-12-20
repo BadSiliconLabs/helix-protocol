@@ -768,7 +768,22 @@ func is_obj(entry: String) -> bool:
 
 
 func slot_name(entry: String) -> String:
-	return STORABLE.get(entry.substr(4), "?") if is_obj(entry) else str(SHORT[entry])
+	return STORABLE.get(obj_kind(entry), "?") if is_obj(entry) else str(SHORT[entry])
+
+
+## "obj:can|ff2010|0.85" -> "can" (the rest is the object's saved state)
+func obj_kind(entry: String) -> String:
+	return entry.substr(4).get_slice("|", 0)
+
+
+## Make a prop for an inventory object entry, with its saved state restored.
+func _prop_from_entry(entry: String, at: Vector3) -> Prop:
+	var kind := obj_kind(entry)
+	var pr := Prop.new()
+	get_parent().add_child(pr)
+	pr.setup(kind, at)
+	pr.load_tag(entry.substr(4 + kind.length()))
+	return pr
 
 
 ## Put the thing in inventory slot j in your hands.
@@ -797,10 +812,7 @@ func _equip_item(j: int) -> void:
 		reloading = 0.0
 		G.sfx.play("switch", null, -6.0)
 		_show_weapon()
-	var kind: String = (inv[j] as String).substr(4)
-	var pr := Prop.new()
-	get_parent().add_child(pr)
-	pr.setup(kind, global_position)
+	var pr := _prop_from_entry(inv[j], global_position)
 	pr.global_position = cam.global_position - cam.global_transform.basis.z * 0.9 - cam.global_transform.basis.y * 0.2
 	_take(pr, powered)
 	if powered:
@@ -844,9 +856,13 @@ func _stow() -> void:
 	if item_out < 0:
 		return
 	var pr := held_body
+	var j := item_out
 	item_out = -1
 	_drop(true)
 	if is_instance_valid(pr):
+		# its slot remembers how it is now (a can that leaked has less paint)
+		if pr is Prop and j < inv.size():
+			inv[j] = "obj:" + (pr as Prop).kind + (pr as Prop).store_tag()
 		pr.queue_free()
 
 
@@ -935,7 +951,7 @@ func store_object(pr: Prop) -> bool:
 		return false
 	if held_body == pr:
 		_drop(true)
-	inv.append("obj:" + pr.kind)
+	inv.append("obj:" + pr.kind + pr.store_tag())
 	pr.dead = true
 	pr.queue_free()
 	_picked("STORED " + str(STORABLE[pr.kind]) + "  (%d/%d)" % [inv.size(), slots], "pickup")
@@ -955,7 +971,9 @@ func drop_slot(j: int) -> void:
 		elif item_out > j:
 			item_out -= 1
 		inv.remove_at(j)
-		G.main.spawn_thing(e.substr(4), at)
+		var pr := _prop_from_entry(e, at)
+		pr.global_position = at + Vector3(0, 0.4, 0)
+		G.fx.sparks(at + Vector3(0, 0.6, 0), Vector3.UP, 10)
 		return
 	# weapons: always keep at least one
 	var weapons_left := inv.filter(func(x): return not is_obj(x)).size()

@@ -54,6 +54,7 @@ var pin_rel := Transform3D()
 const PAINTS := [Color(0.85, 0.12, 0.1), Color(0.12, 0.35, 0.9), Color(0.95, 0.78, 0.1),
 	Color(0.15, 0.75, 0.3), Color(0.92, 0.92, 0.9), Color(0.95, 0.45, 0.08), Color(0.6, 0.2, 0.75)]
 var paint_col := Color.WHITE
+var paint_mats: Array = []
 var paint := 1.0
 var leaks: Array = []        # [[local hole position, local outward normal]]
 var leak_t := 0.0
@@ -121,11 +122,13 @@ func setup(k: String, pos: Vector3) -> void:
 				lbl.mesh = TexGen.cylinder(r * 1.03, h * 0.38, 12)
 				lbl.material_override = TexGen.lit_mat("grain", paint_col)
 				add_child(lbl)
+				paint_mats.append(lbl.material_override)
 				var lip := MeshInstance3D.new()
 				lip.mesh = TexGen.cylinder(r * 0.9, 0.012, 12)
 				lip.material_override = TexGen.lit_mat("grain", paint_col * 0.9)
 				lip.position.y = h * 0.5 + 0.004
 				add_child(lip)
+				paint_mats.append(lip.material_override)
 			if k == "barrel":
 				# raised ribs + lid
 				var rib_mat := TexGen.lit_mat("gunmetal", Color(0.45, 0.12, 0.08))
@@ -642,3 +645,23 @@ func _unpin() -> void:
 		pinned.freeze = false
 		pinned.sleeping = false
 	pinned = null
+
+
+# ------------------------------------------------------ inventory state ----
+
+## Extra state saved with an inventory entry ("obj:<kind><tag>"), so a
+## stored paint can comes back the same colour with the paint it had left.
+func store_tag() -> String:
+	if kind == "can":
+		return "|%s|%.2f" % [paint_col.to_html(false), paint]
+	return ""
+
+
+func load_tag(tag: String) -> void:
+	var f := tag.split("|", false)
+	if kind == "can" and f.size() >= 2:
+		paint_col = Color.html(f[0])
+		paint = clampf(f[1].to_float(), 0.0, 1.0)
+		if paint_mats.size() >= 2:
+			TexGen.set_tint(paint_mats[0], paint_col)
+			TexGen.set_tint(paint_mats[1], paint_col * 0.9)

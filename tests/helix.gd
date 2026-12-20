@@ -57,7 +57,7 @@ func _ready() -> void:
 		ok(p.context == "store", "holding it offers STORE")
 		p.want_use = true
 		await frames(2)
-		ok(p.inv.has("obj:" + kind) and not p.hand_carry and (not is_instance_valid(obj) or obj.is_queued_for_deletion()), "%s stored in the inventory" % kind)
+		ok((slot_of(p, kind) >= 0) and not p.hand_carry and (not is_instance_valid(obj) or obj.is_queued_for_deletion()), "%s stored in the inventory" % kind)
 	# heavy things can't be picked up by hand
 	var heavy := Prop.new()
 	G.main.world.add_child(heavy)
@@ -110,7 +110,9 @@ func _ready() -> void:
 	var first: String = offers[0]
 	ok(G.hud.buy_mutation(first) and p.has_mut(first) and p.genes == 20 - Mutations.cost(0), "bought %s for %d" % [first, Mutations.cost(0)])
 	ok(st.price(p.mutation_count()) == Mutations.cost(1), "next edit costs more (%d)" % st.price(p.mutation_count()))
-	ok(not st.get_offers(p.mutations).has(first), "bought mutation leaves the offer list")
+	# (stackable ones like the Storage Gland stay on offer until maxed)
+	var maxed: bool = int(p.mutations.get(first, 0)) >= int(Mutations.DEFS[first].stack)
+	ok(st.get_offers(p.mutations).has(first) != maxed, "bought mutation leaves the offer list once maxed (%s)" % first)
 	G.main.toggle_pause()   # back / pause closes the sequencer
 	ok(not G.hud.helix_open() and not get_tree().paused, "pause/back closes the sequencer")
 
@@ -132,7 +134,7 @@ func _ready() -> void:
 	p._select("pistol")
 	await wait(0.5)
 	p.weapons.tether.owned = false
-	var ci := p.inv.find("obj:can")
+	var ci := slot_of(p, "can")
 	p.equip_slot(ci)
 	await wait(0.4)
 	ok(p.item_out == ci and p.held_body is Prop and (p.held_body as Prop).kind == "can" and not p.vm.visible, "equipping a stored can puts it in your hands")
@@ -140,7 +142,7 @@ func _ready() -> void:
 	p.touch_fire = true
 	await frames(2)
 	p.touch_fire = false
-	ok(p.item_out == -1 and not p.inv.has("obj:can") and can_body.linear_velocity.length() < 4.0, "without the graft FIRE only sets it down (%.1f m/s) and frees the slot" % can_body.linear_velocity.length())
+	ok(p.item_out == -1 and not (slot_of(p, "can") >= 0) and can_body.linear_velocity.length() < 4.0, "without the graft FIRE only sets it down (%.1f m/s) and frees the slot" % can_body.linear_velocity.length())
 	p.weapons.tether.owned = true
 	ok(p.vm.visible and not p.hand_carry, "gun back in hand after setting it down")
 	# a sawblade: carry it by hand and place it, but no launching
@@ -232,28 +234,28 @@ func _ready() -> void:
 			junk.queue_free()
 	await frames(2)
 	# PUT AWAY returns an inventory object to its slot
-	var bi0 := p.inv.find("obj:block")
+	var bi0 := slot_of(p, "block")
 	p.equip_slot(bi0)
 	await wait(0.3)
 	ok(p.context == "stow", "holding an inventory object offers PUT AWAY")
 	p.want_use = true
 	await frames(2)
-	ok(p.inv.has("obj:block") and not p.hand_carry and p.held_body == null, "PUT AWAY: back in its slot")
+	ok((slot_of(p, "block") >= 0) and not p.hand_carry and p.held_body == null, "PUT AWAY: back in its slot")
 	# switching away from a held object keeps it stored
-	var bi := p.inv.find("obj:block")
+	var bi := slot_of(p, "block")
 	p.equip_slot(bi)
 	await wait(0.3)
 	p.equip_slot(p.inv.find(p.cur))
 	await wait(0.3)
-	ok(p.inv.has("obj:block") and p.item_out == -1 and p.held_body == null, "switching back to a gun puts the block away")
+	ok((slot_of(p, "block") >= 0) and p.item_out == -1 and p.held_body == null, "switching back to a gun puts the block away")
 	# inventory screen
 	G.hud.toggle_inventory()
 	ok(G.hud.inventory_open() and get_tree().paused, "inventory screen opens and pauses")
 	var islots: GridContainer = G.hud.inv_panel.find_child("slots", true, false)
 	ok(islots.get_child_count() == p.slots, "shows every slot (%d)" % p.slots)
-	var drop_b: Button = G.hud.inv_panel.find_child("drop_%d" % p.inv.find("obj:block"), true, false)
+	var drop_b: Button = G.hud.inv_panel.find_child("drop_%d" % slot_of(p, "block"), true, false)
 	drop_b.pressed.emit()
-	ok(not p.inv.has("obj:block"), "DROP takes it out of the inventory")
+	ok(not (slot_of(p, "block") >= 0), "DROP takes it out of the inventory")
 	G.main.toggle_pause()
 	ok(not G.hud.inventory_open() and not get_tree().paused, "pause/back closes the inventory")
 	# double jump
@@ -312,8 +314,10 @@ func _ready() -> void:
 	# with the graft, a small object carried by hand is launched by FIRE
 	var can2 := Prop.new()
 	G.main.world.add_child(can2)
-	can2.setup("can", p.global_position + Vector3(0, 0, -1.4))
-	p.yaw = 0.0
+	# behind you: the crate just launched forward may bounce back, and a fast
+	# hit bursts a paint can
+	can2.setup("can", p.global_position + Vector3(0, 0, 1.4))
+	p.yaw = PI
 	await wait(0.5)
 	aim_at(p, can2.global_position)
 	await frames(2)
@@ -433,3 +437,11 @@ func _ready() -> void:
 	Engine.time_scale = 1.0
 	print("RESULT: %d failure(s)" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
+
+
+## Inventory slot holding an object of this kind (entries carry saved state).
+func slot_of(p: Player, kind: String) -> int:
+	for i in p.inv.size():
+		if p.is_obj(p.inv[i]) and p.obj_kind(p.inv[i]) == kind:
+			return i
+	return -1

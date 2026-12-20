@@ -304,7 +304,7 @@ func _paint(c: CanvasItem) -> void:
 		c.draw_rect(r, Color(0.02, 0.07, 0.08, 0.75 if filled else 0.4))
 		c.draw_rect(r, Color(acc, 0.9 if active else (0.35 if filled else 0.15)), false, 3.0 if active else 2.0)
 		if filled:
-			var ic := e.substr(4) if p.is_obj(e) else e
+			var ic := p.obj_kind(e) if p.is_obj(e) else e
 			_icon(c, ic, r.position + Vector2(7, 9), 3, Color(acc, 1.0 if active else 0.6))
 		_txt(c, r.position + Vector2(5, 15), str(i + 1), Ui.XS, Color(Ui.MUTED, 0.6))
 	# --- prompts and messages
@@ -393,7 +393,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 2.3.2", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 2.3.3", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)
@@ -746,7 +746,7 @@ func _build_inventory() -> void:
 			var active: bool = i == p.item_out or (p.item_out < 0 and e == p.cur and not p.hand_carry)
 			var acc := Ui.VIOLET if is_o else Ui.TEAL
 			var b := _card("%s\n%s" % [p.slot_name(e), ("OBJECT" if is_o else "WEAPON") + ("  - IN HAND" if active else "")],
-				e.substr(4) if is_o else e, acc, cw, 72, Ui.SM)
+				p.obj_kind(e) if is_o else e, acc, cw, 72, Ui.SM)
 			b.name = "slot_%d" % i
 			var idx := i
 			b.pressed.connect(func():

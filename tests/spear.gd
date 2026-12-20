@@ -47,6 +47,23 @@ func _ready() -> void:
 	p._release_held(false)
 	saw.queue_free()
 	p.pitch = 0.0
+	# --- a stored paint can keeps its colour and paint
+	var pc := Prop.new()
+	G.main.world.add_child(pc)
+	pc.setup("can", p.global_position + fwd * 1.2)
+	await get_tree().physics_frame
+	pc.paint = 0.6
+	var col0 := pc.paint_col
+	ok(p.store_object(pc), "can stored")
+	var cj := p.inv.size() - 1
+	for k in 3:
+		p.equip_slot(cj)
+		await wait(0.3)
+		var out: Prop = p.held_body
+		ok(out != null and out.paint_col.to_html(false) == col0.to_html(false) and absf(out.paint - 0.6) < 0.02, "take-out %d: same colour and paint (%s, %.2f)" % [k + 1, out.paint_col.to_html(false) if out else "-", out.paint if out else -1.0])
+		p._stow()
+		await wait(0.1)
+	p.inv.remove_at(cj)
 	# --- picked up by hand, then switch to the tether: the tether shows up
 	p._select("pistol")
 	await wait(0.5)
