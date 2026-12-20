@@ -127,6 +127,10 @@ func _ready() -> void:
 	p.yaw = 0.0
 	p.pitch = -0.25
 	hk.set_physics_process(false)
+	# random clutter in the throw path can deflect the grenade: clear it
+	for pr in get_tree().get_nodes_in_group("props"):
+		if (pr as Node3D).global_position.distance_to(hk.global_position + Vector3(0, 0, 3.5)) < 5.0:
+			pr.queue_free()
 	await wait(0.2)
 	p.want_throw = true
 	await wait(0.1)

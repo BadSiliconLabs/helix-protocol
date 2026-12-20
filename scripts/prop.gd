@@ -45,6 +45,17 @@ var mat: ShaderMaterial
 ## every lit material on this prop (ambient follows the prop around)
 var lit_mats: Array = []
 var cur_layer := 0
+# paint cans
+const PAINTS := [Color(0.85, 0.12, 0.1), Color(0.12, 0.35, 0.9), Color(0.95, 0.78, 0.1),
+	Color(0.15, 0.75, 0.3), Color(0.92, 0.92, 0.9), Color(0.95, 0.45, 0.08), Color(0.6, 0.2, 0.75)]
+var paint_col := Color.WHITE
+var paint := 1.0
+var leaks: Array = []        # [[local hole position, local outward normal]]
+var leak_t := 0.0
+var puddle_t := 0.0
+var drip_t := 0.0
+var puddle: MeshInstance3D
+var puddle_size := 0.0
 var lt := 0.0
 var last_speed := 0.0
 var snd_cd := 0.0
@@ -98,6 +109,18 @@ func setup(k: String, pos: Vector3) -> void:
 			mi.mesh = TexGen.cylinder(r, h, 12)
 			mi.material_override = mat
 			add_child(mi)
+			if k == "can":
+				# paint-coloured label and a dribble down the side show what's inside
+				paint_col = PAINTS[randi() % PAINTS.size()]
+				var lbl := MeshInstance3D.new()
+				lbl.mesh = TexGen.cylinder(r * 1.03, h * 0.38, 12)
+				lbl.material_override = TexGen.lit_mat("grain", paint_col)
+				add_child(lbl)
+				var lip := MeshInstance3D.new()
+				lip.mesh = TexGen.cylinder(r * 0.9, 0.012, 12)
+				lip.material_override = TexGen.lit_mat("grain", paint_col * 0.9)
+				lip.position.y = h * 0.5 + 0.004
+				add_child(lip)
 			if k == "barrel":
 				# raised ribs + lid
 				var rib_mat := TexGen.lit_mat("gunmetal", Color(0.45, 0.12, 0.08))
@@ -249,6 +272,8 @@ func _end_flight() -> void:
 
 func _physics_process(dt: float) -> void:
 	snd_cd -= dt
+	if not leaks.is_empty() and paint > 0.0:
+		_leak(dt)
 	if is_saw and saw_fly_t > 0.0:
 		saw_fly_t -= dt
 		if saw_fly_t <= 0.0:
@@ -343,6 +368,11 @@ func _on_body_entered(body: Node) -> void:
 		var dmg := minf(mass * (last_speed - 5.0) * 0.35, 160.0)
 		e.take_damage(dmg, e.global_position + Vector3(0, 1.1, 0), linear_velocity.normalized())
 		linear_velocity *= 0.5
+	# a thrown paint can (or one hit by something thrown) bursts
+	if kind == "can" and impact > 7.5 and not held:
+		var pv := linear_velocity if last_speed >= other_speed else (body as RigidBody3D).linear_velocity
+		_burst(pv.normalized())
+		return
 	# hard hits smash breakables / set off barrels
 	if impact > 9.0 and not held:
 		if def.get("breaks", false) or def.get("explodes", false):
@@ -359,6 +389,13 @@ func take_damage(dmg: float, pos: Vector3, dir: Vector3) -> void:
 		G.fx.debris(pos, 2)
 	else:
 		G.fx.sparks(pos, -dir, 3)
+	if kind == "can":
+		# big hits (impacts, explosions, the lance) burst it; bullets punch holes
+		if dmg >= 35.0:
+			_burst(dir)
+		else:
+			_puncture(pos, dir)
+		return
 	if hp < 0.0:
 		return
 	hp -= dmg
@@ -377,4 +414,87 @@ func _destroy() -> void:
 	G.fx.debris(p, 14 if kind == "crate" else 6)
 	if kind == "crate" and randf() < 0.35:
 		G.main.spawn_pickup("ammo" if randf() < 0.6 else "health", Vector3(p.x, 0.0, p.z))
+	queue_free()
+
+
+# ---------------------------------------------------------------- paint ----
+
+## A bullet hole: paint squirts out of it until the can runs dry.
+func _puncture(pos: Vector3, dir: Vector3) -> void:
+	if paint <= 0.0 or leaks.size() >= 4:
+		return
+	var lp := to_local(pos)
+	var h: float = def.h
+	var ln := Vector3(lp.x, 0.0, lp.z)
+	if absf(lp.y) > h * 0.45 or ln.length() < 0.02:
+		ln = Vector3(0, signf(lp.y), 0)
+	ln = ln.normalized()
+	leaks.append([ln * maxf(ln.dot(lp), 0.0) + Vector3(0, lp.y if ln.y == 0.0 else h * 0.5 * ln.y, 0), ln])
+	G.fx.paint_spray(pos, -dir * 1.5 + (global_transform.basis * ln) * 1.5, paint_col, 6, 0.8)
+	G.sfx.play("drip", pos, -4.0, 0.1)
+
+
+func _leak(dt: float) -> void:
+	paint -= dt * 0.05 * leaks.size()
+	var pressure := clampf(paint * 1.4, 0.25, 1.0)
+	leak_t -= dt
+	if leak_t <= 0.0:
+		leak_t = 0.07
+		for L in leaks:
+			var gp: Vector3 = global_transform * (L[0] as Vector3)
+			var gn: Vector3 = (global_transform.basis * (L[1] as Vector3)).normalized()
+			G.fx.paint_spray(gp, gn * 1.8 * pressure, paint_col, 1, 0.12)
+	drip_t -= dt
+	if drip_t <= 0.0:
+		drip_t = randf_range(0.25, 0.5)
+		G.sfx.play("drip", global_position, -14.0, 0.25)
+	puddle_t -= dt
+	if puddle_t <= 0.0:
+		puddle_t = 0.3
+		_grow_puddle(pressure)
+
+
+## Paint pools on the floor where the jet lands.
+func _grow_puddle(pressure: float) -> void:
+	var L: Array = leaks[0]
+	var gp: Vector3 = global_transform * (L[0] as Vector3)
+	var gn: Vector3 = (global_transform.basis * (L[1] as Vector3)).normalized()
+	var land := gp + Vector3(gn.x, 0, gn.z) * 0.35 * pressure
+	var q := PhysicsRayQueryParameters3D.create(land + Vector3(0, 0.3, 0), land + Vector3(0, -3.0, 0), G.L_WORLD)
+	var r := get_world_3d().direct_space_state.intersect_ray(q)
+	if r.is_empty():
+		return
+	var at: Vector3 = r.position
+	if puddle == null or not is_instance_valid(puddle) or not puddle.visible \
+			or Vector2(puddle.global_position.x - at.x, puddle.global_position.z - at.z).length() > puddle_size * 0.4 + 0.15:
+		puddle_size = 0.22
+		puddle = G.fx.paint_splat(at, r.normal, paint_col, puddle_size)
+	else:
+		puddle_size = minf(puddle_size + 0.07, 1.4)
+		puddle.scale = Vector3(puddle_size, puddle_size, 1.0)
+
+
+## Burst: paint everywhere around, splats on the floor and nearby walls.
+func _burst(dir: Vector3) -> void:
+	if dead:
+		return
+	dead = true
+	var p := global_position
+	var amount := maxf(paint, 0.15)
+	G.sfx.play("splat", p, 2.0, 0.1)
+	G.fx.paint_spray(p, Vector3(0, 2.2, 0) + dir * 1.5, paint_col, int(34 * amount) + 6, 3.2)
+	G.fx.sparks(p, Vector3.UP, 3)
+	var space := get_world_3d().direct_space_state
+	# big pool under the can
+	var q := PhysicsRayQueryParameters3D.create(p + Vector3(0, 0.2, 0), p + Vector3(0, -3.0, 0), G.L_WORLD)
+	var r := space.intersect_ray(q)
+	if not r.is_empty():
+		G.fx.paint_splat(r.position, r.normal, paint_col, randf_range(1.1, 1.6) * (0.5 + 0.5 * amount))
+	# splashes thrown outward, mostly along the direction it was travelling
+	for i in int(12 * amount) + 3:
+		var d := (Vector3(randf_range(-1, 1), randf_range(-0.9, 0.5), randf_range(-1, 1)).normalized() + dir * 0.7).normalized()
+		var q2 := PhysicsRayQueryParameters3D.create(p, p + d * randf_range(1.5, 3.4), G.L_WORLD)
+		var r2 := space.intersect_ray(q2)
+		if not r2.is_empty():
+			G.fx.paint_splat(r2.position, r2.normal, paint_col, randf_range(0.3, 0.8))
 	queue_free()

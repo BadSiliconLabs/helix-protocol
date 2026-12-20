@@ -76,15 +76,16 @@ func _setup_input() -> void:
 	_add_action("ability_graft", [KEY_F])
 	_add_action("ability_lance", [KEY_V])
 	_add_action("ability_slow", [KEY_C])
-	_add_action("slot4", [KEY_4])
-	_add_action("spawn_menu", [KEY_TAB, KEY_B])
-	_add_action("inventory", [KEY_I])
+	_add_action("spawn_menu", [KEY_B])
+	_add_action("inventory", [KEY_TAB, KEY_I])
 	_add_action("flashlight", [KEY_L])
-	_add_action("fire", [KEY_CTRL], MOUSE_BUTTON_LEFT)
+	_add_action("fire", [], MOUSE_BUTTON_LEFT)
+	_add_action("crouch", [KEY_CTRL])
 	_add_action("next_weapon", [KEY_Q], MOUSE_BUTTON_WHEEL_UP)
-	_add_action("slot1", [KEY_1])
-	_add_action("slot2", [KEY_2])
-	_add_action("slot3", [KEY_3])
+	_add_action("prev_weapon", [], MOUSE_BUTTON_WHEEL_DOWN)
+	# number keys pick inventory slots 1..8
+	for i in 8:
+		_add_action("slot%d" % (i + 1), [KEY_1 + i])
 	_add_action("pause", [KEY_ESCAPE, KEY_P])
 
 
@@ -106,7 +107,7 @@ func _setup_env() -> void:
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	we.environment = env
 	add_child(we)
-	# pixel-stepped vignette + film grain over the 3D view (under the HUD)
+	# soft pixel-stepped vignette over the 3D view (under the HUD)
 	var fx_layer := CanvasLayer.new()
 	fx_layer.layer = 1
 	add_child(fx_layer)
@@ -116,17 +117,12 @@ func _setup_env() -> void:
 	var sh := Shader.new()
 	sh.code = """
 shader_type canvas_item;
-uniform float grain = 0.05;
-uniform float vig = 0.6;
+uniform float vig = 0.45;
 void fragment() {
 	vec2 uv = SCREEN_UV - 0.5;
 	uv.x *= SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x;
 	float d = floor(length(uv) * 28.0) / 28.0;
-	float v = smoothstep(0.42, 0.95, d) * vig;
-	vec2 cell = floor(FRAGCOORD.xy / 3.0);
-	float n = fract(sin(dot(cell + floor(TIME * 18.0) * 7.31, vec2(12.9898, 78.233))) * 43758.5453);
-	float a = v + grain * (1.0 - v);
-	COLOR = vec4(vec3(n) * grain * (1.0 - v) / max(a, 0.001), a);
+	COLOR = vec4(0.0, 0.0, 0.0, smoothstep(0.5, 0.95, d) * vig);
 }
 """
 	var mat := ShaderMaterial.new()
@@ -487,13 +483,18 @@ func _notification(what: int) -> void:
 			toggle_pause()
 
 
+## Inventory is caught before the GUI: Tab would otherwise just move button focus.
+func _input(e: InputEvent) -> void:
+	if state == "play" and hud and e.is_action_pressed("inventory") and not e.is_echo():
+		hud.toggle_inventory()
+		get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(e: InputEvent) -> void:
 	if state != "play":
 		return
 	if e.is_action_pressed("spawn_menu") and level_def.sandbox and hud:
 		hud.toggle_spawn_menu()
-	elif e.is_action_pressed("inventory") and hud:
-		hud.toggle_inventory()
 	elif e.is_action_pressed("pause"):
 		if opt_layer.visible:
 			_close_options()
@@ -614,7 +615,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 2.1", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 2.2", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()
@@ -729,6 +730,7 @@ func _build_options() -> void:
 	_slider("VOLUME", "vol", 0.0, 1.0, 0.05, func(v): G.sfx.set_volume(v))
 	_slider("MUSIC", "music", 0.0, 1.0, 0.05, func(v): G.sfx.set_music_volume(v))
 	_slider("AIM ASSIST (TOUCH)", "assist", 0.0, 1.0, 0.1, func(_v): pass)
+	_slider("HUD SIZE", "hud", 0.5, 1.0, 0.05, func(_v): pass)
 	_slider("BUTTON SIZE", "ui", 0.7, 1.4, 0.05, func(_v):
 		if hud and hud.touch:
 			hud.touch.queue_redraw())

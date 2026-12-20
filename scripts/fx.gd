@@ -147,6 +147,88 @@ func explosion(pos: Vector3) -> void:
 		spawn("debris", pos, _rv(7.0) + Vector3(0, 5.0, 0), randf_range(0.6, 1.1), randf_range(0.08, 0.16), 14.0)
 
 
+# ---------------------------------------------------------------- paint ----
+
+const MAXS := 90
+## lit like the world (ambient + real lights) and glossy, so wet paint shines
+const SPLAT_SHADER := """
+shader_type spatial;
+render_mode ambient_light_disabled, cull_disabled;
+uniform sampler2D tex : filter_nearest;
+uniform vec4 col : source_color = vec4(1.0);
+uniform vec4 amb : source_color = vec4(0.5, 0.5, 0.5, 1.0);
+void fragment() {
+	vec4 t = texture(tex, UV);
+	if (t.a < 0.5) discard;
+	vec3 c = col.rgb * (0.82 + 0.18 * t.r);
+	ALBEDO = c;
+	EMISSION = c * amb.rgb;
+	ROUGHNESS = 0.18;
+	SPECULAR = 0.7;
+}
+"""
+var splats: Array = []
+var sidx := 0
+var _splat_shader: Shader
+var _paint_pm := {}
+
+
+## Billboard particle material for a paint colour.
+func _paint_kind(col: Color) -> String:
+	var key := "paint_" + col.to_html(false)
+	if not pmats.has(key):
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = col * 0.8
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		m.billboard_keep_scale = true
+		pmats[key] = m
+	return key
+
+
+## Flying paint blobs.
+func paint_spray(pos: Vector3, vel: Vector3, col: Color, count: int, spread: float) -> void:
+	var k := _paint_kind(col)
+	for i in count:
+		spawn(k, pos, vel + _rv(spread), randf_range(0.35, 0.8), randf_range(0.05, 0.11), 9.8)
+
+
+## A paint splat on a surface. Returns it so a leak can keep growing it.
+func paint_splat(pos: Vector3, n: Vector3, col: Color, size: float) -> MeshInstance3D:
+	if _splat_shader == null:
+		_splat_shader = Shader.new()
+		_splat_shader.code = SPLAT_SHADER
+	var d: MeshInstance3D
+	if splats.size() < MAXS:
+		d = MeshInstance3D.new()
+		d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var q := QuadMesh.new()
+		q.size = Vector2.ONE
+		d.mesh = q
+		var m := ShaderMaterial.new()
+		m.shader = _splat_shader
+		m.set_shader_parameter("tex", TexGen.tex("splat"))
+		d.material_override = m
+		add_child(d)
+		splats.append(d)
+	else:
+		d = splats[sidx]
+		sidx = (sidx + 1) % MAXS
+	var m: ShaderMaterial = d.material_override
+	m.set_shader_parameter("col", col)
+	if G.level:
+		m.set_shader_parameter("amb", G.level.ambient_at(pos))
+		d.layers = G.level.layer_at(pos)
+	var up := Vector3.RIGHT if absf(n.y) > 0.9 else Vector3.UP
+	# tiny staggered offsets so overlapping splats don't z-fight
+	var lift := 0.006 + 0.0004 * (splats.find(d) % 12)
+	d.transform = Transform3D(Basis.looking_at(-n, up), pos + n * lift)
+	d.rotate_object_local(Vector3(0, 0, 1), randf() * TAU)
+	d.scale = Vector3(size, size, 1.0)
+	d.visible = true
+	return d
+
+
 func decal(pos: Vector3, n: Vector3) -> void:
 	var d: MeshInstance3D
 	if decals.size() < MAXD:

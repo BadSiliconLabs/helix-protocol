@@ -313,6 +313,28 @@ func _crunch() -> PackedFloat32Array:
 	return out
 
 
+## Wet paint burst: a soft pop and a gloopy low-passed splash.
+func _splat() -> PackedFloat32Array:
+	var out := _buf(0.45)
+	var y := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		y += 0.12 * ((randf() * 2.0 - 1.0) - y)
+		out[i] = y * exp(-t * 9.0) * 2.2 + sin(TAU * (140.0 - t * 120.0) * t) * exp(-t * 18.0) * 0.6
+	return out
+
+
+## Thin paint squirting out of a hole (looped while leaking).
+func _drip() -> PackedFloat32Array:
+	var out := _buf(0.12)
+	var y := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		y += 0.3 * ((randf() * 2.0 - 1.0) - y)
+		out[i] = (y * 0.5 + sin(TAU * 700.0 * t * (1.0 - t * 3.0)) * 0.4) * exp(-t * 40.0)
+	return out
+
+
 func hsh_t(i: int) -> float:
 	return TexGen.hsh(i, 7, 3)
 
@@ -433,6 +455,8 @@ func _gen() -> void:
 	streams["empty"] = _wav(_clicks([0.0], 0.55))
 	streams["switch"] = _wav(_clicks([0.0, 0.12], 0.55))
 	streams["click"] = _wav(_clicks([0.0], 0.4))
+	streams["splat"] = _wav(_splat())
+	streams["drip"] = _wav(_drip())
 	streams["pickup"] = _wav(_beep([880.0, 1320.0], 0.07))
 	streams["armor"] = _wav(_beep([520.0, 780.0, 1040.0], 0.06))
 	streams["hurt"] = _wav(_sweep(230.0, 90.0, 0.25, 0.5, true))

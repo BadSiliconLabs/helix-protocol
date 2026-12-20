@@ -213,7 +213,8 @@ func _ready() -> void:
 	# heavy object held with the tether, switch to a gun without the graft: set down
 	var cr2 := Prop.new()
 	G.main.world.add_child(cr2)
-	cr2.setup("crate", p.global_position + Vector3(0, 0, -2.5))
+	# off to the side: the blade just launched flies straight ahead and would smash it
+	cr2.setup("crate", p.global_position + p.global_transform.basis.x * 2.5)
 	await wait(0.6)
 	aim_at(p, cr2.global_position)
 	await frames(2)

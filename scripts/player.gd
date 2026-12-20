@@ -57,6 +57,16 @@ var touch_fire := false
 var want_jump := false
 var want_reload := false
 var want_switch := false
+# crouching (hold Ctrl): shorter capsule, lower eyes, slower
+const STAND_H := 1.8
+const CROUCH_H := 1.1
+const EYE_STAND := 1.62
+const EYE_CROUCH := 0.95
+var body_shape: CollisionShape3D
+var crouching := false
+var touch_crouch := false
+var wheel_dir := 0
+const WHEEL_SLOTS := 4
 var want_throw := false
 # grenades / aim assist / misc
 var grenades := 1
@@ -121,10 +131,11 @@ func setup(pos: Vector3, facing: float) -> void:
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.35
-	cap.height = 1.8
+	cap.height = STAND_H
 	cs.shape = cap
-	cs.position.y = 0.9
+	cs.position.y = STAND_H * 0.5
 	add_child(cs)
+	body_shape = cs
 	head = Node3D.new()
 	head.position.y = 1.62
 	add_child(head)
@@ -353,7 +364,8 @@ func _physics_process(dt: float) -> void:
 		return
 
 	var inp := (Input.get_vector("move_left", "move_right", "move_forward", "move_back") + touch_move).limit_length(1.0)
-	var sprint := Input.is_action_pressed("sprint") or touch_move.length() > 0.92
+	_update_crouch(dt)
+	var sprint := (Input.is_action_pressed("sprint") or touch_move.length() > 0.92) and not crouching
 	sprinting = sprint
 	rotation.y = yaw
 	var wish := global_transform.basis * Vector3(inp.x, 0, inp.y)
@@ -361,7 +373,7 @@ func _physics_process(dt: float) -> void:
 	# (Reflex Overclock slows the world, not you)
 	var tc := 1.0 / Engine.time_scale
 	var sprint_speed := 9.5 if has_mut("adrenal") else 7.0
-	var wish_speed := wish.length() * (sprint_speed if sprint else 4.6) * tc
+	var wish_speed := wish.length() * (sprint_speed if sprint else (2.3 if crouching else 4.6)) * tc
 	var jump_v := 7.6 if has_mut("high_jump") else 5.2
 	var wish_dir := wish.normalized() if wish.length() > 0.01 else Vector3.ZERO
 	var hv := Vector3(velocity.x, 0, velocity.z)
@@ -381,7 +393,7 @@ func _physics_process(dt: float) -> void:
 			velocity.y = jump_v
 			G.sfx.play("step", null, -4.0, 0.2)
 		var spd := hv.length()
-		if spd > 1.0:
+		if spd > 1.0 and not crouching:
 			step_acc += spd * dt
 			if step_acc > (2.6 if sprint else 2.2):
 				step_acc = 0.0
@@ -466,7 +478,9 @@ func _weapons(dt: float) -> void:
 	if Input.is_action_just_pressed("reload"):
 		want_reload = true
 	if Input.is_action_just_pressed("next_weapon"):
-		want_switch = true
+		wheel_dir = 1
+	if Input.is_action_just_pressed("prev_weapon"):
+		wheel_dir = -1
 	throw_cd -= dt
 	if Input.is_action_just_pressed("grenade"):
 		want_throw = true
@@ -478,9 +492,14 @@ func _weapons(dt: float) -> void:
 		elif throw_cd <= 0.0:
 			_throw()
 			return
-	for i in ORDER.size():
+	for i in 8:
 		if Input.is_action_just_pressed("slot%d" % (i + 1)):
-			_select(ORDER[i])
+			equip_slot(i)
+	if wheel_dir != 0:
+		# the wheel / Q only step through the first WHEEL_SLOTS slots;
+		# the rest are reached with their number keys
+		_cycle(wheel_dir, WHEEL_SLOTS)
+		wheel_dir = 0
 	if want_switch:
 		want_switch = false
 		_cycle()
@@ -619,11 +638,16 @@ func _start_reload() -> void:
 		G.sfx.play("reload", null, -4.0, 0.02)
 
 
-func _cycle() -> void:
-	if inv.is_empty():
+## Step to the next (dir 1) or previous (dir -1) filled slot among the
+## first `limit` slots (0 = all of them).
+func _cycle(dir := 1, limit := 0) -> void:
+	var n := inv.size() if limit <= 0 else mini(limit, inv.size())
+	if n <= 0:
 		return
 	var i := item_out if item_out >= 0 else inv.find(cur)
-	equip_slot((i + 1) % inv.size())
+	if i < 0 or i >= n:
+		i = -1 if dir > 0 else n
+	equip_slot(posmod(i + dir, n))
 
 
 func is_obj(entry: String) -> bool:
@@ -1416,3 +1440,36 @@ func _picked(text: String, snd: String) -> void:
 func toggle_flashlight() -> void:
 	flashlight.visible = not flashlight.visible
 	G.sfx.play("click", null, -4.0, 0.05)
+
+
+## Hold crouch to duck; you only stand back up when there's headroom.
+func _update_crouch(dt: float) -> void:
+	var want := Input.is_action_pressed("crouch") or touch_crouch
+	if want and not crouching:
+		crouching = true
+		_set_height(CROUCH_H)
+	elif not want and crouching and _can_stand():
+		crouching = false
+		_set_height(STAND_H)
+	var eye := EYE_CROUCH if crouching else EYE_STAND
+	head.position.y = move_toward(head.position.y, eye, dt * 5.0)
+
+
+func _set_height(hh: float) -> void:
+	var cap := body_shape.shape as CapsuleShape3D
+	cap.height = hh
+	body_shape.position.y = hh * 0.5
+
+
+func _can_stand() -> bool:
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.33
+	cap.height = STAND_H - 0.05
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap
+	q.transform = Transform3D(Basis(), global_position + Vector3(0, STAND_H * 0.5 + 0.04, 0))
+	q.collision_mask = G.L_WORLD | G.L_PROP
+	q.exclude = [get_rid()]
+	if held_body and is_instance_valid(held_body):
+		q.exclude = [get_rid(), held_body.get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()

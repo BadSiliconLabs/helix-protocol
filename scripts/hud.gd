@@ -81,7 +81,9 @@ func _ready() -> void:
 
 func damage(from: Vector3, amount: float) -> void:
 	dmg_a = minf(0.6, dmg_a + 0.15 + amount * 0.02)
-	glitch_t = maxf(glitch_t, clampf(amount * 0.015, 0.08, 0.3))
+	# only real hits glitch the overlay, and briefly
+	if amount >= 15.0:
+		glitch_t = maxf(glitch_t, clampf(amount * 0.006, 0.06, 0.16))
 	if G.player != null and is_instance_valid(G.player):
 		var p: Player = G.player
 		var local := p.global_transform.basis.inverse() * (from - p.global_position)
@@ -184,8 +186,15 @@ func _bar(c: CanvasItem, pos: Vector2, segs: int, filled: float, seg_w: float, s
 			c.draw_rect(Rect2(r.position, Vector2(r.size.x, 3)), Color(1, 1, 1, 0.25))
 
 
+## The in-game HUD is drawn at this scale (Options > HUD SIZE).
+static func hud_scale() -> float:
+	return clampf(float(G.settings.get("hud", 0.75)), 0.5, 1.0)
+
+
 func _paint(c: CanvasItem) -> void:
-	var vs := (c as Control).get_rect().size
+	var sc := hud_scale()
+	c.draw_set_transform(Vector2.ZERO, 0.0, Vector2(sc, sc))
+	var vs := (c as Control).get_rect().size / sc
 	var p: Player = G.player if G.player != null and is_instance_valid(G.player) else null
 	var touch_mode := G.touch_mode
 	var screens_open := overlay != null or spawn_menu_open() or helix_open() or inventory_open()
@@ -193,7 +202,7 @@ func _paint(c: CanvasItem) -> void:
 	var boot_a := clampf((boot_t - 0.5) / 0.5, 0.0, 1.0)
 	var jit := Vector2.ZERO
 	if glitch_t > 0.0:
-		jit = Vector2(randi_range(-4, 4), randi_range(-2, 2))
+		jit = Vector2(randi_range(-2, 2), randi_range(-1, 1))
 	# --- full-screen tints: damage, low health vignette, flash, overclock
 	if p and p.alive and p.health < 25.0:
 		dmg_a = maxf(dmg_a, 0.18 + 0.1 * sin(Time.get_ticks_msec() * 0.007))
@@ -213,10 +222,10 @@ func _paint(c: CanvasItem) -> void:
 		c.draw_rect(Rect2(vs.x * 0.5 - bw * 0.5, 160, bw * clampf(left / Player.SLOW_SECS, 0.0, 1.0), 9), Ui.VIOLET)
 	# --- glitch bands
 	if glitch_t > 0.0:
-		for i in randi_range(3, 6):
+		for i in randi_range(1, 2):
 			var y := randf() * vs.y
 			var gcol: Color = [Ui.TEAL, Ui.RED, Ui.VIOLET][randi() % 3]
-			c.draw_rect(Rect2(randf_range(-60, 60), y, vs.x, randf_range(2, 9)), Color(gcol, 0.22))
+			c.draw_rect(Rect2(randf_range(-30, 30), y, vs.x, randf_range(2, 5)), Color(gcol, 0.12))
 	if p == null:
 		return
 	if not screens_open:
@@ -256,7 +265,8 @@ func _paint(c: CanvasItem) -> void:
 	# --- weapon readout
 	var right_gap := 16.0
 	if touch_mode:
-		right_gap = 260.0 + (85.0 if spawn_panel else 0.0)
+		var sandbox: bool = G.main != null and G.main.level_def.get("sandbox", false)
+		right_gap = (260.0 + (85.0 if sandbox else 0.0)) / sc
 	var wr := Rect2(Vector2(vs.x - right_gap - 340, vit.position.y), Vector2(340, 96))
 	c.draw_style_box(Ui.frame(Ui.TEAL), wr)
 	var w: Dictionary = p.weapons[p.cur]
@@ -278,6 +288,9 @@ func _paint(c: CanvasItem) -> void:
 	_icon(c, wicon, wr.position + Vector2(wr.size.x - 70, 16), 3, Ui.TEAL_DIM)
 	_icon(c, "nade", wr.position + Vector2(wr.size.x - 70, 60), 2, Ui.AMBER)
 	_txt(c, wr.position + Vector2(wr.size.x - 44, 82), "x%d" % p.grenades, Ui.SM, Ui.AMBER)
+	# --- active abilities (keyboard play: touch screens have buttons for them)
+	if not touch_mode:
+		_paint_abilities(c, p, wr)
 	# --- inventory strip
 	var slot_w := 62.0
 	var strip_w := p.slots * (slot_w + 6.0)
@@ -340,12 +353,51 @@ func _paint(c: CanvasItem) -> void:
 		_txt(c, Vector2(vs.x * 0.5, 30), "%d FPS" % Engine.get_frames_per_second(), Ui.XS, Ui.MUTED, HORIZONTAL_ALIGNMENT_CENTER, 0)
 
 
+## One chip per active mutation above the weapon panel: key, icon, name and
+## a cooldown bar; the Lance chip lights up while it's armed.
+func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
+	var ids: Array = []
+	for id in ["graft", "lance", "slow"]:
+		if p.has_mut(id):
+			ids.append(id)
+	if ids.is_empty():
+		return
+	var cw := 128.0
+	var ch := 44.0
+	var gap := 8.0
+	var x0 := wr.end.x - ids.size() * (cw + gap) + gap
+	for i in ids.size():
+		var id: String = ids[i]
+		var r := Rect2(Vector2(x0 + i * (cw + gap), wr.position.y - ch - 10.0), Vector2(cw, ch))
+		var cd: float = p.ability_cd.get(id, 0.0)
+		var full: float = {"graft": 0.3, "lance": Player.LANCE_CD, "slow": Player.SLOW_CD}[id]
+		var ready := cd <= 0.0
+		var armed := id == "lance" and p.lance_armed
+		var active := id == "slow" and Engine.time_scale < 1.0
+		var col := Ui.VIOLET if ready else Ui.MUTED
+		if armed or active:
+			col = Ui.BONE
+		c.draw_style_box(Ui.frame(col, Color(0.02, 0.06, 0.07, 0.8 if ready else 0.6), 0.9 if (armed or active) else 0.5), r)
+		_icon(c, id, r.position + Vector2(8, 11), 2, Color(col, 1.0 if ready else 0.6))
+		# key cap
+		var key: String = str(Mutations.DEFS[id].get("key", "?"))
+		var kr := Rect2(r.position + Vector2(cw - 30, 11), Vector2(22, 22))
+		c.draw_rect(kr, Color(col, 0.25))
+		c.draw_rect(kr, col, false, 2.0)
+		_txt(c, kr.position + Vector2(0, 17), key, Ui.XS, Ui.BONE, HORIZONTAL_ALIGNMENT_CENTER, kr.size.x)
+		var label := "ARMED" if armed else str(Mutations.DEFS[id].button)
+		_txt(c, r.position + Vector2(36, 29), label, Ui.XS, Color(col, 0.95))
+		if not ready:
+			var k := 1.0 - cd / full
+			c.draw_rect(Rect2(r.position + Vector2(6, ch - 6), Vector2((cw - 12) * k, 3)), Ui.VIOLET)
+
+
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 2.1", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 2.2", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)
-	var pos := Vector2(24, floorf(vs.y * (0.62 if G.touch_mode else 0.3)))
+	var pos := Vector2(24, 150.0) if G.touch_mode else Vector2(24, floorf(vs.y * 0.3))
 	for i in lines.size():
 		var t := boot_t - i * 0.18
 		if t <= 0.0:
@@ -476,8 +528,9 @@ func _page(accent: Color) -> Array:
 	var frame := PanelContainer.new()
 	frame.add_theme_stylebox_override("panel", Ui.frame(accent, Color(0.02, 0.06, 0.07, 0.92), 0.6, true, 14))
 	frame.position = Vector2(24, 14)
-	frame.size = vs - Vector2(48, 28)
+	frame.size = Vector2(_pw() + 48, vs.y - 28)
 	pg.add_child(frame)
+	_fit_page.call_deferred(frame)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	frame.add_child(scroll)
@@ -487,6 +540,22 @@ func _page(accent: Color) -> Array:
 	vb.add_theme_constant_override("separation", 10)
 	scroll.add_child(vb)
 	return [pg, vb]
+
+
+## Content width for overlay pages: capped so they don't sprawl on wide screens.
+func _pw() -> float:
+	return minf(root.get_viewport_rect().size.x - 96.0, 1100.0)
+
+
+## Shrink a page frame to its content and centre it.
+func _fit_page(frame: PanelContainer) -> void:
+	if not is_instance_valid(frame):
+		return
+	var vs := root.get_viewport_rect().size
+	var vb: Control = frame.get_child(0).get_child(0)
+	var want := vb.get_combined_minimum_size() + Vector2(56, 60)
+	frame.size = Vector2(minf(want.x, vs.x - 48), minf(want.y, vs.y - 28))
+	frame.position = ((vs - frame.size) * 0.5).floor()
 
 
 func _card(text: String, iname: String, accent: Color, w: float, h: float, size := Ui.XS) -> Button:
@@ -653,7 +722,7 @@ func _build_inventory() -> void:
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
 	vb.add_child(grid)
-	var cw := (vs.x - 120 - 30) / 4.0
+	var cw := (_pw() - 30) / 4.0
 	for i in p.slots:
 		var cell := VBoxContainer.new()
 		cell.add_theme_constant_override("separation", 4)
@@ -694,7 +763,7 @@ func _build_inventory() -> void:
 		var tag := "[%s] " % d.button if d.active else ""
 		var ml := Ui.label("%s%s%s - %s" % [tag, d.name, (" x%d" % p.mutations[id]) if int(p.mutations[id]) > 1 else "", d.desc], Ui.XS, Ui.BONE)
 		ml.autowrap_mode = TextServer.AUTOWRAP_WORD
-		ml.custom_minimum_size = Vector2(vs.x - 140, 0)
+		ml.custom_minimum_size = Vector2(_pw(), 0)
 		vb.add_child(ml)
 	var close := Ui.make_button("CLOSE", Ui.BONE, Ui.SM)
 	close.pressed.connect(close_inventory)
@@ -760,7 +829,7 @@ func _build_helix() -> void:
 		owned.append(nm + (" x%d" % p.mutations[id] if int(p.mutations[id]) > 1 else ""))
 	var ol := Ui.label("GENOME: " + (", ".join(owned) if not owned.is_empty() else "UNMODIFIED"), Ui.XS, Ui.MUTED)
 	ol.autowrap_mode = TextServer.AUTOWRAP_WORD
-	ol.custom_minimum_size = Vector2(vs.x - 140, 0)
+	ol.custom_minimum_size = Vector2(_pw(), 0)
 	vb.add_child(ol)
 	var offers: Array = st.get_offers(p.mutations)
 	var grid := GridContainer.new()
@@ -769,7 +838,7 @@ func _build_helix() -> void:
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 12)
 	vb.add_child(grid)
-	var card_w := (vs.x - 120 - 24) / 3.0 - 4.0
+	var card_w := (_pw() - 24) / 3.0 - 4.0
 	if offers.is_empty():
 		vb.add_child(Ui.label("NOTHING LEFT TO SEQUENCE HERE.", Ui.SM, Ui.MUTED))
 	for id in offers:

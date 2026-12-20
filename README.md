@@ -81,6 +81,8 @@ evac lift.
   limited by it**: a Warden without its gun arm drops the gun and brawls, a one-armed Warden aims
   badly, Husks lose claw damage, and anything missing a leg drops to the floor and crawls.
   Stumps bleed, cut limbs fly off as physics gibs, and blades can also cut limbs off ragdolls.
+- **Paint cans:** throw one and it bursts, splashing paint over the floor and walls; shoot one
+  and it springs a leak, squirting paint into a growing puddle until it runs dry.
 - **Pickups:** medkits, suit cells (armour), ammo.
 - **Checkpoints** at the warehouse, courtyard and final corridor. Dying lets you respawn there with the loadout you had.
 - **Touch aim assist** (adjustable), hit markers, a headshot sound, hit flashes and vibration.
@@ -143,7 +145,7 @@ Pick a level from **PLAY** on the main menu:
   every weapon, max grenades, the Kinetic Tether and sawblades lying around. Along the hall wall are
   **spawner consoles** (Warden, Husk, Crate, Barrel, Sawblade, Cardboard, Cabinet, Desk): **shoot
   or punt a console's button** and it spawns its thing on the pad in front of it. The **SPAWN**
-  button (Tab or B on desktop) opens a spawn menu that places any of 16 things where you're aiming,
+  button (B on desktop) opens a spawn menu that places any of 16 things where you're aiming,
   with **God mode**, **Infinite ammo**, **Enemy AI off**, **Give all weapons** and **Clear all**.
 
 Levels are defined in `scripts/levels.gd` (ASCII map, clutter, checkpoints, spawners), so adding
@@ -168,9 +170,24 @@ another one is mostly drawing a new map.
 | SPAWN (top right, sandbox only) | Open the spawn menu |
 | `II` (top right) | Pause |
 
-**Keyboard and mouse (desktop testing)**: WASD to move, mouse to look, left click to fire,
-Space to jump, Shift to sprint, R to reload, Q / mouse wheel / 1-2-3 to switch weapons,
-G to throw a grenade, E to sequence/swap/store, I for inventory, L for the flashlight, T or right click to GRAB with the tether, F/V/C for abilities, 4 to select the tether, Esc to pause. Click the game window to capture the mouse.
+**Keyboard and mouse (Windows / desktop)**
+
+| Key | Action |
+|---|---|
+| WASD, mouse | Move, look (click the window to capture the mouse) |
+| Left click | Fire |
+| Space / Shift / Ctrl | Jump / sprint / crouch (hold) |
+| R | Reload |
+| Mouse wheel up / down, Q | Next / previous weapon (cycles slots 1-4) |
+| 1 - 8 | Select inventory slot 1 - 8 (slots 5-8 only by number) |
+| Tab (or I) | Inventory |
+| E | Sequence / swap / pick up / store |
+| G | Throw a grenade |
+| T or right click | Grab with the tether |
+| F / V / C | Abilities: Graft / Lance / Overclock (shown bottom right with their keys) |
+| L | Flashlight |
+| B | Spawn menu (sandbox) |
+| Esc | Pause |
 
 ## Running it
 

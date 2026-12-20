@@ -86,6 +86,7 @@ static func tex(tname: String) -> ImageTexture:
 		"door": img = _door()
 		"cardboard": img = _cardboard()
 		"paintcan": img = _paintcan()
+		"splat": img = _splat()
 		"cabinet": img = _cabinet()
 		"desk": img = _desk()
 		"exit": img = _exit()
@@ -296,6 +297,29 @@ static func _paintcan() -> Image:
 			if hsh(x, y, 9) > 0.97:
 				c = c * 0.6
 			img.set_pixel(x, y, c)
+	return img
+
+
+## Paint splat: a lumpy blob with droplets around it (alpha), the red
+## channel carries a little sheen variation.
+static func _splat() -> Image:
+	var n := 32
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var c := Vector2(n, n) * 0.5
+	for y in n:
+		for x in n:
+			var p := Vector2(x + 0.5, y + 0.5) - c
+			var a := atan2(p.y, p.x)
+			var r := 9.0 + 2.2 * sin(a * 3.0 + 1.0) + 1.6 * sin(a * 7.0) + 1.2 * sin(a * 11.0 + 2.0)
+			var inside := p.length() < r
+			# droplets
+			for k in 7:
+				var da := k * 0.9 + 0.4
+				var dc := Vector2(cos(da), sin(da)) * (12.5 + (k % 3) * 1.3)
+				if p.distance_to(dc) < 1.2 + (k % 2):
+					inside = true
+			var sheen := 0.5 + 0.5 * sin(p.x * 0.4 + p.y * 0.25)
+			img.set_pixel(x, y, Color(sheen, sheen, sheen, 1.0 if inside else 0.0))
 	return img
 
 
