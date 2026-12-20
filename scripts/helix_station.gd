@@ -44,25 +44,30 @@ func setup(pos: Vector3, is_free: bool) -> void:
 	helix = Node3D.new()
 	helix.position.y = 0.4
 	add_child(helix)
-	var ga := TexGen.glow_mat(Color(0.45, 1.0, 0.85))
-	var gb := TexGen.glow_mat(Color(0.95, 0.5, 1.0))
+	# merged into 3 meshes (one per colour): 42 separate pieces x 4 stations
+	# was ~200 draw calls through walls
+	var strands := [SurfaceTool.new(), SurfaceTool.new(), SurfaceTool.new()]
+	for st in strands:
+		(st as SurfaceTool).begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bead := TexGen.box(Vector3(0.07, 0.07, 0.07))
+	var rung := TexGen.box(Vector3(0.44, 0.015, 0.015))
 	for i in 14:
 		var y := i * 0.12
 		var a := i * 0.55
 		for k in 2:
 			var aa := a + PI * k
-			var bead := MeshInstance3D.new()
-			bead.mesh = TexGen.box(Vector3(0.07, 0.07, 0.07))
-			bead.material_override = ga if k == 0 else gb
-			bead.position = Vector3(cos(aa) * 0.22, y, sin(aa) * 0.22)
-			helix.add_child(bead)
-		var rung := MeshInstance3D.new()
-		rung.mesh = TexGen.box(Vector3(0.44, 0.015, 0.015))
-		rung.material_override = TexGen.glow_mat(Color(0.5, 0.7, 0.7))
-		rung.position = Vector3(0, y, 0)
-		rung.rotation.y = -a
-		helix.add_child(rung)
+			(strands[k] as SurfaceTool).append_from(bead, 0, Transform3D(Basis(), Vector3(cos(aa) * 0.22, y, sin(aa) * 0.22)))
+		(strands[2] as SurfaceTool).append_from(rung, 0, Transform3D(Basis(Vector3.UP, -a), Vector3(0, y, 0)))
+	var cols := [Color(0.45, 1.0, 0.85), Color(0.95, 0.5, 1.0), Color(0.5, 0.7, 0.7)]
+	for k in 3:
+		var mi := MeshInstance3D.new()
+		mi.mesh = (strands[k] as SurfaceTool).commit()
+		mi.material_override = TexGen.glow_mat(cols[k])
+		mi.visibility_range_end = 35.0
+		helix.add_child(mi)
 	var label := Label3D.new()
+	label.font = Ui.font()
+	label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	label.text = "HELIX SEQUENCER" + ("  (FREE)" if free else "")
 	label.font_size = 72
 	label.pixel_size = 0.004
@@ -75,9 +80,10 @@ func setup(pos: Vector3, is_free: bool) -> void:
 
 func _box(size: Vector3, pos: Vector3, col: Color) -> void:
 	var mi := MeshInstance3D.new()
-	mi.mesh = TexGen.box(size)
+	mi.mesh = TexGen.bevel_box(size, 0.03, 2.0)
 	mi.material_override = TexGen.lit_mat("metal", col)
 	mi.position = pos
+	mi.visibility_range_end = 45.0
 	add_child(mi)
 
 

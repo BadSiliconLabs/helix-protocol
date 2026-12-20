@@ -48,9 +48,31 @@ static func fbm(u: float, v: float, base: int, s: int, octaves := 4) -> float:
 
 # ------------------------------------------------------------- textures ----
 
+## v2 textures: 128 px, height-map embossed, cached to user:// after the
+## first launch (generation is too slow to repeat on every phone start).
+const T2 := 128
+const TEX_VERSION := 4
+const V2 := ["concrete", "metal", "tile", "floor", "ceiling", "ground", "crate", "barrel", "door",
+	"armor", "fabric", "skin", "gunmetal", "desk"]
+static var _nz := {}
+
+
 static func tex(tname: String) -> ImageTexture:
 	if _tex.has(tname):
 		return _tex[tname]
+	if tname in V2:
+		var path := "user://texcache_v%d/%s.png" % [TEX_VERSION, tname]
+		var cached: Image = null
+		if FileAccess.file_exists(path):
+			cached = Image.load_from_file(path)
+		if cached == null:
+			cached = _gen_v2(tname)
+			DirAccess.make_dir_recursive_absolute("user://texcache_v%d" % TEX_VERSION)
+			cached.save_png(path)
+		cached.generate_mipmaps()
+		var tv := ImageTexture.create_from_image(cached)
+		_tex[tname] = tv
+		return tv
 	var img: Image
 	match tname:
 		"concrete": img = _concrete()
@@ -437,13 +459,13 @@ void fragment() {
 static var _vm_shader: Shader
 
 
-static func vm_mat(col: Color) -> ShaderMaterial:
+static func vm_mat(col: Color, texname := "grain") -> ShaderMaterial:
 	if _vm_shader == null:
 		_vm_shader = Shader.new()
 		_vm_shader.code = VM_SHADER
 	var m := ShaderMaterial.new()
 	m.shader = _vm_shader
-	m.set_shader_parameter("tex", tex("grain"))
+	m.set_shader_parameter("tex", tex(texname))
 	m.set_shader_parameter("tint", col)
 	return m
 
@@ -544,6 +566,105 @@ static func sawblade(r: float, thick: float, teeth := 20) -> ArrayMesh:
 	return st.commit()
 
 
+const _LIGHT := Vector3(0.3, 0.9, 0.4)
+
+
+static func _shade_n(n: Vector3) -> float:
+	return 0.5 + 0.5 * (0.5 + 0.5 * n.dot(_LIGHT.normalized()))
+
+
+static func _uv_for(p: Vector3, n: Vector3, uvd: float) -> Vector2:
+	var a := n.abs()
+	if a.x >= a.y and a.x >= a.z:
+		return Vector2(p.z, -p.y) * uvd
+	if a.y >= a.z:
+		return Vector2(p.x, p.z) * uvd
+	return Vector2(p.x, -p.y) * uvd
+
+
+## Triangle with Godot's clockwise front face, whatever order it's given in.
+static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, n: Vector3, k: float, uvd: float) -> void:
+	if (b - a).cross(c - a).dot(n) > 0.0:
+		var t := b
+		b = c
+		c = t
+	for v in [a, b, c]:
+		st.set_color(Color(k, k, k))
+		st.set_normal(n)
+		st.set_uv(_uv_for(v, n, uvd))
+		st.add_vertex(v)
+
+
+static var _bevel_cache := {}
+
+
+## Chamfered box: 6 faces, 12 bevelled edges and 8 corner facets. Bevels catch
+## the (baked) light so low-poly parts read as solid, made objects.
+static func bevel_box(size: Vector3, bevel := 0.02, uvd := 4.0) -> ArrayMesh:
+	var key := "%s|%f|%f" % [size, bevel, uvd]
+	if _bevel_cache.has(key):
+		return _bevel_cache[key]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var h := size * 0.5
+	var b := minf(bevel, minf(h.x, minf(h.y, h.z)) * 0.45)
+	var hi := h - Vector3(b, b, b)
+	var fv := func(s: Vector3, axis: int) -> Vector3:
+		var v := Vector3(s.x * hi.x, s.y * hi.y, s.z * hi.z)
+		v[axis] = s[axis] * h[axis]
+		return v
+	var signs := [-1.0, 1.0]
+	# faces
+	for axis in 3:
+		for sa in signs:
+			var n := Vector3.ZERO
+			n[axis] = sa
+			var u := (axis + 1) % 3
+			var w := (axis + 2) % 3
+			var q := []
+			for cu in [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]:
+				var s := Vector3.ZERO
+				s[axis] = sa
+				s[u] = cu[0]
+				s[w] = cu[1]
+				q.append(fv.call(s, axis))
+			var k := _shade_n(n)
+			_tri(st, q[0], q[1], q[2], n, k, uvd)
+			_tri(st, q[0], q[2], q[3], n, k, uvd)
+	if b > 0.0005:
+		# edges between two faces
+		for a1 in 3:
+			for a2 in range(a1 + 1, 3):
+				var a3 := 3 - a1 - a2
+				for s1 in signs:
+					for s2 in signs:
+						var n := Vector3.ZERO
+						n[a1] = s1
+						n[a2] = s2
+						n = n.normalized()
+						var q := []
+						for s3 in [-1.0, 1.0]:
+							var s := Vector3.ZERO
+							s[a1] = s1
+							s[a2] = s2
+							s[a3] = s3
+							q.append(fv.call(s, a1))
+							q.append(fv.call(s, a2))
+						var k := minf(1.0, _shade_n(n) + 0.1)
+						_tri(st, q[0], q[1], q[3], n, k, uvd)
+						_tri(st, q[0], q[3], q[2], n, k, uvd)
+		# corners
+		for sx in signs:
+			for sy in signs:
+				for sz in signs:
+					var s := Vector3(sx, sy, sz)
+					var n := s.normalized()
+					_tri(st, fv.call(s, 0), fv.call(s, 1), fv.call(s, 2), n, minf(1.0, _shade_n(n) + 0.1), uvd)
+	var m := st.commit()
+	_bevel_cache[key] = m
+	return m
+
+
 ## Upright cylinder centred on origin; side UVs wrap u around, v top->bottom.
 static func cylinder(r: float, h: float, seg := 12) -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -582,3 +703,389 @@ static func cylinder(r: float, h: float, seg := 12) -> ArrayMesh:
 				st.set_uv(Vector2(0.5, 0.02))
 				st.add_vertex(p)
 	return st.commit()
+
+
+# ------------------------------------------------------- v2 generators ----
+
+## Tileable fBm / cellular noise from the engine (C++), as floats 0..1.
+static func _noise(seed_v: int, freq: float, oct := 4, cellular := false) -> PackedFloat32Array:
+	var key := "%d|%f|%d|%s" % [seed_v, freq, oct, cellular]
+	if _nz.has(key):
+		return _nz[key]
+	var n := FastNoiseLite.new()
+	n.seed = seed_v
+	n.frequency = freq
+	n.fractal_octaves = oct
+	n.fractal_type = FastNoiseLite.FRACTAL_FBM if oct > 1 else FastNoiseLite.FRACTAL_NONE
+	n.noise_type = FastNoiseLite.TYPE_CELLULAR if cellular else FastNoiseLite.TYPE_PERLIN
+	if cellular:
+		n.cellular_return_type = FastNoiseLite.RETURN_DISTANCE
+	var img := n.get_seamless_image(T2, T2, false, false, 0.1, true)
+	img.convert(Image.FORMAT_L8)
+	var d := img.get_data()
+	var out := PackedFloat32Array()
+	out.resize(T2 * T2)
+	for i in T2 * T2:
+		out[i] = d[i] / 255.0
+	_nz[key] = out
+	return out
+
+
+## Albedo * emboss lighting from the height map (light from the top-left).
+static func _compose(col: PackedColorArray, hgt: PackedFloat32Array, emb: float) -> Image:
+	var bytes := PackedByteArray()
+	bytes.resize(T2 * T2 * 3)
+	for y in T2:
+		var ym := posmod(y - 1, T2) * T2
+		var yp := posmod(y + 1, T2) * T2
+		for x in T2:
+			var i := y * T2 + x
+			var shade := 1.0 + (hgt[yp + posmod(x + 1, T2)] - hgt[ym + posmod(x - 1, T2)]) * emb
+			var c := col[i]
+			bytes[i * 3] = clampi(int(c.r * shade * 255.0), 0, 255)
+			bytes[i * 3 + 1] = clampi(int(c.g * shade * 255.0), 0, 255)
+			bytes[i * 3 + 2] = clampi(int(c.b * shade * 255.0), 0, 255)
+	return Image.create_from_data(T2, T2, false, Image.FORMAT_RGB8, bytes)
+
+
+static func _arrays() -> Array:
+	var c := PackedColorArray()
+	c.resize(T2 * T2)
+	var h := PackedFloat32Array()
+	h.resize(T2 * T2)
+	return [c, h]
+
+
+static func _crack_walk(col: PackedColorArray, hgt: PackedFloat32Array, seed_v: int, count: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	for k in count:
+		var x := rng.randi_range(0, T2 - 1)
+		var y := rng.randi_range(0, T2 - 1)
+		for i in rng.randi_range(18, 50):
+			x = posmod(x + rng.randi_range(-1, 1), T2)
+			y = posmod(y + 1, T2)
+			var j := y * T2 + x
+			col[j] = col[j] * 0.55
+			hgt[j] -= 0.6
+
+
+static func _gen_v2(tname: String) -> Image:
+	var ar := _arrays()
+	var col: PackedColorArray = ar[0]
+	var hgt: PackedFloat32Array = ar[1]
+	var emb := 1.5
+	match tname:
+		"concrete":
+			var n1 := _noise(11, 0.03, 5)
+			var n2 := _noise(12, 0.07, 3)
+			var cel := _noise(13, 0.09, 1, true)
+			var fine := _noise(14, 0.4, 2)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var g := 0.44 + (n1[i] - 0.5) * 0.22 + (fine[i] - 0.5) * 0.07
+					var h := n1[i] * 0.4 + fine[i] * 0.12
+					var sx := x % 64
+					var sy := y % 64
+					if sy <= 1:
+						h -= 1.2
+						g *= 0.6
+					elif sx == 0:
+						h -= 0.8
+						g *= 0.72
+					for hp in [Vector2(14, 14), Vector2(50, 14), Vector2(14, 50), Vector2(50, 50)]:
+						var d := Vector2(sx, sy).distance_to(hp)
+						if d < 2.8:
+							h -= 1.2 * (1.0 - d / 2.8)
+							g *= 0.35 + d * 0.2
+					if n2[i] > 0.6:
+						g *= 1.0 - (n2[i] - 0.6) * 1.1
+					if cel[i] < 0.07:
+						g *= 0.82
+						h -= 0.4
+					col[i] = Color(g, g * 0.98, g * 0.94)
+					hgt[i] = h
+			_crack_walk(col, hgt, 7, 5)
+			emb = 1.0
+		"metal":
+			var n1 := _noise(21, 0.04, 4)
+			var rust := _noise(23, 0.05, 4)
+			var fine := _noise(24, 0.5, 1)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var px := x % 64
+					var py := y % 64
+					var edge := mini(mini(px, py), mini(63 - px, 63 - py))
+					var h := 1.0 if edge > 3 else edge / 3.0
+					var streak := (hsh(x / 24, y, 3) - 0.5) * 0.06
+					var c := Color(0.36, 0.40, 0.43) * (0.88 + n1[i] * 0.22) + Color(streak, streak, streak) + Color(1, 1, 1) * (fine[i] - 0.5) * 0.04
+					if edge == 0:
+						c = Color(0.12, 0.13, 0.14)
+					for rv in [Vector2(6, 6), Vector2(57, 6), Vector2(6, 57), Vector2(57, 57), Vector2(32, 6), Vector2(32, 57)]:
+						var d := Vector2(px, py).distance_to(rv)
+						if d < 2.4:
+							h += 1.2 * (1.0 - d / 2.4)
+							c = c * 1.25
+					var r := rust[i]
+					if r > 0.6 or (r > 0.5 and edge < 6):
+						c = c.lerp(Color(0.45, 0.24, 0.11), clampf((r - 0.5) * 2.5, 0.0, 0.85))
+					if py > 46:
+						c = c * (1.0 - (py - 46) / 70.0)
+					col[i] = c
+					hgt[i] = h
+			emb = 2.2
+		"tile":
+			var dirt := _noise(31, 0.03, 4)
+			var fine := _noise(32, 0.45, 1)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var tx := x % 32
+					var ty := y % 32
+					var tid := (x / 32) + (y / 32) * 4
+					var edge := mini(mini(tx, ty), mini(31 - tx, 31 - ty))
+					var c: Color
+					var h := 0.0
+					if edge <= 1:
+						c = Color(0.3, 0.31, 0.29) * (0.9 + fine[i] * 0.2)
+					else:
+						h = minf(1.0, (edge - 1) / 2.0)
+						var tint := 0.88 + hsh(tid, 0, 4) * 0.12
+						c = Color(0.74, 0.8, 0.75) * tint
+						if tx < 7 and ty < 7:
+							c = c * 1.06
+						if hsh(tid, 1, 9) > 0.88 and absi(tx - ty) < 1:
+							c = c * 0.5
+							h -= 0.5
+					c = c * (1.0 - dirt[i] * 0.3) * (1.0 - pow(float(y) / T2, 2.0) * 0.2)
+					col[i] = c
+					hgt[i] = h
+			emb = 1.6
+		"floor":
+			var scuff := _noise(41, 0.06, 3)
+			var fine := _noise(42, 0.5, 1)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var tx := x % 32
+					var ty := y % 32
+					var dark := ((x / 32) + (y / 32)) % 2 == 1
+					var edge := mini(mini(tx, ty), mini(31 - tx, 31 - ty))
+					var g := (0.27 if dark else 0.36) + (fine[i] - 0.5) * 0.04
+					if scuff[i] > 0.6:
+						g *= 1.0 - (scuff[i] - 0.6) * 0.8
+					var h := minf(1.0, edge / 1.5)
+					if edge == 0:
+						g = 0.13
+					col[i] = Color(g, g * 0.97, g * 0.92)
+					hgt[i] = h
+			emb = 1.0
+		"ceiling":
+			var stain := _noise(51, 0.04, 4)
+			var fine := _noise(52, 0.5, 1)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var px := x % 64
+					var py := y % 64
+					var c: Color
+					var h := 0.0
+					if px < 3 or py < 3:
+						c = Color(0.66, 0.67, 0.66)
+						h = 1.0
+					else:
+						var g := 0.56 + (fine[i] - 0.5) * 0.05
+						c = Color(g, g, g * 0.97)
+						if px % 6 == 3 and py % 6 == 3:
+							c = c * 0.68
+							h = -0.5
+						if stain[i] > 0.66:
+							c = c.lerp(Color(0.42, 0.36, 0.26), (stain[i] - 0.66) * 1.8)
+					col[i] = c
+					hgt[i] = h
+			emb = 1.4
+		"ground":
+			var n1 := _noise(61, 0.035, 5)
+			var pud := _noise(62, 0.02, 3)
+			var fine := _noise(63, 0.6, 1)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var g := 0.28 + (n1[i] - 0.5) * 0.14
+					var f := fine[i]
+					if f > 0.72:
+						g += 0.07
+					elif f < 0.25:
+						g -= 0.05
+					var c := Color(g, g * 0.98, g * 0.93)
+					var h := f * 0.5 + n1[i] * 0.3
+					if pud[i] < 0.22:
+						c = c.lerp(Color(0.1, 0.12, 0.15), 0.65)
+						h = 0.0
+					col[i] = c
+					hgt[i] = h
+			_crack_walk(col, hgt, 3, 6)
+			emb = 1.0
+		"crate":
+			var grain := _noise(71, 0.03, 3)
+			var fine := _noise(72, 0.5, 1)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var gx := grain[y * T2 + (x / 6)]
+					var wood := Color(0.58, 0.41, 0.23) * (0.78 + gx * 0.35) * (0.95 + fine[i] * 0.1)
+					var frame := x < 13 or x > 114 or y < 13 or y > 114
+					var brace := (absi(x - y) < 8 or absi(x + y - 127) < 8) and not frame
+					var h := 0.3
+					var c := wood
+					if frame:
+						c = Color(0.47, 0.32, 0.17) * (0.8 + gx * 0.3)
+						var fe := mini(mini(x, y), mini(127 - x, 127 - y))
+						h = 1.0 if fe > 1 else 0.4
+						if x >= 11 and x <= 116 and y >= 11 and y <= 116:
+							h = 0.6
+					elif brace:
+						c = Color(0.5, 0.35, 0.19) * (0.8 + gx * 0.3)
+						h = 0.9
+					elif (y - 13) % 26 == 0:
+						c = c * 0.4
+						h = 0.0
+					for nv in [Vector2(6, 6), Vector2(121, 6), Vector2(6, 121), Vector2(121, 121), Vector2(64, 6), Vector2(64, 121)]:
+						if Vector2(x, y).distance_to(nv) < 2.2:
+							c = Color(0.62, 0.62, 0.6)
+							h = 1.3
+					col[i] = c
+					hgt[i] = h
+			emb = 2.0
+		"barrel":
+			var n1 := _noise(81, 0.05, 4)
+			var chip := _noise(82, 0.12, 1, true)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var c := Color(0.62, 0.13, 0.08) * (0.84 + n1[i] * 0.25)
+					var h := 0.5
+					for rb in [24, 104]:
+						var d := absi(y - rb)
+						if d <= 3:
+							h = 1.0 + (3 - d) * 0.3
+							c = c * (1.15 if y < rb else 0.8)
+					if y >= 54 and y < 74:
+						c = Color(0.9, 0.74, 0.1) if ((x + y) / 10) % 2 == 0 else Color(0.08, 0.08, 0.08)
+					if chip[i] < 0.04:
+						c = Color(0.46, 0.46, 0.48)
+						h -= 0.3
+					if n1[i] > 0.72 and y > 30:
+						c = c.lerp(Color(0.35, 0.18, 0.08), 0.5)
+					if y < 4 or y > 123:
+						c = Color(0.3, 0.3, 0.32)
+					col[i] = c
+					hgt[i] = h
+			emb = 1.5
+		"door":
+			var n1 := _noise(91, 0.05, 4)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var c := Color(0.32, 0.37, 0.38) * (0.88 + n1[i] * 0.2)
+					var h := 0.5
+					var ry := y % 32
+					if ry < 3:
+						h = 1.0
+						c = c * 1.15
+					if x == 63 or x == 64:
+						c = Color(0.06, 0.07, 0.07)
+						h = 0.0
+					if y >= 24 and y < 36 and x > 36 and x < 92 and x != 63 and x != 64:
+						c = Color(0.08, 0.12, 0.14)
+						h = 0.1
+						if (x - y) % 12 < 2:
+							c = Color(0.3, 0.42, 0.45)
+					if y < 10 or y > 117:
+						c = Color(0.9, 0.72, 0.1) if ((x + y) / 8) % 2 == 0 else Color(0.08, 0.08, 0.07)
+						h = 0.7
+					col[i] = c
+					hgt[i] = h
+			emb = 2.0
+		"armor":
+			var n1 := _noise(101, 0.04, 3)
+			var fine := _noise(102, 0.5, 1)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var g := 0.82 + (n1[i] - 0.5) * 0.1 + (fine[i] - 0.5) * 0.04
+					var h := 0.5
+					if y % 64 == 0:
+						g *= 0.55
+						h = 0.0
+					col[i] = Color(g, g, g)
+					hgt[i] = h
+			# scratches: bright thin lines
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 103
+			for k in 14:
+				var x := rng.randi_range(0, T2 - 1)
+				var y := rng.randi_range(0, T2 - 1)
+				var dx := rng.randi_range(-1, 1)
+				for j in rng.randi_range(6, 18):
+					x = posmod(x + dx + rng.randi_range(0, 1), T2)
+					y = posmod(y + 1, T2)
+					col[y * T2 + x] = Color(1.0, 1.0, 1.0)
+			emb = 1.2
+		"fabric":
+			var n1 := _noise(111, 0.05, 3)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var tw := 0.84 if (x + y) % 4 < 2 else 0.74
+					var g := tw * (0.9 + n1[i] * 0.15)
+					col[i] = Color(g, g, g)
+					hgt[i] = tw
+			emb = 0.7
+		"skin":
+			var n1 := _noise(121, 0.04, 4)
+			var vein := _noise(122, 0.03, 3)
+			var blot := _noise(123, 0.06, 2)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var g := 0.84 + (n1[i] - 0.5) * 0.18
+					var c := Color(g, g * 0.95, g * 0.9)
+					if absf(vein[i] - 0.5) < 0.018:
+						c = Color(0.55, 0.32, 0.4)
+					if blot[i] > 0.66:
+						c = c.lerp(Color(0.75, 0.45, 0.42), (blot[i] - 0.66) * 2.0)
+					col[i] = c
+					hgt[i] = n1[i]
+			emb = 0.9
+		"gunmetal":
+			var n1 := _noise(131, 0.05, 3)
+			var fine := _noise(132, 0.55, 1)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var g := 0.78 + (n1[i] - 0.5) * 0.1 + (fine[i] - 0.5) * 0.06
+					if y % 16 == 0:
+						g *= 0.85
+					if n1[i] > 0.72:
+						g += 0.05
+					col[i] = Color(g, g, g * 1.02)
+					hgt[i] = 0.5 if y % 16 != 0 else 0.2
+			emb = 1.0
+		"desk":
+			var grain := _noise(141, 0.03, 3)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var gx := grain[y * T2 + (x / 8)]
+					var c := Color(0.6, 0.46, 0.33) * (0.85 + gx * 0.22)
+					var h := 0.5
+					if x < 3 or x > 124 or y < 3 or y > 124:
+						c = Color(0.2, 0.2, 0.2)
+						h = 1.0
+					col[i] = c
+					hgt[i] = h
+			emb = 1.0
+	return _compose(col, hgt, emb)

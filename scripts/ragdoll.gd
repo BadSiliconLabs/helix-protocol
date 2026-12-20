@@ -18,8 +18,8 @@ const JOINTS := [
 	["shoulder_r", "chest", "arm_r", "cone", 85.0, 45.0, false],
 	["hip_l", "pelvis", "thigh_l", "cone", 55.0, 20.0, false],
 	["hip_r", "pelvis", "thigh_r", "cone", 55.0, 20.0, false],
-	["knee_l", "thigh_l", "shin_l", "hinge", -2.0, 115.0, false],
-	["knee_r", "thigh_r", "shin_r", "hinge", -2.0, 115.0, false],
+	["knee_l", "thigh_l", "shin_l", "hinge", 0.0, 115.0, false],
+	["knee_r", "thigh_r", "shin_r", "hinge", 0.0, 115.0, false],
 ]
 
 ## upper-body bones get more of the killing blow so the body folds and topples
@@ -74,7 +74,8 @@ func build(enemy: Enemy, dir: Vector3, speed: float) -> void:
 			mi.get_parent().remove_child(mi)
 			body.add_child(mi)
 			mi.global_transform = gt
-			if p[2] != null:
+			# tiny details (claws, ribs, lights) get no collision: cheaper physics
+			if p[2] != null and ((p[2] as Vector3).x * (p[2] as Vector3).y * (p[2] as Vector3).z > 0.0015 or list.size() == 1):
 				var cs := CollisionShape3D.new()
 				var bs := BoxShape3D.new()
 				bs.size = p[2]
@@ -98,8 +99,9 @@ func build(enemy: Enemy, dir: Vector3, speed: float) -> void:
 			hj.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, deg_to_rad(j[4]))
 			hj.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, deg_to_rad(j[5]))
 			joint = hj
-			# hinge axis (joint Z) along the body's left-right axis
-			basis = model_basis * Basis(Vector3.UP, -PI * 0.5)
+			# hinge axis (joint Z) along the body's left-right axis, oriented so
+			# the allowed range is the natural backward knee bend
+			basis = model_basis * Basis(Vector3.UP, PI * 0.5)
 		else:
 			var cj := ConeTwistJoint3D.new()
 			cj.set_param(ConeTwistJoint3D.PARAM_SWING_SPAN, deg_to_rad(j[4]))

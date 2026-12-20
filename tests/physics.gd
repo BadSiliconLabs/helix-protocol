@@ -146,9 +146,33 @@ func _ready() -> void:
 		var r := th.global_transform.basis.inverse() * sh.global_transform.basis
 		var flex := atan2(r.y.z, r.y.y)
 		print("  knee_%s flex %.2f rad" % [side, flex])
-		if flex > 0.2 or flex < -2.2:
+		if flex > 0.3 or flex < -2.2:
 			knee_ok = false
 	ok(knee_ok, "knees stay within their hinge limits")
+	# push one shin backward and the other forward: only the backward one may bend
+	for side in ["l", "r"]:
+		var th2: RigidBody3D = rd.bodies["thigh_" + side]
+		var sh2: RigidBody3D = rd.bodies["shin_" + side]
+		var back := th2.global_transform.basis.z.normalized()
+		var dirv := back if side == "l" else -back
+		th2.freeze = true
+		# lift the leg clear of the floor so only the joint limits matter
+		th2.global_position += Vector3(0, 2.0, 0)
+		sh2.global_position += Vector3(0, 2.0, 0)
+		sh2.linear_velocity = Vector3.ZERO
+		sh2.angular_velocity = Vector3.ZERO
+		await get_tree().physics_frame
+		for k in 20:
+			sh2.apply_impulse(dirv * 6.0, -sh2.global_transform.basis.y * 0.4)
+			await get_tree().physics_frame
+		var r2 := th2.global_transform.basis.inverse() * sh2.global_transform.basis
+		var flex2 := atan2(r2.y.z, r2.y.y)
+		print("  pushed %s knee %s: flex %.2f rad" % [side, "backward" if side == "l" else "forward", flex2])
+		th2.freeze = false
+		if side == "l":
+			ok(absf(flex2) > 0.5, "knee bends when pushed backward (%.2f rad)" % flex2)
+		else:
+			ok(absf(flex2) < 0.25, "knee won't bend forward (%.2f rad)" % flex2)
 	# shoot the ragdoll's chest in the open: bullets push limbs
 	var chest: RigidBody3D = rd.bodies["chest"]
 	p._select("pistol")

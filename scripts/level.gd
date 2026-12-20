@@ -108,7 +108,7 @@ func _parse() -> void:
 			var p := cell_center(x, z)
 			match c:
 				"L":
-					lights.append({"pos": Vector3(p.x, H_IN - 0.3, p.z), "col": Color(1.0, 0.86, 0.64), "r": 13.5})
+					lights.append({"pos": Vector3(p.x, H_IN - 0.3, p.z), "col": _zone_color(x, z), "r": 13.5})
 				"X":
 					lights.append({"pos": Vector3(p.x, 1.6, p.z), "col": Color(0.3, 0.9, 0.8), "r": 5.0})
 				"P":
@@ -179,6 +179,14 @@ func _clutter() -> void:
 						continue
 				used[cell] = true
 				spawns.props.append([entry[0], cell_center(cell.x, cell.y)])
+
+
+## Lamp colour by area (level "light_zones": [x0, z0, x1, z1, colour]).
+func _zone_color(x: int, z: int) -> Color:
+	for zn in def.get("light_zones", []):
+		if x >= int(zn[0]) and z >= int(zn[1]) and x <= int(zn[2]) and z <= int(zn[3]):
+			return zn[4]
+	return Color(1.0, 0.86, 0.64)
 
 
 # Visibility test in the XZ plane against solid cells.
@@ -385,21 +393,21 @@ func _build_collision() -> void:
 
 
 func _build_lamps() -> void:
-	var warm := TexGen.glow_mat(Color(1.0, 0.95, 0.8))
 	var teal := TexGen.glow_mat(Color(0.5, 1.0, 0.9))
-	var frame := TexGen.glow_mat(Color(0.12, 0.12, 0.13))
+	var frame := TexGen.lit_mat("metal", Color(0.3, 0.31, 0.33))
 	for L in lights:
 		var p: Vector3 = L.pos
 		if p.y > 2.0:
+			var lc: Color = L.col
 			var f := MeshInstance3D.new()
-			f.mesh = TexGen.box(Vector3(1.0, 0.1, 0.5))
+			f.mesh = TexGen.bevel_box(Vector3(1.05, 0.12, 0.52), 0.03, 3.0)
 			f.material_override = frame
-			f.position = Vector3(p.x, H_IN - 0.05, p.z)
+			f.position = Vector3(p.x, H_IN - 0.06, p.z)
 			add_child(f)
 			var b := MeshInstance3D.new()
-			b.mesh = TexGen.box(Vector3(0.86, 0.04, 0.36))
-			b.material_override = warm
-			b.position = Vector3(p.x, H_IN - 0.11, p.z)
+			b.mesh = TexGen.box(Vector3(0.9, 0.04, 0.38))
+			b.material_override = TexGen.glow_mat(Color(minf(1.0, lc.r * 1.1 + 0.1), minf(1.0, lc.g * 1.1 + 0.1), minf(1.0, lc.b * 1.1 + 0.1)))
+			b.position = Vector3(p.x, H_IN - 0.13, p.z)
 			add_child(b)
 		else:
 			var b := MeshInstance3D.new()

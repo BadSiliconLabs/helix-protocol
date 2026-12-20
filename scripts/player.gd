@@ -144,10 +144,10 @@ func setup(pos: Vector3, facing: float) -> void:
 
 # ----------------------------------------------------------- viewmodel ----
 
-func _vp(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO, glow := false) -> void:
+func _vp(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO, glow := false, texn := "gunmetal") -> void:
 	var mi := MeshInstance3D.new()
-	mi.mesh = TexGen.box(size)
-	var m := TexGen.vm_mat(col)
+	mi.mesh = TexGen.bevel_box(size, minf(0.008, minf(size.x, minf(size.y, size.z)) * 0.3), 16.0)
+	var m := TexGen.vm_mat(col, texn)
 	mi.material_override = m
 	mi.position = pos
 	mi.rotation = rot
@@ -158,81 +158,95 @@ func _vp(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3
 		glow_mats.append([m, col])
 
 
-func _build_vm() -> void:
-	var dark := Color(0.26, 0.26, 0.28)
-	var steel := Color(0.46, 0.48, 0.5)
-	var glove := Color(0.32, 0.34, 0.3)
-	var sleeve := Color(0.3, 0.46, 0.47)
-	var wood := Color(0.6, 0.38, 0.2)
+## Gloved hand + sleeve with an armoured cuff, shared by every weapon.
+func _vm_arm(g: Node3D, grip: Vector3) -> void:
+	var glove := Color(0.36, 0.38, 0.34)
+	var sleeve := Color(0.34, 0.5, 0.52)
+	var cuff := Color(0.62, 0.68, 0.74)
+	_vp(g, Vector3(0.085, 0.095, 0.1), grip, glove, Vector3.ZERO, false, "fabric")
+	_vp(g, Vector3(0.09, 0.03, 0.07), grip + Vector3(0, 0.05, -0.02), glove, Vector3(0.3, 0, 0), false, "fabric")
+	_vp(g, Vector3(0.105, 0.105, 0.07), grip + Vector3(0.01, -0.06, 0.09), cuff, Vector3(0.45, 0, 0), false, "armor")
+	_vp(g, Vector3(0.11, 0.11, 0.24), grip + Vector3(0.02, -0.1, 0.2), sleeve, Vector3(0.45, 0, 0), false, "fabric")
 
+
+func _build_vm() -> void:
+	var dark := Color(0.34, 0.35, 0.38)
+	var steel := Color(0.62, 0.65, 0.69)
+	var poly := Color(0.3, 0.31, 0.3)
+	var wood := Color(0.82, 0.55, 0.32)
+	var brass := Color(1.0, 0.78, 0.35)
+	var red := Color(0.8, 0.2, 0.15)
+
+	# P-9 sidearm
 	var g := Node3D.new()
 	vm.add_child(g)
 	vm_guns["pistol"] = g
-	_vp(g, Vector3(0.11, 0.11, 0.26), Vector3(0.02, -0.15, 0.19), sleeve, Vector3(0.45, 0, 0))
-	_vp(g, Vector3(0.05, 0.13, 0.07), Vector3(0, -0.08, 0.03), dark, Vector3(0.25, 0, 0))
-	_vp(g, Vector3(0.05, 0.04, 0.2), Vector3(0, -0.01, -0.05), dark)
-	_vp(g, Vector3(0.056, 0.06, 0.24), Vector3(0, 0.03, -0.06), steel)
-	_vp(g, Vector3(0.085, 0.1, 0.1), Vector3(0, -0.075, 0.06), glove)
-	muzzles["pistol"] = Vector3(0, 0.03, -0.22)
+	_vp(g, Vector3(0.05, 0.13, 0.075), Vector3(0, -0.08, 0.03), poly, Vector3(0.25, 0, 0), false, "fabric")
+	_vp(g, Vector3(0.05, 0.045, 0.21), Vector3(0, -0.012, -0.05), dark)
+	_vp(g, Vector3(0.056, 0.062, 0.25), Vector3(0, 0.03, -0.06), steel)
+	_vp(g, Vector3(0.03, 0.02, 0.06), Vector3(0.022, 0.035, -0.02), Color(0.15, 0.15, 0.16))
+	_vp(g, Vector3(0.012, 0.016, 0.012), Vector3(0, 0.068, -0.17), dark)
+	_vp(g, Vector3(0.03, 0.016, 0.012), Vector3(0, 0.068, 0.055), dark)
+	_vp(g, Vector3(0.012, 0.035, 0.06), Vector3(0, -0.045, -0.03), dark)
+	_vm_arm(g, Vector3(0, -0.075, 0.06))
+	muzzles["pistol"] = Vector3(0, 0.03, -0.2)
 
+	# Kestrel SMG
 	g = Node3D.new()
 	vm.add_child(g)
 	vm_guns["smg"] = g
-	_vp(g, Vector3(0.11, 0.11, 0.26), Vector3(0.02, -0.16, 0.2), sleeve, Vector3(0.45, 0, 0))
-	_vp(g, Vector3(0.04, 0.06, 0.18), Vector3(0, -0.01, 0.17), dark)
-	_vp(g, Vector3(0.05, 0.12, 0.06), Vector3(0, -0.08, 0.05), dark, Vector3(0.25, 0, 0))
-	_vp(g, Vector3(0.04, 0.17, 0.06), Vector3(0, -0.11, -0.12), dark, Vector3(-0.15, 0, 0))
-	_vp(g, Vector3(0.07, 0.09, 0.32), Vector3(0, 0.01, -0.08), steel)
-	_vp(g, Vector3(0.03, 0.02, 0.24), Vector3(0, 0.065, -0.08), dark)
-	_vp(g, Vector3(0.03, 0.03, 0.12), Vector3(0, 0.02, -0.29), dark)
-	_vp(g, Vector3(0.085, 0.1, 0.1), Vector3(0, -0.075, 0.07), glove)
-	muzzles["smg"] = Vector3(0, 0.02, -0.37)
+	_vp(g, Vector3(0.07, 0.075, 0.34), Vector3(0, 0.02, -0.08), steel)
+	_vp(g, Vector3(0.06, 0.05, 0.26), Vector3(0, -0.035, -0.06), dark)
+	_vp(g, Vector3(0.03, 0.018, 0.28), Vector3(0, 0.067, -0.09), dark)
+	_vp(g, Vector3(0.05, 0.05, 0.14), Vector3(0, 0.02, -0.31), dark)
+	for k in 3:
+		_vp(g, Vector3(0.052, 0.012, 0.02), Vector3(0, 0.046, -0.27 - k * 0.035), Color(0.12, 0.12, 0.13))
+	_vp(g, Vector3(0.028, 0.028, 0.06), Vector3(0, 0.02, -0.4), dark)
+	_vp(g, Vector3(0.042, 0.18, 0.065), Vector3(0, -0.12, -0.13), dark, Vector3(-0.2, 0, 0))
+	_vp(g, Vector3(0.05, 0.12, 0.06), Vector3(0, -0.08, 0.05), poly, Vector3(0.25, 0, 0), false, "fabric")
+	for sx in [-0.02, 0.02]:
+		_vp(g, Vector3(0.008, 0.012, 0.2), Vector3(sx, -0.005, 0.18), dark)
+	_vp(g, Vector3(0.05, 0.06, 0.012), Vector3(0, -0.02, 0.28), dark)
+	_vm_arm(g, Vector3(0, -0.075, 0.07))
+	muzzles["smg"] = Vector3(0, 0.02, -0.44)
 
+	# Breacher shotgun
 	g = Node3D.new()
 	vm.add_child(g)
 	vm_guns["shotgun"] = g
-	_vp(g, Vector3(0.11, 0.11, 0.26), Vector3(0.02, -0.16, 0.26), sleeve, Vector3(0.45, 0, 0))
-	_vp(g, Vector3(0.06, 0.09, 0.25), Vector3(0, -0.03, 0.25), wood)
-	_vp(g, Vector3(0.07, 0.09, 0.2), Vector3(0, 0.02, 0.05), steel)
-	_vp(g, Vector3(0.035, 0.035, 0.5), Vector3(0, -0.005, -0.18), dark)
-	_vp(g, Vector3(0.04, 0.04, 0.6), Vector3(0, 0.04, -0.2), steel)
-	_vp(g, Vector3(0.065, 0.06, 0.16), Vector3(0, 0.0, -0.28), wood)
-	_vp(g, Vector3(0.11, 0.1, 0.4), Vector3(-0.1, -0.12, -0.08), sleeve, Vector3(0.2, 0.45, 0))
-	_vp(g, Vector3(0.08, 0.08, 0.1), Vector3(-0.01, -0.06, -0.28), glove)
-	_vp(g, Vector3(0.085, 0.1, 0.1), Vector3(0, -0.07, 0.13), glove)
-	muzzles["shotgun"] = Vector3(0, 0.04, -0.52)
+	_vp(g, Vector3(0.07, 0.09, 0.22), Vector3(0, 0.02, 0.05), steel)
+	for k in 3:
+		_vp(g, Vector3(0.014, 0.028, 0.05), Vector3(0.042, 0.01, 0.0 + k * 0.055), red, Vector3.ZERO, false, "fabric")
+		_vp(g, Vector3(0.015, 0.03, 0.012), Vector3(0.042, 0.01, 0.03 + k * 0.055), brass)
+	_vp(g, Vector3(0.06, 0.1, 0.27), Vector3(0, -0.035, 0.26), wood, Vector3(0.12, 0, 0), false, "desk")
+	_vp(g, Vector3(0.042, 0.042, 0.6), Vector3(0, 0.045, -0.2), dark)
+	_vp(g, Vector3(0.036, 0.036, 0.5), Vector3(0, -0.006, -0.17), dark)
+	_vp(g, Vector3(0.07, 0.065, 0.18), Vector3(0, 0.0, -0.28), wood, Vector3.ZERO, false, "desk")
+	_vp(g, Vector3(0.012, 0.012, 0.012), Vector3(0, 0.072, -0.49), brass)
+	_vp(g, Vector3(0.08, 0.08, 0.1), Vector3(-0.01, -0.06, -0.28), Color(0.36, 0.38, 0.34), Vector3.ZERO, false, "fabric")
+	_vp(g, Vector3(0.085, 0.085, 0.3), Vector3(-0.12, -0.15, -0.07), Color(0.34, 0.5, 0.52), Vector3(0.2, 0.45, 0), false, "fabric")
+	_vm_arm(g, Vector3(0, -0.07, 0.13))
+	muzzles["shotgun"] = Vector3(0, 0.045, -0.52)
 
-	# Kinetic Tether: squat emitter with two glowing coil rings
+	# Kinetic Tether: armoured emitter, glowing core, twin coil rings
 	g = Node3D.new()
 	vm.add_child(g)
 	vm_guns["tether"] = g
 	var coil := Color(0.3, 0.85, 0.75)
-	_vp(g, Vector3(0.11, 0.11, 0.26), Vector3(0.02, -0.16, 0.22), sleeve, Vector3(0.45, 0, 0))
-	_vp(g, Vector3(0.05, 0.12, 0.07), Vector3(0, -0.08, 0.06), dark, Vector3(0.25, 0, 0))
-	_vp(g, Vector3(0.13, 0.12, 0.28), Vector3(0, 0.02, -0.04), steel)
-	_vp(g, Vector3(0.08, 0.05, 0.24), Vector3(0, 0.1, -0.02), dark)
+	_vp(g, Vector3(0.05, 0.12, 0.07), Vector3(0, -0.08, 0.06), poly, Vector3(0.25, 0, 0), false, "fabric")
+	_vp(g, Vector3(0.13, 0.12, 0.28), Vector3(0, 0.02, -0.04), Color(0.72, 0.76, 0.8), Vector3.ZERO, false, "armor")
+	_vp(g, Vector3(0.09, 0.05, 0.22), Vector3(0, 0.1, -0.02), dark)
+	_vp(g, Vector3(0.03, 0.02, 0.14), Vector3(0.066, 0.03, -0.03), Color(0.4, 1.1, 0.95), Vector3.ZERO, true)
 	_vp(g, Vector3(0.06, 0.06, 0.12), Vector3(0, 0.02, -0.22), dark)
-	for rz in [-0.2, -0.27]:
-		_vp(g, Vector3(0.13, 0.018, 0.018), Vector3(0, 0.08, rz), coil, Vector3.ZERO, true)
-		_vp(g, Vector3(0.13, 0.018, 0.018), Vector3(0, -0.04, rz), coil, Vector3.ZERO, true)
-		_vp(g, Vector3(0.018, 0.12, 0.018), Vector3(0.056, 0.02, rz), coil, Vector3.ZERO, true)
-		_vp(g, Vector3(0.018, 0.12, 0.018), Vector3(-0.056, 0.02, rz), coil, Vector3.ZERO, true)
+	_vp(g, Vector3(0.02, 0.02, 0.2), Vector3(-0.05, -0.04, 0.05), Color(0.15, 0.15, 0.16), Vector3(0.3, 0, 0))
+	for rz in [-0.21, -0.28]:
+		_vp(g, Vector3(0.18, 0.022, 0.022), Vector3(0, 0.105, rz), coil, Vector3.ZERO, true)
+		_vp(g, Vector3(0.18, 0.022, 0.022), Vector3(0, -0.065, rz), coil, Vector3.ZERO, true)
+		_vp(g, Vector3(0.022, 0.17, 0.022), Vector3(0.08, 0.02, rz), coil, Vector3.ZERO, true)
+		_vp(g, Vector3(0.022, 0.17, 0.022), Vector3(-0.08, 0.02, rz), coil, Vector3.ZERO, true)
 	_vp(g, Vector3(0.035, 0.035, 0.035), Vector3(0, 0.02, -0.3), Color(0.6, 1.2, 1.1), Vector3.ZERO, true)
-	_vp(g, Vector3(0.085, 0.1, 0.1), Vector3(0, -0.075, 0.08), glove)
+	_vm_arm(g, Vector3(0, -0.075, 0.08))
 	muzzles["tether"] = Vector3(0, 0.02, -0.33)
-
-	beam = MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.035, 0.035, 1.0)
-	beam.mesh = bm
-	beam.material_override = TexGen.glow_mat(Color(0.45, 1.0, 0.9))
-	beam.top_level = true
-	beam.visible = false
-	add_child(beam)
-	hum = AudioStreamPlayer.new()
-	hum.stream = G.sfx.streams["tether_hum"]
-	hum.volume_db = -12.0
-	add_child(hum)
 
 	flash = MeshInstance3D.new()
 	var q := QuadMesh.new()
@@ -249,6 +263,20 @@ func _build_vm() -> void:
 	flash.material_override = fm
 	flash.visible = false
 	vm.add_child(flash)
+
+	beam = MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.035, 0.035, 1.0)
+	beam.mesh = bm
+	beam.material_override = TexGen.glow_mat(Color(0.45, 1.0, 0.9))
+	beam.top_level = true
+	beam.visible = false
+	add_child(beam)
+	hum = AudioStreamPlayer.new()
+	hum.stream = G.sfx.streams["tether_hum"]
+	hum.volume_db = -12.0
+	add_child(hum)
+
 
 
 func _show_weapon() -> void:
@@ -526,6 +554,10 @@ func _fire(w: Dictionary, d: Dictionary) -> void:
 			G.hud.hitmarker(kill_any, head_any)
 	if cur == "shotgun":
 		G.vibrate(30)
+	elif cur == "pistol" or cur == "smg":
+		var cb := cam.global_transform.basis
+		G.fx.shell(cam.global_position + cb.x * 0.16 - cb.y * 0.1 - cb.z * 0.3,
+			cb.x * randf_range(1.6, 2.4) + cb.y * randf_range(1.2, 2.0) + velocity * 0.8)
 
 
 func _throw() -> void:
@@ -817,7 +849,7 @@ func _process(dt: float) -> void:
 	if light_t <= 0.0:
 		light_t = 0.2
 		var lc: Color = G.level.sample_light(global_position)
-		lc = (lc * 1.2 + Color(0.35, 0.35, 0.35)) * 0.85
+		lc = (lc * 1.15 + Color(0.2, 0.2, 0.21)) * 0.85
 		for m in vm_mats:
 			if not m[2]:
 				(m[0] as ShaderMaterial).set_shader_parameter("tint", (m[1] as Color) * lc)

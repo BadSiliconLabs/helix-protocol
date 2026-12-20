@@ -70,6 +70,14 @@ const DEFS := {
 		],
 		"spawners": [],
 		"stations": [Vector2i(9, 27), Vector2i(34, 16), Vector2i(38, 10), Vector2i(42, 6)],
+		# mood lighting: cold lab, fluorescent offices, sodium warehouse, red emergency at the exit
+		"light_zones": [
+			[1, 17, 10, 28, Color(0.72, 0.88, 1.0)],
+			[1, 1, 18, 10, Color(0.9, 0.95, 0.82)],
+			[20, 14, 35, 28, Color(1.0, 0.68, 0.36)],
+			[41, 4, 46, 15, Color(1.0, 0.3, 0.24)],
+			[37, 16, 46, 24, Color(1.0, 0.3, 0.24)],
+		],
 		"genes": [Vector2i(6, 9), Vector2i(16, 2), Vector2i(25, 27), Vector2i(24, 10), Vector2i(45, 18), Vector2i(2, 18), Vector2i(30, 3)],
 		"free_helix": false,
 	},
@@ -110,6 +118,7 @@ const DEFS := {
 		"extra": [["saw", Vector2i(10, 6)], ["saw", Vector2i(11, 7)], ["saw", Vector2i(13, 7)]],
 		"checkpoints": [],
 		"stations": [Vector2i(20, 5)],
+		"light_zones": [[1, 1, 24, 9, Color(0.82, 0.92, 1.0)]],
 		"genes": [],
 		"free_helix": true,
 		"spawners": [

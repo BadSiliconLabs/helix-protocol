@@ -203,47 +203,79 @@ func release_all() -> void:
 	queue_redraw()
 
 
+const ICON_OF := {"fire": "fire", "fire_l": "fire", "jump": "jump", "reload": "reload", "switch": "swap",
+	"nade": "nade", "restart": "restart", "pause": "pause", "inv": "inv", "spawn": "spawn",
+	"ab_graft": "graft", "ab_lance": "lance", "ab_slow": "slow"}
+const USE_ICON := {"helix": "helix", "swap": "swap", "pickup": "hand", "store": "store", "stow": "store"}
+
+
 func _draw() -> void:
 	_layout()
-	var font := ThemeDB.fallback_font
-	var teal := Color(0.55, 0.95, 0.85)
-	var warn := Color(1.0, 0.45, 0.3)
-	# move stick
+	var font := Ui.font()
 	var s := get_viewport_rect().size
 	var sc := _k()
+	var pl := _player()
+	# move stick: pixel ring + knob
 	var jr := JOY_R * sc
 	var o := joy_origin if joy_id != -1 else Vector2(170 * sc, s.y - 170 * sc)
-	draw_circle(o, jr, Color(0, 0, 0, 0.22))
-	draw_arc(o, jr, 0, TAU, 48, Color(teal, 0.35), 3.0)
+	var ring := Ui.button_tex(jr, Ui.TEAL, false)
+	draw_texture_rect(ring, Rect2((o - ring.get_size() * Ui.P * 0.5).floor(), ring.get_size() * Ui.P), false, Color(1, 1, 1, 0.75))
 	var k := o
 	if joy_id != -1:
 		k = o + (joy_pos - joy_origin).limit_length(jr)
-	draw_circle(k, 34 * sc, Color(teal, 0.35))
+	var knob := Ui.button_tex(34 * sc, Ui.TEAL, true)
+	draw_texture_rect(knob, Rect2((k - knob.get_size() * Ui.P * 0.5).floor(), knob.get_size() * Ui.P), false, Color(1, 1, 1, 0.85))
 	# buttons
 	for bname in buttons:
 		var b: Array = buttons[bname]
-		var held := btn_ids.values().has(bname)
 		var c: Vector2 = b[0]
 		var r: float = b[1]
-		var col := warn if bname == "restart" and restart_armed > 0.0 else teal
-		if str(bname).begins_with("ab_"):
-			col = Color(0.75, 0.6, 1.0)
-		elif bname == "use":
-			col = Color(0.6, 1.0, 0.75)
-		var lit: bool = held or (bname == "ab_lance" and pl2_armed())
-		draw_circle(c, r, Color(col, 0.35) if lit else Color(0, 0, 0, 0.28))
-		draw_arc(c, r, 0, TAU, 40, Color(col, 0.55), 3.0)
-		# ability cooldown: dark wedge + shrinking ring
-		var pl2 := _player()
-		if pl2 and str(bname).begins_with("ab_"):
-			var aid := str(bname).substr(3)
-			var cdv: float = pl2.ability_cd.get(aid, 0.0)
+		var held := btn_ids.values().has(bname)
+		var col := Ui.TEAL
+		var bn := str(bname)
+		if bn.begins_with("ab_"):
+			col = Ui.VIOLET
+		elif bn == "use":
+			col = Ui.BONE
+		elif bn == "restart" and restart_armed > 0.0:
+			col = Ui.RED
+		elif bn == "nade":
+			col = Ui.AMBER
+		var lit: bool = held or (bn == "ab_lance" and pl2_armed())
+		var tex := Ui.button_tex(r, col, lit)
+		var tsz := tex.get_size() * Ui.P
+		draw_texture_rect(tex, Rect2((c - tsz * 0.5).floor(), tsz), false)
+		# icon
+		var iname: String = ICON_OF.get(bn, "")
+		if bn == "use" and pl:
+			iname = USE_ICON.get(pl.context, "hand")
+		if bn == "reload" and pl and pl.cur == "tether":
+			iname = "hand"
+		var label: String = b[2]
+		var iscale := 3 if r < 60 * sc else 4
+		if iname != "":
+			var it := Ui.icon(iname)
+			var isz := it.get_size() * iscale
+			var show_label := r >= 55 * sc or bn == "use"
+			var ip := (c - isz * 0.5 - Vector2(0, 10 if show_label else 0)).floor()
+			draw_texture_rect(it, Rect2(ip, isz), false, Color(col, 0.95))
+			if show_label:
+				draw_string(font, (c + Vector2(-r, 26)).floor(), label, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, Ui.XS, Color(Ui.BONE, 0.9))
+		else:
+			draw_string(font, (c + Vector2(-r, 6)).floor(), label, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, Ui.XS, Color(Ui.BONE, 0.9))
+		if bn == "nade" and pl:
+			draw_string(font, (c + Vector2(r * 0.25, r * 0.85)).floor(), str(pl.grenades), HORIZONTAL_ALIGNMENT_LEFT, -1, Ui.XS, Ui.AMBER)
+		if bn == "restart" and restart_armed > 0.0:
+			draw_string(font, (c + Vector2(-r, r + 18)).floor(), "SURE?", HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, Ui.XS, Ui.RED)
+		# ability cooldown: dim the button and draw a pixel ring that fills back up
+		if pl and bn.begins_with("ab_"):
+			var aid := bn.substr(3)
+			var cdv: float = pl.ability_cd.get(aid, 0.0)
 			var full := {"graft": 0.3, "lance": Player.LANCE_CD, "slow": Player.SLOW_CD}[aid] as float
 			if cdv > 0.0:
-				draw_circle(c, r, Color(0, 0, 0, 0.45))
-				draw_arc(c, r + 4.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - cdv / full), 32, Color(col, 0.9), 4.0)
-		var fs := int((22 if r > 60 * sc else 15) * sc)
-		if bname == "restart" or bname == "pause" or bname == "spawn" or bname == "inv":
-			fs = 15 if bname == "pause" else 12
-		var label: String = b[2]
-		draw_string(font, c + Vector2(-r, fs * 0.35), label, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, fs, Color(col, 0.9))
+				draw_texture_rect(Ui.button_tex(r, Color(0, 0, 0), true), Rect2((c - tsz * 0.5).floor(), tsz), false, Color(0, 0, 0, 0.55))
+				var steps := 24
+				var done := int(steps * (1.0 - cdv / full))
+				for i in done:
+					var aa := -PI * 0.5 + TAU * i / steps
+					draw_rect(Rect2((c + Vector2(cos(aa), sin(aa)) * (r + 6)).floor() - Vector2(2, 2), Vector2(4, 4)), col)

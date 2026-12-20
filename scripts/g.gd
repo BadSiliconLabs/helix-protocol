@@ -24,7 +24,7 @@ var god := false
 var inf_ammo := false
 var ai_off := false
 var settings := {"sens": 1.0, "res": 0.75, "fov": 80.0, "vol": 0.8,
-	"assist": 0.6, "ui": 1.0, "vibe": true, "fps": false}
+	"assist": 0.6, "ui": 1.0, "vibe": true, "fps": false, "music": 0.6}
 
 
 func _ready() -> void:

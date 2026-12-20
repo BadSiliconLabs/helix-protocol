@@ -10,6 +10,15 @@ var p3d: Array = []
 var i2d := 0
 var i3d := 0
 var amb: AudioStreamPlayer
+# --- music: ambient bed + a combat layer that fades in when you're hunted
+const MRATE := 16000
+const MLEN := 8.0
+var music_amb: AudioStreamPlayer
+var music_cbt: AudioStreamPlayer
+var music_ready := false
+var combat_mix := 0.0
+var threat_t := 0.0
+var _music_data: Array = []
 
 
 func _ready() -> void:
@@ -30,6 +39,131 @@ func _ready() -> void:
 	add_child(amb)
 	amb.play()
 	set_volume(float(G.settings.vol))
+	music_amb = AudioStreamPlayer.new()
+	music_cbt = AudioStreamPlayer.new()
+	add_child(music_amb)
+	add_child(music_cbt)
+	# synthesise off the main thread so startup isn't blocked
+	WorkerThreadPool.add_task(_build_music)
+
+
+func _build_music() -> void:
+	var pad := _music_pad()
+	var cbt := _music_combat()
+	_music_data = [pad, cbt]
+	call_deferred("_start_music")
+
+
+func _start_music() -> void:
+	music_amb.stream = _wav_rate(_music_data[0], MRATE, true)
+	music_cbt.stream = _wav_rate(_music_data[1], MRATE, true)
+	music_amb.play()
+	music_cbt.play()
+	music_ready = true
+	set_music_volume(float(G.settings.get("music", 0.6)))
+
+
+func set_music_volume(v: float) -> void:
+	if not music_ready:
+		return
+	music_amb.volume_db = linear_to_db(maxf(v * 0.55, 0.0001))
+	music_cbt.volume_db = linear_to_db(maxf(v * 0.7 * combat_mix, 0.0001))
+
+
+func _process(dt: float) -> void:
+	if not music_ready:
+		return
+	# threat: an alerted enemy near the player
+	var threat := false
+	if G.alive_player():
+		var pp: Vector3 = G.player.global_position
+		for e in G.enemies:
+			if is_instance_valid(e) and e.alive and e.alerted and e.global_position.distance_to(pp) < 35.0:
+				threat = true
+				break
+	threat_t = 4.0 if threat else maxf(0.0, threat_t - dt)
+	var target := 1.0 if threat_t > 0.0 else 0.0
+	combat_mix = move_toward(combat_mix, target, dt * (0.6 if target > combat_mix else 0.2))
+	set_music_volume(float(G.settings.get("music", 0.6)))
+
+
+## chord roots/tones for the 4-bar loop (Hz), quantised to whole cycles per loop
+const CHORDS := [[110.0, 130.81, 164.81], [87.31, 110.0, 130.81], [73.42, 87.31, 110.0], [82.41, 103.83, 123.47]]
+
+
+func _q(f: float) -> float:
+	return roundf(f * MLEN) / MLEN
+
+
+func _music_pad() -> PackedFloat32Array:
+	var n := int(MLEN * MRATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var bar := MLEN / 4.0
+	var lp := 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	for i in n:
+		var t := float(i) / MRATE
+		var v := 0.0
+		for k in 4:
+			# wrapped local time so the loop seam is continuous
+			var lt := fposmod(t - k * bar + 1.0, MLEN) - 1.0
+			if lt < -0.6 or lt > bar + 0.6:
+				continue
+			var env := smoothstep(-0.6, 0.4, lt) * (1.0 - smoothstep(bar - 0.2, bar + 0.6, lt))
+			var ch: Array = CHORDS[k]
+			for f0 in ch:
+				var f := _q(float(f0))
+				var f2 := _q(float(f0) * 1.006)
+				v += (fmod(t * f, 1.0) + fmod(t * f2, 1.0) - 1.0) * 0.16 * env
+			v += sin(TAU * _q(float(ch[0]) * 0.5) * t) * 0.32 * env
+		# soft chiptune arpeggio over the chords
+		var step := int(t * 4.0)
+		var st := t * 4.0 - step
+		var chord: Array = CHORDS[int(t / bar) % 4]
+		var af := _q(float(chord[step % 3]) * 4.0)
+		var sq := 1.0 if fmod(t * af, 1.0) < 0.5 else -1.0
+		v += sq * 0.05 * exp(-st * 5.0) * (0.6 + 0.4 * sin(TAU * t / MLEN))
+		lp += 0.22 * (v - lp)
+		out[i] = clampf(lp * 0.7, -1.0, 1.0)
+	return out
+
+
+func _music_combat() -> PackedFloat32Array:
+	var n := int(MLEN * MRATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var beat := 0.5
+	var bar := MLEN / 4.0
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / MRATE
+		var bt := fmod(t, beat)
+		var bi := int(t / beat)
+		var v := 0.0
+		# kick every beat
+		v += sin(TAU * (50.0 + 90.0 * exp(-bt * 30.0)) * bt) * exp(-bt * 9.0) * 0.55
+		# snare on 2 and 4
+		if bi % 2 == 1:
+			v += (randf() * 2.0 - 1.0) * exp(-bt * 16.0) * 0.32
+		# hats on 8ths
+		var ht := fmod(t, beat * 0.5)
+		v += (randf() * 2.0 - 1.0) * exp(-ht * 70.0) * 0.08
+		# driving bass, 8ths on the chord root
+		var chord: Array = CHORDS[int(t / bar) % 4]
+		var bf := _q(float(chord[0]))
+		var saw := fmod(t * bf, 1.0) * 2.0 - 1.0
+		lp += 0.08 * (saw - lp)
+		v += lp * 0.45 * (0.55 + 0.45 * exp(-ht * 8.0))
+		out[i] = clampf(v * 0.75, -1.0, 1.0)
+	return out
+
+
+func _wav_rate(samples: PackedFloat32Array, rate: int, loop: bool) -> AudioStreamWAV:
+	var w := _wav(samples, loop)
+	w.mix_rate = rate
+	return w
 
 
 func set_volume(v: float) -> void:

@@ -38,6 +38,8 @@ func setup(t: String, cell_center: Vector3, dir: Vector2i) -> void:
 	button.position = Vector3(0, 1.16, -0.05)
 	add_child(button)
 	var label := Label3D.new()
+	label.font = Ui.font()
+	label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	label.text = t.to_upper()
 	label.font_size = 96
 	label.pixel_size = 0.004
@@ -47,6 +49,8 @@ func setup(t: String, cell_center: Vector3, dir: Vector2i) -> void:
 	label.position = Vector3(0, 1.75, -0.1)
 	add_child(label)
 	var hint := Label3D.new()
+	hint.font = Ui.font()
+	hint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	hint.text = "SHOOT TO SPAWN"
 	hint.font_size = 32
 	hint.pixel_size = 0.004

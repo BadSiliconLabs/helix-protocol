@@ -30,6 +30,7 @@ var deaths := 0
 
 
 func _ready() -> void:
+	Ui.apply_theme(get_viewport())
 	G.main = self
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_input()
@@ -95,8 +96,42 @@ func _setup_env() -> void:
 	env.fog_light_color = Color(0.13, 0.14, 0.15)
 	env.fog_density = 0.018
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	# bloom on glowing things (lamps, visors, helix, beams)
+	env.glow_enabled = true
+	env.glow_intensity = 0.7
+	env.glow_strength = 1.0
+	env.glow_bloom = 0.0
+	env.glow_hdr_threshold = 0.85
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	we.environment = env
 	add_child(we)
+	# pixel-stepped vignette + film grain over the 3D view (under the HUD)
+	var fx_layer := CanvasLayer.new()
+	fx_layer.layer = 1
+	add_child(fx_layer)
+	var post := ColorRect.new()
+	post.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	post.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = """
+shader_type canvas_item;
+uniform float grain = 0.05;
+uniform float vig = 0.6;
+void fragment() {
+	vec2 uv = SCREEN_UV - 0.5;
+	uv.x *= SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x;
+	float d = floor(length(uv) * 28.0) / 28.0;
+	float v = smoothstep(0.42, 0.95, d) * vig;
+	vec2 cell = floor(FRAGCOORD.xy / 3.0);
+	float n = fract(sin(dot(cell + floor(TIME * 18.0) * 7.31, vec2(12.9898, 78.233))) * 43758.5453);
+	float a = v + grain * (1.0 - v);
+	COLOR = vec4(vec3(n) * grain * (1.0 - v) / max(a, 0.001), a);
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	post.material = mat
+	fx_layer.add_child(post)
 
 
 # ---------------------------------------------------------------- world ----
@@ -485,42 +520,81 @@ func _process(dt: float) -> void:
 			G.sfx.play("slowmo_out", null, -4.0, 0.0)
 			_end_slowmo()
 	if menu_layer.visible:
-		menu_title.position = Vector2(70, vs.y * 0.16)
-		menu_sub.position = Vector2(78, vs.y * 0.16 + 96)
-		menu_box.position = Vector2(64, vs.y - menu_box.size.y - 50)
-		level_box.position = Vector2(64, vs.y - level_box.size.y - 40)
+		var ty := floorf(vs.y * 0.08)
+		menu_title.position = Vector2(64, ty)
+		menu_sub.position = Vector2(64, ty + 84)
+		var tagn: Control = menu_layer.get_node("tag")
+		tagn.position = Vector2(68, ty + 172)
+		var logo: Control = menu_layer.get_node("logo")
+		logo.position = Vector2(64 + 5 * 60 + 20, ty + 10)
+		var vern: Control = menu_layer.get_node("ver")
+		vern.position = Vector2(vs.x - vern.size.x - 20, vs.y - 34)
+		menu_box.position = Vector2(64, floorf(vs.y - menu_box.size.y - 40))
+		level_box.position = Vector2(64, floorf(vs.y - level_box.size.y - 30))
 	if pause_layer.visible:
-		pause_box.position = Vector2(64, vs.y - pause_box.size.y - 50)
+		pause_box.position = Vector2(64, floorf(vs.y - pause_box.size.y - 40))
 	if opt_layer.visible:
-		opt_box.position = Vector2(70, maxf(20.0, (vs.y - opt_box.size.y) * 0.5))
+		var fr: Control = opt_layer.get_node("frame")
+		fr.position = Vector2(floorf((vs.x - fr.size.x) * 0.5), maxf(10.0, floorf((vs.y - fr.size.y) * 0.5)))
 
 
 # ---------------------------------------------------------------- menus ----
 
+class HelixLogo extends Control:
+	## spinning pixel DNA strand beside the title
+	var t := 0.0
+
+	func _process(dt: float) -> void:
+		t += dt
+		queue_redraw()
+
+	func _draw() -> void:
+		var cy := size.y * 0.5
+		for i in 22:
+			var x := float(i * 12)
+			var a := t * 1.8 + i * 0.45
+			var y1 := sin(a) * 30.0
+			var front := cos(a) > 0.0
+			var ca := Color(Ui.TEAL, 1.0 if front else 0.35)
+			var cb := Color(Ui.VIOLET, 0.35 if front else 1.0)
+			if i % 2 == 0:
+				var top := minf(y1, -y1)
+				draw_rect(Rect2(x + 1, cy + top, 3, absf(y1 * 2.0)), Color(Ui.MUTED, 0.3))
+			draw_rect(Rect2(Vector2(x, cy + y1 - 3).floor(), Vector2(6, 6)), ca)
+			draw_rect(Rect2(Vector2(x, cy - y1 - 3).floor(), Vector2(6, 6)), cb)
+
+
 func _menu_label(text: String, fsize: int, col: Color) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", fsize)
-	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
-	l.add_theme_constant_override("outline_size", 6)
-	return l
+	return Ui.label(text, fsize, col)
 
 
 func _shade(parent: Node) -> void:
 	var bg := ColorRect.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.0, 0.02, 0.03, 0.45)
+	bg.color = Color(0.0, 0.02, 0.03, 0.35)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(bg)
+	# darker band behind the menu column
+	var band := ColorRect.new()
+	band.color = Color(0.0, 0.03, 0.04, 0.55)
+	band.position = Vector2.ZERO
+	band.size = Vector2(640, 4000)
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(band)
+	var edge := ColorRect.new()
+	edge.color = Color(Ui.TEAL, 0.35)
+	edge.position = Vector2(640, 0)
+	edge.size = Vector2(3, 4000)
+	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(edge)
 
 
-func _button(box: VBoxContainer, text: String, cb: Callable) -> void:
-	var b := Button.new()
-	b.text = text
-	Hud.style_button(b, 30)
+func _button(box: VBoxContainer, text: String, cb: Callable, accent := Ui.TEAL) -> Button:
+	var b := Ui.make_button(text, accent, Ui.SM, 420)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.pressed.connect(cb)
 	box.add_child(b)
+	return b
 
 
 func _build_menu() -> void:
@@ -528,35 +602,46 @@ func _build_menu() -> void:
 	menu_layer.layer = 10
 	add_child(menu_layer)
 	_shade(menu_layer)
-	menu_title = _menu_label("HELIX PROTOCOL", 76, Color(0.88, 0.94, 0.92))
+	menu_title = _menu_label("HELIX", 80, Ui.TEAL)
 	menu_layer.add_child(menu_title)
-	menu_sub = _menu_label("MERIDIAN BIOLABS  //  SECTOR 7 CONTAINMENT", 20, Color(0.55, 0.95, 0.85))
+	menu_sub = _menu_label("PROTOCOL", 80, Ui.BONE)
 	menu_layer.add_child(menu_sub)
+	var tag := _menu_label("MERIDIAN BIOLABS  //  SECTOR 7 CONTAINMENT", Ui.XS, Ui.MUTED)
+	tag.name = "tag"
+	menu_layer.add_child(tag)
+	var logo := HelixLogo.new()
+	logo.name = "logo"
+	logo.size = Vector2(270, 90)
+	menu_layer.add_child(logo)
+	var ver := _menu_label("HELIX OS 2.0", Ui.XS, Color(Ui.MUTED, 0.6))
+	ver.name = "ver"
+	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()
+	menu_box.add_theme_constant_override("separation", 8)
 	menu_layer.add_child(menu_box)
 	_button(menu_box, "PLAY", _show_levels)
 	_button(menu_box, "OPTIONS", func(): _open_options("menu"))
 	if not OS.has_feature("ios") and not OS.has_feature("web"):
-		_button(menu_box, "QUIT", func(): get_tree().quit())
+		_button(menu_box, "QUIT", func(): get_tree().quit(), Ui.RED)
 	# level select
 	level_box = VBoxContainer.new()
 	level_box.visible = false
-	level_box.add_theme_constant_override("separation", 2)
+	level_box.add_theme_constant_override("separation", 6)
 	menu_layer.add_child(level_box)
-	level_box.add_child(_menu_label("SELECT LEVEL", 30, Color(0.88, 0.94, 0.92)))
+	level_box.add_child(_menu_label("SELECT LEVEL", Ui.MD, Ui.BONE))
 	for id in Levels.ORDER:
 		var d: Dictionary = Levels.DEFS[id]
-		var b := Button.new()
-		b.text = d.menu_name
+		var b := Ui.make_button(d.menu_name, Ui.VIOLET if d.sandbox else Ui.TEAL, Ui.SM, 560)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.name = "level_" + id
-		Hud.style_button(b, 28)
 		b.pressed.connect(func(): start_game(id))
 		level_box.add_child(b)
-		var bl := _menu_label("      " + str(d.blurb), 17, Color(0.55, 0.95, 0.85))
+		var bl := _menu_label("   " + str(d.blurb), Ui.XS, Ui.MUTED)
+		bl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		bl.custom_minimum_size = Vector2(560, 0)
 		level_box.add_child(bl)
-	var back := Button.new()
-	back.text = "BACK"
-	Hud.style_button(back, 24)
+	var back := Ui.make_button("BACK", Ui.BONE, Ui.SM, 200)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	back.pressed.connect(func():
 		level_box.visible = false
 		menu_box.visible = true)
@@ -574,32 +659,38 @@ func _build_pause() -> void:
 	pause_layer.visible = false
 	add_child(pause_layer)
 	_shade(pause_layer)
-	var t := _menu_label("PAUSED", 56, Color(0.88, 0.94, 0.92))
-	t.position = Vector2(70, 60)
+	var t := _menu_label("PAUSED", Ui.XL, Ui.BONE)
+	t.position = Vector2(64, 50)
 	pause_layer.add_child(t)
+	var st := _menu_label("HELIX OS  //  OVERLAY SUSPENDED", Ui.XS, Ui.MUTED)
+	st.position = Vector2(68, 124)
+	pause_layer.add_child(st)
 	pause_box = VBoxContainer.new()
+	pause_box.add_theme_constant_override("separation", 8)
 	pause_layer.add_child(pause_box)
 	_button(pause_box, "RESUME", toggle_pause)
 	_button(pause_box, "OPTIONS", func(): _open_options("pause"))
-	_button(pause_box, "RESTART LEVEL", func(): start_game())
-	_button(pause_box, "MAIN MENU", to_menu)
+	_button(pause_box, "RESTART LEVEL", func(): start_game(), Ui.AMBER)
+	_button(pause_box, "MAIN MENU", to_menu, Ui.RED)
 
 
 func _slider(label: String, key: String, lo: float, hi: float, step: float, apply: Callable) -> void:
 	var cell := VBoxContainer.new()
+	cell.add_theme_constant_override("separation", 2)
 	opt_grid.add_child(cell)
-	var l := _menu_label("", 20, Color(0.75, 0.88, 0.84))
+	var l := _menu_label("", Ui.XS, Ui.MUTED)
 	cell.add_child(l)
 	var s := HSlider.new()
 	s.min_value = lo
 	s.max_value = hi
 	s.step = step
 	s.value = float(G.settings[key])
-	s.custom_minimum_size = Vector2(380, 40)
+	s.custom_minimum_size = Vector2(400, 36)
 	s.focus_mode = Control.FOCUS_NONE
+	Ui.style_slider(s)
 	cell.add_child(s)
 	var refresh := func(v: float):
-		l.text = "%s:  %s" % [label, str(snappedf(v, step))]
+		l.text = "%s   %s" % [label, str(snappedf(v, step))]
 	refresh.call(s.value)
 	s.value_changed.connect(func(v: float):
 		G.settings[key] = v
@@ -614,16 +705,20 @@ func _build_options() -> void:
 	add_child(opt_layer)
 	var bg := ColorRect.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.0, 0.02, 0.03, 0.85)
+	bg.color = Color(0.0, 0.02, 0.03, 0.82)
 	opt_layer.add_child(bg)
+	var frame := PanelContainer.new()
+	frame.name = "frame"
+	frame.add_theme_stylebox_override("panel", Ui.frame(Ui.TEAL, Color(0.02, 0.06, 0.07, 0.92), 0.6, true, 16))
+	opt_layer.add_child(frame)
 	opt_box = VBoxContainer.new()
-	opt_box.add_theme_constant_override("separation", 6)
-	opt_layer.add_child(opt_box)
-	opt_box.add_child(_menu_label("OPTIONS", 40, Color(0.88, 0.94, 0.92)))
+	opt_box.add_theme_constant_override("separation", 10)
+	frame.add_child(opt_box)
+	opt_box.add_child(_menu_label("OPTIONS", Ui.MD, Ui.BONE))
 	opt_grid = GridContainer.new()
 	opt_grid.columns = 2
-	opt_grid.add_theme_constant_override("h_separation", 50)
-	opt_grid.add_theme_constant_override("v_separation", 8)
+	opt_grid.add_theme_constant_override("h_separation", 48)
+	opt_grid.add_theme_constant_override("v_separation", 10)
 	opt_box.add_child(opt_grid)
 	_slider("LOOK SENSITIVITY", "sens", 0.2, 3.0, 0.05, func(_v): pass)
 	_slider("FIELD OF VIEW", "fov", 60.0, 100.0, 1.0, func(v):
@@ -631,26 +726,24 @@ func _build_options() -> void:
 			G.player.cam.fov = v)
 	_slider("RENDER SCALE", "res", 0.4, 1.0, 0.05, func(v): get_viewport().scaling_3d_scale = v)
 	_slider("VOLUME", "vol", 0.0, 1.0, 0.05, func(v): G.sfx.set_volume(v))
+	_slider("MUSIC", "music", 0.0, 1.0, 0.05, func(v): G.sfx.set_music_volume(v))
 	_slider("AIM ASSIST (TOUCH)", "assist", 0.0, 1.0, 0.1, func(_v): pass)
 	_slider("BUTTON SIZE", "ui", 0.7, 1.4, 0.05, func(_v):
 		if hud and hud.touch:
 			hud.touch.queue_redraw())
 	_toggle("VIBRATION", "vibe")
 	_toggle("SHOW FPS", "fps")
-	_button(opt_box, "BACK", _close_options)
+	var back := Ui.make_button("BACK", Ui.BONE, Ui.SM, 240)
+	back.pressed.connect(_close_options)
+	opt_box.add_child(back)
 
 
 func _toggle(label: String, key: String) -> void:
 	var c := CheckButton.new()
 	c.text = label
 	c.button_pressed = bool(G.settings[key])
-	c.focus_mode = Control.FOCUS_NONE
-	c.add_theme_font_size_override("font_size", 20)
-	c.add_theme_color_override("font_color", Color(0.75, 0.88, 0.84))
-	c.add_theme_color_override("font_pressed_color", Hud.TEAL)
-	c.add_theme_color_override("font_hover_color", Color(1, 1, 1))
-	c.add_theme_color_override("font_hover_pressed_color", Hud.TEAL)
-	c.custom_minimum_size = Vector2(380, 44)
+	Ui.style_check(c)
+	c.custom_minimum_size = Vector2(400, 44)
 	c.toggled.connect(func(on: bool): G.settings[key] = on)
 	opt_grid.add_child(c)
 

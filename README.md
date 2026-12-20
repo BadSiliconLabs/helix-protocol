@@ -2,13 +2,38 @@
 
 An old-school, single player first-person shooter for mobile, built with **Godot 4**
 (native Android / iOS export). The look is a throwback to mid-2000s PC shooters:
-low-res pixel textures, baked lighting, boxy physics props, chunky HUD.
+pixel textures, baked lighting, bevelled physics props, and a pixel-art interface
+called **Helix OS** that feels like the hazard suit's own firmware.
 
 Everything is generated in code at startup: the level geometry, the lighting,
-all textures, every sound effect. There are no binary assets in the repo.
+all textures, every sound effect, the music and the pixel font. There are no
+binary assets in the repo.
 
-![Warehouse](docs/04_warehouse.png)
-![Courtyard firefight](docs/07_firing.png)
+![Main menu](docs/u1_menu.jpg)
+![HUD](docs/u5_hud.jpg)
+![Warehouse](docs/a3_warehouse.jpg)
+![Wardens and Husks](docs/a1_enemies.jpg)
+![Helix Sequencer](docs/u7_sequencer.jpg)
+
+## Look and feel (v2.0)
+
+- **Helix OS interface:** every screen (menus, level select, options, pause, death,
+  HUD, inventory, sequencer, sandbox fabricator, touch buttons) uses one pixel-art style:
+  a hand-made 5x7 pixel font rendered at integer scales, chamfered frames with corner
+  brackets, a teal / violet / amber palette and 30+ pixel icons. It boots with a short
+  firmware sequence, shows chapter titles, typewriter messages, a segmented health bar
+  with a live ECG trace, and glitches when you take damage.
+- **Textures:** 128px noise-based textures (concrete, tiles, metal, plating, crates,
+  fabric, skin, gunmetal...) with embossed detail, built in ~0.1 s and cached on disk.
+- **Models:** chamfered (bevelled) meshes for enemies, weapons, props, pickups and
+  stations. Wardens have plated armour, helmets with glowing visors, backpacks and
+  rifles; Husks have ribs, pustules, claws and torn clothes. New viewmodels with
+  gloved hands, shell casings ejected from the pistol and SMG.
+- **Lighting moods:** each area has its own light colour (cold lab, office
+  fluorescents, sodium warehouse, red emergency exit), subtle bloom and a pixel
+  vignette/film grain pass.
+- **Music:** procedural ambient pads that crossfade into a combat track when alerted
+  enemies are near (own volume slider in Options).
 
 ## The game
 
@@ -180,6 +205,7 @@ scripts/
   prop.gd              physics props (crates, barrels, furniture, junk) + impact damage
   ragdoll.gd           jointed ragdolls built from enemy models (+ ragdoll_part.gd)
   grenade.gd, door.gd, pickup.gd, fx.gd
+  ui.gd                Helix OS: pixel font, palette, frames, icons, button styles
   hud.gd, touch_controls.gd
 ```
 

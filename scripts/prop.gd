@@ -13,11 +13,11 @@ const KINDS := {
 	"cardboard": {"shape": "box", "size": Vector3(0.55, 0.42, 0.5), "mass": 3.0, "hp": 6.0,
 		"tex": "cardboard", "tint": Color(1, 1, 1), "mat": "soft", "breaks": true},
 	"block": {"shape": "box", "size": Vector3(0.4, 0.2, 0.2), "mass": 10.0, "hp": -1.0,
-		"tex": "concrete", "tint": Color(1.1, 1.1, 1.1), "mat": "concrete"},
+		"tex": "concrete", "tint": Color(1.25, 1.25, 1.25), "mat": "concrete"},
 	"can": {"shape": "cyl", "r": 0.12, "h": 0.26, "mass": 2.0, "hp": -1.0,
 		"tex": "paintcan", "tint": Color(1, 1, 1), "mat": "metal"},
 	"pipe": {"shape": "box", "size": Vector3(0.1, 0.1, 1.8), "mass": 7.0, "hp": -1.0,
-		"tex": "metal", "tint": Color(1.2, 1.1, 1.0), "mat": "metal"},
+		"tex": "gunmetal", "tint": Color(0.75, 0.7, 0.62), "mat": "metal"},
 	"cabinet": {"shape": "box", "size": Vector3(0.5, 1.3, 0.6), "mass": 55.0, "hp": -1.0,
 		"tex": "cabinet", "tint": Color(1, 1, 1), "mat": "metal"},
 	"saw": {"shape": "saw", "r": 0.36, "h": 0.05, "mass": 6.0, "hp": -1.0,
@@ -34,7 +34,7 @@ const KINDS := {
 			[Vector3(0.06, 0.42, 0.06), Vector3(0, 0.21, 0)],
 			[Vector3(0.5, 0.05, 0.08), Vector3(0, 0.03, 0)],
 			[Vector3(0.08, 0.05, 0.5), Vector3(0, 0.03, 0)]],
-		"mass": 8.0, "hp": -1.0, "tex": "grain", "tint": Color(0.25, 0.27, 0.3), "mat": "metal"},
+		"mass": 8.0, "hp": -1.0, "tex": "fabric", "tint": Color(0.36, 0.38, 0.44), "mat": "metal"},
 }
 
 var kind := "crate"
@@ -95,6 +95,20 @@ func setup(k: String, pos: Vector3) -> void:
 			mi.mesh = TexGen.cylinder(r, h, 12)
 			mi.material_override = mat
 			add_child(mi)
+			if k == "barrel":
+				# raised ribs + lid
+				var rib_mat := TexGen.lit_mat("gunmetal", Color(0.45, 0.12, 0.08))
+				for ry in [-0.33, 0.33]:
+					var rib := MeshInstance3D.new()
+					rib.mesh = TexGen.cylinder(r * 1.04, 0.045, 12)
+					rib.material_override = rib_mat
+					rib.position.y = ry
+					add_child(rib)
+				var lid := MeshInstance3D.new()
+				lid.mesh = TexGen.cylinder(r * 0.98, 0.03, 12)
+				lid.material_override = TexGen.lit_mat("gunmetal", Color(0.5, 0.5, 0.52))
+				lid.position.y = h * 0.5
+				add_child(lid)
 			bottom = h * 0.5
 			radius = Vector2(r * 2.0, h).length() * 0.5
 		"saw":
@@ -122,15 +136,39 @@ func setup(k: String, pos: Vector3) -> void:
 			for part in def.parts:
 				var ps: Vector3 = part[0]
 				var po: Vector3 = part[1]
-				_add_box(ps, po)
 				lo = lo.min(po - ps * 0.5)
 				hi = hi.max(po + ps * 0.5)
-			# centre the parts on the body origin so the centre of mass is sane
+			# centre the parts on the body origin so the centre of mass is sane;
+			# one collision shape per part, but all parts merged into ONE mesh
 			var c := (lo + hi) * 0.5
-			for ch in get_children():
-				(ch as Node3D).position -= c
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for part in def.parts:
+				var ps: Vector3 = part[0]
+				var po: Vector3 = (part[1] as Vector3) - c
+				var cs2 := CollisionShape3D.new()
+				var bs2 := BoxShape3D.new()
+				bs2.size = ps
+				cs2.shape = bs2
+				cs2.position = po
+				add_child(cs2)
+				st.append_from(TexGen.bevel_box(ps, minf(0.035, minf(ps.x, minf(ps.y, ps.z)) * 0.25), 2.0), 0, Transform3D(Basis(), po))
+			var pm_i := MeshInstance3D.new()
+			pm_i.mesh = st.commit()
+			pm_i.material_override = mat
+			pm_i.visibility_range_end = 40.0
+			add_child(pm_i)
 			bottom = c.y - lo.y
 			radius = (hi - lo).length() * 0.5
+	if k == "cabinet":
+		# drawer handles
+		var hm := TexGen.lit_mat("gunmetal", Color(0.75, 0.76, 0.78))
+		for dy in [0.38, 0.0, -0.38]:
+			var hd := MeshInstance3D.new()
+			hd.mesh = TexGen.bevel_box(Vector3(0.18, 0.04, 0.04), 0.01, 8.0)
+			hd.material_override = hm
+			hd.position = Vector3(0, dy, -0.31)
+			add_child(hd)
 	position = pos + Vector3(randf_range(-0.35, 0.35), bottom + 0.02, randf_range(-0.35, 0.35))
 	rotation.y = randf() * TAU if k != "crate" else randf_range(-0.4, 0.4)
 	if is_saw and randf() < 0.4:
@@ -147,9 +185,18 @@ func _add_box(s: Vector3, off: Vector3) -> void:
 	cs.position = off
 	add_child(cs)
 	var mi := MeshInstance3D.new()
-	mi.mesh = TexGen.box(s)
+	# crates keep full-face UVs (their texture has its own frame); the rest
+	# get chamfered edges with planar texturing
+	if kind == "crate":
+		mi.mesh = TexGen.box(s)
+	elif kind == "pipe":
+		mi.mesh = TexGen.cylinder(s.x * 0.55, s.z, 10)
+		mi.rotation.x = PI * 0.5
+	else:
+		mi.mesh = TexGen.bevel_box(s, minf(0.035, minf(s.x, minf(s.y, s.z)) * 0.25), 2.0)
 	mi.material_override = mat
 	mi.position = off
+	mi.visibility_range_end = 40.0
 	add_child(mi)
 
 
