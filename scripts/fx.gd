@@ -41,6 +41,7 @@ func _ready() -> void:
 		"fire": Color(1.0, 0.55, 0.15),
 		"dust": Color(0.5, 0.48, 0.44),
 		"brass": Color(0.95, 0.72, 0.3),
+		"trail": Color(0.5, 1.0, 0.92),
 	}
 	for k in defs:
 		var m := StandardMaterial3D.new()
@@ -48,7 +49,7 @@ func _ready() -> void:
 		m.albedo_color = defs[k]
 		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		m.billboard_keep_scale = true
-		if k == "fire" or k == "spark":
+		if k == "fire" or k == "spark" or k == "trail":
 			m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			m.albedo_texture = TexGen.tex("flash")
@@ -118,6 +119,11 @@ func debris(pos: Vector3, count: int) -> void:
 	for i in count:
 		spawn("debris", pos + _rv(0.3), _rv(3.0) + Vector3(0, 3.0, 0), randf_range(0.5, 0.9), randf_range(0.08, 0.2), 12.0)
 	spawn("dust", pos, Vector3(0, 0.5, 0), 0.7, 0.5, 0.0, 1.5)
+
+
+## Streak behind something the tether launched.
+func trail(pos: Vector3) -> void:
+	spawn("trail", pos, Vector3.ZERO, 0.22, 0.13)
 
 
 ## Ejected shell casing.

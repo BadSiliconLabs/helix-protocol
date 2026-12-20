@@ -14,7 +14,7 @@ const DEFS := {
 	"slow": {"name": "REFLEX OVERCLOCK", "active": true, "button": "SLOW", "key": "C", "stack": 1,
 		"desc": "Adrenal burst: the world crawls at 1/5 speed for 7 s while you move and shoot at full speed."},
 	"storage": {"name": "STORAGE GLAND", "active": false, "stack": 2,
-		"desc": "Grow an extra carrying organ: +1 inventory slot."},
+		"desc": "Grow an extra carrying organ: the tether holds one more object in orbit."},
 	"double_jump": {"name": "SPRING TENDONS", "active": false, "stack": 1,
 		"desc": "Jump again in mid-air."},
 	"high_jump": {"name": "HOLLOW BONES", "active": false, "stack": 1,
@@ -33,10 +33,24 @@ const DEFS := {
 		"desc": "Suit charge cap 150 and 20% less damage taken."},
 	"adrenal": {"name": "ADRENAL GLAND", "active": false, "stack": 1,
 		"desc": "Sprint faster and reload 30% quicker."},
+	# --- Kinetic Tether mutations
+	"overcharge": {"name": "OVERCHARGE", "active": false, "stack": 1,
+		"desc": "Hold FIRE on a held object to charge the tether: release to launch it up to twice as fast."},
+	"barrage": {"name": "BARRAGE", "active": true, "button": "BARRAGE", "key": "X", "stack": 1,
+		"desc": "Fire everything the tether holds at the crosshair, one after another. 6 s to recharge."},
+	"recall": {"name": "RECALL", "active": false, "stack": 1,
+		"desc": "Launched objects fly back into your orbit after they hit (if there's room)."},
+	"kinetic_shield": {"name": "KINETIC SHIELD", "active": false, "stack": 1,
+		"desc": "Objects in your orbit swat enemy bullets out of the air: the more you hold, the safer you are."},
+	"repulse": {"name": "REPULSE", "active": true, "button": "REPULSE", "key": "Z", "stack": 1,
+		"desc": "A kinetic shockwave hurls everything around you away and knocks enemies flat. 8 s to recharge."},
 }
 
 const ORDER := ["graft", "lance", "slow", "storage", "double_jump", "high_jump", "echo",
-	"second_heart", "toxic", "pheromone", "regen", "chitin", "adrenal"]
+	"second_heart", "toxic", "pheromone", "regen", "chitin", "adrenal",
+	"overcharge", "barrage", "recall", "kinetic_shield", "repulse"]
+## the active ones, in on-screen button order
+const ACTIVE := ["graft", "lance", "slow", "barrage", "repulse"]
 
 const BASE_COST := 3
 const COST_STEP := 2

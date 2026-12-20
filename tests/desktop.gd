@@ -46,32 +46,51 @@ func _ready() -> void:
 	var p: Player = G.player
 	p.switch_t = 0.0
 	ok(p.inv.size() >= 4, "sandbox gives 4 weapons (%s)" % str(p.inv))
-	# number keys pick slots
+	# number keys pick weapons
+	var W := Player.ORDER
 	await key(KEY_3)
 	await wait(0.4)
-	ok(p.cur == p.inv[2], "key 3 selects slot 3 (%s)" % p.cur)
+	ok(p.cur == W[2], "key 3 selects weapon 3 (%s)" % p.cur)
 	await key(KEY_1)
 	await wait(0.4)
-	ok(p.cur == p.inv[0], "key 1 selects slot 1")
-	# wheel: up = next, down = previous, wraps within slots 1-4
+	ok(p.cur == W[0], "key 1 selects weapon 1")
+	# wheel with nothing held: up = next weapon, down = previous, wraps
 	await wheel(true)
 	await wait(0.4)
-	ok(p.cur == p.inv[1], "wheel up -> next weapon (%s)" % p.cur)
+	ok(p.cur == W[1], "wheel up -> next weapon (%s)" % p.cur)
 	await wheel(false)
 	await wait(0.4)
-	ok(p.cur == p.inv[0], "wheel down -> previous weapon (%s)" % p.cur)
+	ok(p.cur == W[0], "wheel down -> previous weapon (%s)" % p.cur)
 	await wheel(false)
 	await wait(0.4)
-	ok(p.cur == p.inv[3], "wheel down from slot 1 wraps to slot 4 (%s)" % p.cur)
-	# an object in slot 5 is not reached by the wheel
-	p.inv.append("obj:can")
-	await wheel(true)
+	ok(p.cur == W[3], "wheel down from weapon 1 wraps to weapon 4 (%s)" % p.cur)
+	# Q always switches weapons
+	await key(KEY_Q)
 	await wait(0.4)
-	ok(p.cur == p.inv[0] and p.item_out < 0, "wheel skips slot 5+ (%s, item_out %d)" % [p.cur, p.item_out])
-	await key(KEY_5)
+	ok(p.cur == W[0], "Q -> next weapon (%s)" % p.cur)
+	# with the tether out and 2+ things held, the wheel cycles the orbit
+	p._select("tether")
+	await wait(0.5)
+	var fw := -p.global_transform.basis.z
+	var held_things: Array = []
+	for k in 2:
+		var pr := Prop.new()
+		G.main.world.add_child(pr)
+		pr.setup("block", p.global_position + fw * 1.5 + Vector3(0, 0.5 + k * 0.3, 0))
+		held_things.append(pr)
+	await get_tree().physics_frame
+	p._take(held_things[0], true)
+	p._take(held_things[1], true)
 	await wait(0.3)
-	ok(p.item_out == 4, "key 5 takes out the object in slot 5")
-	p._stow()
+	var front := p.held_body
+	await wheel(true)
+	await wait(0.2)
+	ok(p.cur == "tether" and p.held_body != front and p.held_count() == 2, "tether + 2 held: the wheel cycles the orbit, not weapons")
+	p.release_all()
+	for pr in held_things:
+		pr.queue_free()
+	p._select("pistol")
+	await wait(0.4)
 	# ctrl crouches, doesn't fire
 	var mag: int = p.weapons[p.cur].mag
 	Input.action_press("crouch")

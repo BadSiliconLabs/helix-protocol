@@ -81,6 +81,15 @@ evac lift.
   limited by it**: a Warden without its gun arm drops the gun and brawls, a one-armed Warden aims
   badly, Husks lose claw damage, and anything missing a leg drops to the floor and crawls.
   Stumps bleed, cut limbs fly off as physics gibs, and blades can also cut limbs off ragdolls.
+- **The Kinetic Tether is the star (v2.4):** it holds several objects at once. The one in
+  front fires on FIRE; the others orbit behind and beside you as real physics objects (that
+  orbit *is* your object inventory). GRAB adds what you aim at, E pulls small things in even
+  with a gun out, the mouse wheel / ORBIT button cycles which one is in front. 3 at first,
+  +1 per Storage Gland. Launches are faster (pipes 55 m/s), leave streaks, and kills freeze
+  the frame for a split second. Weapons have their own bar (1-4, Q).
+- **Tether mutations:** Overcharge (hold FIRE to charge a launch), Barrage (X: fire the whole
+  orbit), Recall (launched things fly back into orbit), Kinetic Shield (orbiting objects
+  block bullets), Repulse (Z: shockwave).
 - **Pipe spears:** launch a pipe with the tether and it flies point-first: it runs an enemy
   through and nails the body to the wall or floor it hits (grab the pipe to pull it out).
   Sawblades are carried and thrown square to your view, so you can angle them.
@@ -182,13 +191,13 @@ another one is mostly drawing a new map.
 | Left click | Fire |
 | Space / Shift / Ctrl | Jump / sprint / crouch (hold) |
 | R | Reload |
-| Mouse wheel up / down, Q | Next / previous weapon (cycles slots 1-4) |
-| 1 - 8 | Select inventory slot 1 - 8 (slots 5-8 only by number) |
+| Mouse wheel | Cycle the tether's orbit (or weapons when there's nothing to cycle) |
+| Q / 1 - 4 | Next weapon / pick a weapon |
 | Tab (or I) | Inventory |
 | E | Sequence / swap / pick up / store |
 | G | Throw a grenade |
 | T or right click | Grab with the tether |
-| F / V / C | Abilities: Graft / Lance / Overclock (shown bottom right with their keys) |
+| F / V / C / X / Z | Abilities: Graft / Lance / Overclock / Barrage / Repulse |
 | L | Flashlight |
 | B | Spawn menu (sandbox) |
 | Esc | Pause |

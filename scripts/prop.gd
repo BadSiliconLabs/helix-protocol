@@ -47,6 +47,8 @@ var lit_mats: Array = []
 var cur_layer := 0
 # pipes thrown by the tether fly point-first and nail bodies to things
 var spear_t := 0.0
+## streak + kill feedback after being launched by the tether
+var trail_t := 0.0
 var spear_vel := Vector3.ZERO
 var pinned: RigidBody3D
 var pin_rel := Transform3D()
@@ -287,6 +289,10 @@ func _physics_process(dt: float) -> void:
 	snd_cd -= dt
 	if kind == "pipe":
 		_spear_update(dt)
+	if trail_t > 0.0:
+		trail_t -= dt
+		if linear_velocity.length() > 9.0 and not held:
+			G.fx.trail(global_position)
 	if not leaks.is_empty() and paint > 0.0:
 		_leak(dt)
 	if is_saw and saw_fly_t > 0.0:
@@ -378,9 +384,12 @@ func _on_body_entered(body: Node) -> void:
 	# thrown objects hurt enemies
 	if body is Enemy and last_speed > 6.0:
 		var e: Enemy = body
+		var was := e.alive
 		var dmg := minf(mass * (last_speed - 5.0) * 0.35, 160.0)
 		e.take_damage(dmg, e.global_position + Vector3(0, 1.1, 0), linear_velocity.normalized())
 		linear_velocity *= 0.5
+		if was and not e.alive and trail_t > 0.0:
+			_kill_juice()
 	# a thrown paint can (or one hit by something thrown) bursts
 	if kind == "can" and impact > 7.5 and not held:
 		var pv := linear_velocity if last_speed >= other_speed else (body as RigidBody3D).linear_velocity
@@ -574,8 +583,11 @@ func _spear_hit(body: Node) -> bool:
 		var e: Enemy = body
 		if not e.alive:
 			return true
+		var was := e.alive
 		e.take_damage(200.0, tip, dir)
 		G.fx.blood(tip, -dir, e.kind == "husk")
+		if was and not e.alive:
+			_kill_juice(0.09)
 		G.sfx.play("gib", tip, 0.0, 0.1)
 		if not e.alive and e.ragdoll and pinned == null:
 			_pin_ragdoll(e.ragdoll, tip)
@@ -665,3 +677,13 @@ func load_tag(tag: String) -> void:
 		if paint_mats.size() >= 2:
 			TexGen.set_tint(paint_mats[0], paint_col)
 			TexGen.set_tint(paint_mats[1], paint_col * 0.9)
+
+
+## A launched object just killed something: freeze-frame, shake, hit marker.
+func _kill_juice(secs := 0.06) -> void:
+	G.main.hitstop(secs)
+	if G.hud:
+		G.hud.hitmarker(true, false)
+	if G.alive_player():
+		G.player.shake = minf(1.0, G.player.shake + 0.25)
+		G.vibrate(45)

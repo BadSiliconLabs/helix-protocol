@@ -81,10 +81,14 @@ func _setup_input() -> void:
 	_add_action("flashlight", [KEY_L])
 	_add_action("fire", [], MOUSE_BUTTON_LEFT)
 	_add_action("crouch", [KEY_CTRL])
-	_add_action("next_weapon", [KEY_Q], MOUSE_BUTTON_WHEEL_UP)
-	_add_action("prev_weapon", [], MOUSE_BUTTON_WHEEL_DOWN)
-	# number keys pick inventory slots 1..8
-	for i in 8:
+	_add_action("next_weapon", [KEY_Q])
+	# the wheel cycles the tether's orbit (or weapons when there's nothing to cycle)
+	_add_action("wheel_up", [], MOUSE_BUTTON_WHEEL_UP)
+	_add_action("wheel_down", [], MOUSE_BUTTON_WHEEL_DOWN)
+	_add_action("ability_barrage", [KEY_X])
+	_add_action("ability_repulse", [KEY_Z])
+	# number keys pick weapons 1..4
+	for i in 4:
 		_add_action("slot%d" % (i + 1), [KEY_1 + i])
 	_add_action("pause", [KEY_ESCAPE, KEY_P])
 
@@ -240,6 +244,17 @@ func start_slowmo(secs: float) -> void:
 	Engine.time_scale = 0.2
 	AudioServer.playback_speed_scale = 0.5
 	G.sfx.play("slowmo_in", null, -2.0, 0.0)
+
+
+## Hitstop: a split-second freeze on a big hit, so kills land with weight.
+var hitstop_t := 0.0
+
+
+func hitstop(secs: float) -> void:
+	if slow_real_t > 0.0 or get_tree().paused or hitstop_t > 0.0:
+		return
+	hitstop_t = secs
+	Engine.time_scale = 0.06
 
 
 func _end_slowmo() -> void:
@@ -516,6 +531,11 @@ func _process(dt: float) -> void:
 		menu_cam.look_at(MENU_CENTER + Vector3(0, 1.8, 0))
 	if state == "play" and not get_tree().paused:
 		play_time += dt
+	if hitstop_t > 0.0:
+		hitstop_t -= dt / Engine.time_scale
+		if hitstop_t <= 0.0:
+			hitstop_t = 0.0
+			Engine.time_scale = 0.2 if slow_real_t > 0.0 else 1.0
 	if slow_real_t > 0.0 and not get_tree().paused:
 		slow_real_t -= dt / Engine.time_scale
 		if slow_real_t <= 0.0:
@@ -615,7 +635,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 2.3.3", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 2.4", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()

@@ -53,15 +53,19 @@ func _layout() -> void:
 		buttons["spawn"] = [Vector2(s.x - 305, 50), 34.0, "SPAWN"]
 	# active mutations get their own buttons
 	if pl:
-		var slots_pos := [Vector2(s.x - 330 * k, s.y - 345 * k), Vector2(s.x - 450 * k, s.y - 300 * k), Vector2(s.x - 455 * k, s.y - 180 * k)]
+		var slots_pos := [Vector2(s.x - 330 * k, s.y - 345 * k), Vector2(s.x - 450 * k, s.y - 300 * k), Vector2(s.x - 455 * k, s.y - 180 * k),
+			Vector2(s.x - 570 * k, s.y - 250 * k), Vector2(s.x - 560 * k, s.y - 370 * k)]
 		var n := 0
-		for id in ["graft", "lance", "slow"]:
+		# the tether's orbit: cycle which object is in front
+		if pl.powered() and pl.held_count() >= 2:
+			buttons["orbit"] = [Vector2(s.x - 210 * k, s.y - 470 * k), 40.0 * k, "ORBIT"]
+		for id in Mutations.ACTIVE:
 			if pl.has_mut(id):
 				buttons["ab_" + id] = [slots_pos[n], 42.0 * k, str(Mutations.DEFS[id].button)]
 				n += 1
 		# context button: sequence at a Helix station / swap weapons
 		if pl.context != "":
-			buttons["use"] = [Vector2(s.x * 0.5, s.y - 150), 58.0 * k, {"helix": "SEQUENCE", "swap": "SWAP", "store": "STORE", "pickup": "PICK UP", "stow": "PUT AWAY"}.get(pl.context, "USE")]
+			buttons["use"] = [Vector2(s.x * 0.5, s.y - 150), 58.0 * k, {"helix": "SEQUENCE", "orbit": "ORBIT", "pickup": "PICK UP", "putdown": "PUT DOWN"}.get(pl.context, "USE")]
 
 
 func _reload_label(pl: Player) -> String:
@@ -156,7 +160,10 @@ func _down(i: int, p: Vector2) -> void:
 					if pl:
 						pl.toggle_flashlight()
 						queue_redraw()
-				"ab_graft", "ab_lance", "ab_slow":
+				"orbit":
+					if pl:
+						pl.want_cycle = true
+				"ab_graft", "ab_lance", "ab_slow", "ab_barrage", "ab_repulse":
 					if pl:
 						pl.want_ability = str(bname).substr(3)
 			return
@@ -210,8 +217,9 @@ func release_all() -> void:
 
 const ICON_OF := {"fire": "fire", "fire_l": "fire", "jump": "jump", "reload": "reload", "switch": "swap",
 	"nade": "nade", "restart": "restart", "pause": "pause", "inv": "inv", "spawn": "spawn", "light": "flashlight",
-	"ab_graft": "graft", "ab_lance": "lance", "ab_slow": "slow"}
-const USE_ICON := {"helix": "helix", "swap": "swap", "pickup": "hand", "store": "store", "stow": "store"}
+	"ab_graft": "graft", "ab_lance": "lance", "ab_slow": "slow", "ab_barrage": "barrage", "ab_repulse": "repulse",
+	"orbit": "orbit"}
+const USE_ICON := {"helix": "helix", "orbit": "grabber", "pickup": "hand", "putdown": "store"}
 
 
 func _draw() -> void:
@@ -276,7 +284,8 @@ func _draw() -> void:
 		if pl and bn.begins_with("ab_"):
 			var aid := bn.substr(3)
 			var cdv: float = pl.ability_cd.get(aid, 0.0)
-			var full := {"graft": 0.3, "lance": Player.LANCE_CD, "slow": Player.SLOW_CD}[aid] as float
+			var full := {"graft": 0.3, "lance": Player.LANCE_CD, "slow": Player.SLOW_CD,
+				"barrage": Player.BARRAGE_CD, "repulse": Player.REPULSE_CD}[aid] as float
 			if cdv > 0.0:
 				draw_texture_rect(Ui.button_tex(r, Color(0, 0, 0), true), Rect2((c - tsz * 0.5).floor(), tsz), false, Color(0, 0, 0, 0.55))
 				var steps := 24

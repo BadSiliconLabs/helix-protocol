@@ -275,13 +275,13 @@ func _paint(c: CanvasItem) -> void:
 	var small := "" if p.cur == "tether" else "/ " + str(w.reserve)
 	var wicon: String = p.cur
 	var big_col := Ui.RED if (int(w.mag) == 0 and p.cur != "tether") else Ui.BONE
-	if p.hand_carry and is_instance_valid(p.held_body):
+	if p.held_body != null and is_instance_valid(p.held_body) and (p.hand_carry or p.cur == "tether"):
 		var hb = p.held_body
-		wname = "BODY" if hb is RagdollPart else ("GRENADE" if hb is Grenade else str(Player.STORABLE.get(hb.kind, str(hb.kind).to_upper())))
+		wname = p.item_name(hb) + ("" if p.hand_carry else "   ORBIT %d/%d" % [p.held_count(), p.orbit_cap])
 		big = "--"
-		small = "FIRE: LAUNCH" if p.can_launch() else "FIRE: SET DOWN"
-		wicon = str(hb.kind) if hb is Prop and Ui.ICONS.has(hb.kind) else "hand"
-		big_col = Ui.VIOLET if p.can_launch() else Ui.MUTED
+		small = "FIRE: SET DOWN" if p.hand_carry else ("HOLD FIRE: CHARGE" if p.has_mut("overcharge") else "FIRE: LAUNCH")
+		wicon = str(hb.get("kind")) if hb is Prop and Ui.ICONS.has(str(hb.get("kind"))) else "hand"
+		big_col = Ui.MUTED if p.hand_carry else Ui.VIOLET
 	_txt(c, wr.position + Vector2(18, 26), wname, Ui.XS, Ui.MUTED)
 	_txt(c, wr.position + Vector2(18, 78), big, Ui.LG, big_col)
 	_txt(c, wr.position + Vector2(36 + 30.0 * big.length(), 78), small, Ui.SM if small.length() < 9 else Ui.XS, Ui.TEAL)
@@ -291,36 +291,49 @@ func _paint(c: CanvasItem) -> void:
 	# --- active abilities (keyboard play: touch screens have buttons for them)
 	if not touch_mode:
 		_paint_abilities(c, p, wr)
-	# --- inventory strip
-	var slot_w := 62.0
-	var strip_w := p.slots * (slot_w + 6.0)
+	# --- weapon bar (keys 1-4) + the tether's orbit (front object first)
+	var slot_w := 54.0
+	var owned := p.owned_weapons()
+	var n_orb := p.orbit_cap if p.tether_owned() else 0
+	var strip_w := Player.ORDER.size() * (slot_w + 6.0) + (n_orb * 42.0 + 18.0 if n_orb > 0 else 0.0)
 	var sp := Vector2(floorf((vs.x - strip_w) * 0.5), (vit.end.y + 10.0) if touch_mode else (vs.y - 64.0))
-	for i in p.slots:
+	for i in Player.ORDER.size():
+		var k: String = Player.ORDER[i]
 		var r := Rect2(sp + Vector2(i * (slot_w + 6.0), 0), Vector2(slot_w, 44))
-		var filled := i < p.inv.size()
-		var e: String = p.inv[i] if filled else ""
-		var active := filled and (i == p.item_out or (p.item_out < 0 and e == p.cur and not p.hand_carry))
-		var acc := Ui.VIOLET if (filled and p.is_obj(e)) else Ui.TEAL
-		c.draw_rect(r, Color(0.02, 0.07, 0.08, 0.75 if filled else 0.4))
-		c.draw_rect(r, Color(acc, 0.9 if active else (0.35 if filled else 0.15)), false, 3.0 if active else 2.0)
-		if filled:
-			var ic := p.obj_kind(e) if p.is_obj(e) else e
-			_icon(c, ic, r.position + Vector2(7, 9), 3, Color(acc, 1.0 if active else 0.6))
-		_txt(c, r.position + Vector2(5, 15), str(i + 1), Ui.XS, Color(Ui.MUTED, 0.6))
+		var has: bool = owned.has(k)
+		var active := has and k == p.cur and not p.hand_carry
+		c.draw_rect(r, Color(0.02, 0.07, 0.08, 0.75 if has else 0.35))
+		c.draw_rect(r, Color(Ui.TEAL, 0.9 if active else (0.35 if has else 0.12)), false, 3.0 if active else 2.0)
+		if has:
+			_icon(c, k, r.position + Vector2(5, 9), 3, Color(Ui.TEAL, 1.0 if active else 0.55))
+		_txt(c, r.position + Vector2(4, 15), str(i + 1), Ui.XS, Color(Ui.MUTED, 0.6))
+	if n_orb > 0:
+		var ox := sp.x + Player.ORDER.size() * (slot_w + 6.0) + 12.0
+		var things: Array = []
+		if p.held_body and not p.hand_carry:
+			things.append(p.held_body)
+		things.append_array(p.orbit)
+		for i in n_orb:
+			var r := Rect2(Vector2(ox + i * 42.0, sp.y + 4), Vector2(36, 36))
+			var b = things[i] if i < things.size() else null
+			var front: bool = b != null and b == p.held_body
+			c.draw_rect(r, Color(0.04, 0.02, 0.08, 0.75 if b else 0.3))
+			c.draw_rect(r, Color(Ui.VIOLET, 0.95 if front else (0.45 if b else 0.15)), false, 3.0 if front else 2.0)
+			if b and is_instance_valid(b):
+				var kk := str(b.get("kind")) if b is Prop else "hand"
+				_icon(c, kk if Ui.ICONS.has(kk) else "hand", r.position + Vector2(2, 6), 2, Color(Ui.VIOLET, 1.0 if front else 0.6))
 	# --- prompts and messages
 	if not touch_mode and p.context != "" and is_instance_valid(p.context_target) and overlay == null:
 		var ptxt := "[E]  "
 		match p.context:
 			"helix":
 				ptxt += "SEQUENCE DNA"
-			"swap":
-				ptxt += "SWAP FOR " + str(Player.WDEF[p.context_target.kind].name)
-			"store":
-				ptxt += "STORE " + str(Player.STORABLE.get(p.context_target.kind, ""))
+			"orbit":
+				ptxt += "PULL INTO ORBIT: " + p.item_name(p.context_target)
 			"pickup":
-				ptxt += "PICK UP " + str(Player.STORABLE.get(p.context_target.kind, ""))
-			"stow":
-				ptxt += "PUT AWAY"
+				ptxt += "PICK UP " + p.item_name(p.context_target)
+			"putdown":
+				ptxt += "PUT DOWN"
 		var tw := ptxt.length() * 18.0 + 40.0
 		var pr := Rect2(Vector2(floorf((vs.x - tw) * 0.5), floorf(vs.y * 0.62)), Vector2(tw, 44))
 		c.draw_style_box(Ui.frame(Ui.BONE, Color(0.02, 0.07, 0.08, 0.85), 0.5, true, 6), pr)
@@ -357,7 +370,7 @@ func _paint(c: CanvasItem) -> void:
 ## a cooldown bar; the Lance chip lights up while it's armed.
 func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 	var ids: Array = []
-	for id in ["graft", "lance", "slow"]:
+	for id in Mutations.ACTIVE:
 		if p.has_mut(id):
 			ids.append(id)
 	if ids.is_empty():
@@ -370,7 +383,8 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 		var id: String = ids[i]
 		var r := Rect2(Vector2(x0 + i * (cw + gap), wr.position.y - ch - 10.0), Vector2(cw, ch))
 		var cd: float = p.ability_cd.get(id, 0.0)
-		var full: float = {"graft": 0.3, "lance": Player.LANCE_CD, "slow": Player.SLOW_CD}[id]
+		var full: float = {"graft": 0.3, "lance": Player.LANCE_CD, "slow": Player.SLOW_CD,
+			"barrage": Player.BARRAGE_CD, "repulse": Player.REPULSE_CD}[id]
 		var ready := cd <= 0.0
 		var armed := id == "lance" and p.lance_armed
 		var active := id == "slow" and Engine.time_scale < 1.0
@@ -393,7 +407,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 2.3.3", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 2.4", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)
@@ -445,6 +459,18 @@ func _paint_crosshair(c: CanvasItem, vs: Vector2, p: Player) -> void:
 			for i in n:
 				var q := ct + (dv as Vector2) * (8 + i * 3)
 				c.draw_rect(Rect2(q - Vector2(1, 1), Vector2(4, 4)), hc)
+	# tether: how much it holds (pips under the crosshair) and the charge ring
+	if p.tether_owned() and p.held_count() > 0 and (p.powered() or p.held_count() > 0):
+		var hc := p.held_count()
+		for i in p.orbit_cap:
+			var q := ct + Vector2((i - (p.orbit_cap - 1) * 0.5) * 8.0 - 2.0, 22.0)
+			c.draw_rect(Rect2(q.floor(), Vector2(5, 5)), Color(Ui.VIOLET, 0.9 if i < hc else 0.2))
+	if p.charge > 0.0:
+		var steps := 28
+		var done := int(steps * p.charge)
+		for i in done:
+			var aa := -PI * 0.5 + TAU * i / steps
+			c.draw_rect(Rect2((ct + Vector2(cos(aa), sin(aa)) * 30.0).floor() - Vector2(2, 2), Vector2(4, 4)), Color(Ui.BONE if p.charge >= 1.0 else Ui.VIOLET, 0.95))
 	# armed lance: a pixel eye ring
 	if p.lance_armed:
 		var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.012)
@@ -727,47 +753,65 @@ func _build_inventory() -> void:
 	var pv := _page(Ui.TEAL)
 	inv_panel = pv[0]
 	var vb: VBoxContainer = pv[1]
-	vb.add_child(Ui.label("INVENTORY   %d / %d" % [p.inv.size(), p.slots], Ui.MD, Ui.BONE))
-	vb.add_child(Ui.label("TAP A SLOT TO HOLD IT", Ui.XS, Ui.MUTED))
+	vb.add_child(Ui.label("WEAPONS", Ui.MD, Ui.BONE))
 	var grid := GridContainer.new()
-	grid.name = "slots"
+	grid.name = "weapons"
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
 	vb.add_child(grid)
 	var cw := (_pw() - 30) / 4.0
-	for i in p.slots:
-		var cell := VBoxContainer.new()
-		cell.add_theme_constant_override("separation", 4)
-		grid.add_child(cell)
-		if i < p.inv.size():
-			var e: String = p.inv[i]
-			var is_o := p.is_obj(e)
-			var active: bool = i == p.item_out or (p.item_out < 0 and e == p.cur and not p.hand_carry)
-			var acc := Ui.VIOLET if is_o else Ui.TEAL
-			var b := _card("%s\n%s" % [p.slot_name(e), ("OBJECT" if is_o else "WEAPON") + ("  - IN HAND" if active else "")],
-				p.obj_kind(e) if is_o else e, acc, cw, 72, Ui.SM)
-			b.name = "slot_%d" % i
-			var idx := i
-			b.pressed.connect(func():
-				p.equip_slot(idx)
-				close_inventory())
-			cell.add_child(b)
-			var d := Ui.make_button("DROP", Ui.RED, Ui.XS, cw)
-			d.name = "drop_%d" % i
-			d.pressed.connect(func():
-				p.drop_slot(idx)
-				_build_inventory())
-			cell.add_child(d)
-		else:
-			var b := _card("EMPTY", "", Ui.MUTED, cw, 72, Ui.SM)
-			b.name = "slot_%d" % i
-			b.disabled = true
-			cell.add_child(b)
-			var pad := Control.new()
-			pad.custom_minimum_size = Vector2(cw, Ui.XS + 30)
-			cell.add_child(pad)
-	vb.add_child(Ui.label("SMALL OBJECTS: PICK UP, THEN STORE. FIRE SETS THEM DOWN.\nLAUNCHING NEEDS THE KINETIC TETHER OR GRAFT. HEAVY THINGS NEED THE TETHER.", Ui.XS, Ui.MUTED))
+	for i in Player.ORDER.size():
+		var k: String = Player.ORDER[i]
+		var has: bool = p.weapons[k].owned
+		var b := _card("%d  %s%s" % [i + 1, Player.SHORT[k], "\nIN HAND" if k == p.cur else ""] if has else "%d  ---" % (i + 1),
+			k if has else "", Ui.TEAL if has else Ui.MUTED, cw, 64, Ui.SM)
+		b.name = "weapon_%s" % k
+		b.disabled = not has
+		b.pressed.connect(func():
+			p._select(k)
+			close_inventory())
+		grid.add_child(b)
+	if p.tether_owned():
+		vb.add_child(Ui.label("ORBIT   %d / %d" % [p.held_count(), p.orbit_cap], Ui.MD, Ui.VIOLET))
+		vb.add_child(Ui.label("GRAB TO ADD (E PULLS SMALL THINGS IN). WHEEL / ORBIT BUTTON CYCLES. FIRE LAUNCHES THE ONE IN FRONT.", Ui.XS, Ui.MUTED))
+		var og := GridContainer.new()
+		og.name = "orbit"
+		og.columns = 4
+		og.add_theme_constant_override("h_separation", 10)
+		og.add_theme_constant_override("v_separation", 10)
+		vb.add_child(og)
+		var things: Array = []
+		if p.held_body and not p.hand_carry:
+			things.append(p.held_body)
+		things.append_array(p.orbit)
+		for i in p.orbit_cap:
+			var cell := VBoxContainer.new()
+			cell.add_theme_constant_override("separation", 4)
+			og.add_child(cell)
+			var body = things[i] if i < things.size() else null
+			if body != null and is_instance_valid(body):
+				var front: bool = body == p.held_body
+				var kk := str(body.get("kind")) if body is Prop else "hand"
+				var b := _card("%s\n%s" % [p.item_name(body), "IN FRONT" if front else "ORBITING"], kk if Ui.ICONS.has(kk) else "hand", Ui.VIOLET, cw, 64, Ui.SM)
+				b.name = "orbit_%d" % i
+				cell.add_child(b)
+				var d := Ui.make_button("RELEASE", Ui.RED, Ui.XS, cw)
+				d.name = "release_%d" % i
+				d.pressed.connect(func():
+					if body == p.held_body:
+						p._release_held(false)
+					else:
+						p.orbit_release(p.orbit.find(body))
+					_build_inventory())
+				cell.add_child(d)
+			else:
+				var b := _card("EMPTY", "", Ui.MUTED, cw, 64, Ui.SM)
+				b.name = "orbit_%d" % i
+				b.disabled = true
+				cell.add_child(b)
+	else:
+		vb.add_child(Ui.label("SMALL OBJECTS: PICK UP AND CARRY ONE BY HAND. FIND THE KINETIC TETHER TO HOLD AND LAUNCH THEM.", Ui.XS, Ui.MUTED))
 	vb.add_child(Ui.label("GENOME   %d GENE SAMPLES" % p.genes, Ui.SM, Ui.VIOLET))
 	if p.mutations.is_empty():
 		vb.add_child(Ui.label("UNMODIFIED. COLLECT GENE SAMPLES AND FIND A HELIX SEQUENCER.", Ui.XS, Ui.MUTED))

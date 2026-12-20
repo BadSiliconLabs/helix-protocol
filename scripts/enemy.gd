@@ -586,6 +586,23 @@ func _husk_think(dt: float, dist: float, dir_p: Vector3) -> Vector3:
 	return move
 
 
+## Kinetic Shield: an orbiting object swats the shot out of the air.
+func _shielded() -> bool:
+	var p: Player = G.player
+	if not p.has_mut("kinetic_shield"):
+		return false
+	var n := p.held_count()
+	if n == 0 or randf() > minf(0.18 * n, 0.65):
+		return false
+	var blocker = p.orbit[randi() % p.orbit.size()] if not p.orbit.is_empty() else p.held_body
+	if blocker and is_instance_valid(blocker):
+		var bp: Vector3 = (blocker as Node3D).global_position
+		G.fx.sparks(bp, (muzzle.global_position - bp).normalized(), 6)
+		G.fx.tracer(muzzle.global_position, bp)
+		G.sfx.play("impact", bp, -2.0, 0.2)
+	return true
+
+
 func _shoot(dist: float) -> void:
 	var m := muzzle.global_position
 	var pp: Vector3 = G.player.global_position + Vector3(0, 1.25, 0)
@@ -597,7 +614,10 @@ func _shoot(dist: float) -> void:
 	G.fx.muzzle(m)
 	recoil = 1.0
 	var target := pp
-	if randf() < chance:
+	var hit := randf() < chance
+	if hit and _shielded():
+		return
+	if hit:
 		G.player.take_damage(randf_range(4.0, 7.0), global_position)
 	else:
 		var off := Vector3(randf_range(-1, 1), randf_range(-0.5, 0.8), randf_range(-1, 1)).normalized() * randf_range(0.7, 1.4)
