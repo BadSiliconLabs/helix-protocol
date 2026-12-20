@@ -507,8 +507,13 @@ render_mode ambient_light_disabled, cull_back;
 uniform sampler2D tex : filter_nearest_mipmap, repeat_enable;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform vec4 amb : source_color = vec4(0.6, 0.6, 0.6, 1.0);
+// the viewmodel has its own, narrower field of view (like Source games):
+// no fisheye stretching, and the gun keeps its size when the FOV changes
+const float VM_TAN = 0.52;
 void vertex() {
 	POSITION = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	// (abs: the Compatibility renderer flips Y when drawing off-screen)
+	POSITION.xy *= (1.0 / abs(PROJECTION_MATRIX[1][1])) / VM_TAN;
 	// Godot 4.3+ uses reversed-Z (near plane = w), so pull depth towards w.
 	POSITION.z = mix(POSITION.w, POSITION.z, 0.06);
 }
@@ -521,6 +526,8 @@ void fragment() {
 }
 """
 static var _vm_shader: Shader
+## must match VM_TAN in the shader: tan(half the viewmodel FOV)
+const VM_TAN := 0.52
 
 
 static func vm_mat(col: Color, texname := "grain") -> ShaderMaterial:

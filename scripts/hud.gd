@@ -393,7 +393,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 2.2", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 2.3", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)
@@ -413,8 +413,20 @@ func _paint_crosshair(c: CanvasItem, vs: Vector2, p: Player) -> void:
 	if not p.alive:
 		return
 	c.draw_rect(Rect2(ct - Vector2(1, 1), Vector2(3, 3)), col)
-	for o in [Vector2(10, -1), Vector2(-13, -1), Vector2(-1, 10), Vector2(-1, -13)]:
-		c.draw_rect(Rect2(ct + (o as Vector2), Vector2(3, 3)), col)
+	if p.cur == "shotgun" and not p.hand_carry:
+		# circle reticle the size of the actual pellet spread (it widens while
+		# moving or in the air, and dims while the pump cycles)
+		var mv := Vector2(p.velocity.x, p.velocity.z).length()
+		var spread := float(Player.WDEF.shotgun.spread) * (1.0 + mv * 0.08) * (1.0 if p.is_on_floor() else 1.6)
+		var rad := maxf(12.0, spread / tan(deg_to_rad(p.cam.fov) * 0.5) * vs.y * 0.5)
+		var cc := Color(col, 0.35 if p.fire_cd > 0.0 else 0.9)
+		var dots := clampi(int(rad * 0.7), 20, 64)
+		for i in dots:
+			var aa := TAU * i / dots
+			c.draw_rect(Rect2((ct + Vector2(cos(aa), sin(aa)) * rad).floor() - Vector2(1, 1), Vector2(3, 3)), cc)
+	else:
+		for o in [Vector2(10, -1), Vector2(-13, -1), Vector2(-1, 10), Vector2(-1, -13)]:
+			c.draw_rect(Rect2(ct + (o as Vector2), Vector2(3, 3)), col)
 	# damage direction chevrons
 	for h in hits:
 		var a: float = h[0]
@@ -448,7 +460,8 @@ func _paint_crosshair(c: CanvasItem, vs: Vector2, p: Player) -> void:
 			var dd := wp.distance_to(p.cam.global_position)
 			if dd > 32.0 or p.cam.is_position_behind(wp):
 				continue
-			var spt := p.cam.unproject_position(wp).floor()
+			# screen pixels -> the HUD's scaled drawing space
+			var spt := (p.cam.unproject_position(wp) / hud_scale()).floor()
 			var ea := clampf(1.2 - dd / 32.0, 0.25, 1.0)
 			for o in [Vector2(0, -8), Vector2(8, 0), Vector2(0, 8), Vector2(-8, 0), Vector2(4, -4), Vector2(4, 4), Vector2(-4, 4), Vector2(-4, -4)]:
 				c.draw_rect(Rect2(spt + (o as Vector2) - Vector2(1, 1), Vector2(3, 3)), Color(Ui.AMBER, ea))

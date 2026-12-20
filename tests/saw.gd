@@ -149,7 +149,8 @@ func _ready() -> void:
 	p.want_reload = true
 	await wait(0.6)
 	ok(p.held_body == blade, "tether grabs a sawblade")
-	ok(absf(blade.rotation.x) < 0.2 and absf(blade.rotation.z) < 0.2, "blade is carried flat")
+	var bup := blade.global_transform.basis.y
+	ok(bup.dot(p.cam.global_transform.basis.y) > 0.9, "blade is carried square to the view (%.2f)" % bup.dot(p.cam.global_transform.basis.y))
 	aim_at(p, w3.global_position + Vector3(0.0, 1.25, 0))
 	await wait(0.15)
 	p.fire_cd = 0.0

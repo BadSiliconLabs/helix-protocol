@@ -134,7 +134,8 @@ func _ready() -> void:
 		stack.append_array(n.get_children())
 		if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
 			drawn += 1
-	ok(drawn <= 25, "warden draws as few merged meshes (%d)" % drawn)
+	# (vs ~45 separate boxes unmerged; arms now have elbow pivots and the rifle its own rig)
+	ok(drawn <= 32, "warden draws as few merged meshes (%d)" % drawn)
 	ok(w.gun_light != null and w.gun_light.is_visible_in_tree(), "warden has a rifle light")
 	ok(w.cur_layer == lv.layer_at(w.global_position), "warden is on its room's layer")
 	var pr: Prop = get_tree().get_nodes_in_group("props")[0]

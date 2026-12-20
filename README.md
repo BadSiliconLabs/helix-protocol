@@ -81,6 +81,10 @@ evac lift.
   limited by it**: a Warden without its gun arm drops the gun and brawls, a one-armed Warden aims
   badly, Husks lose claw damage, and anything missing a leg drops to the floor and crawls.
   Stumps bleed, cut limbs fly off as physics gibs, and blades can also cut limbs off ragdolls.
+- **Pipe spears:** launch a pipe with the tether and it flies point-first: it runs an enemy
+  through and nails the body to the wall or floor it hits (grab the pipe to pull it out).
+  Sawblades are carried and thrown square to your view, so you can angle them.
+- **Dropping keeps momentum:** set something down while moving or turning and it carries on.
 - **Paint cans:** throw one and it bursts, splashing paint over the floor and walls; shoot one
   and it springs a leak, squirting paint into a growing puddle until it runs dry.
 - **Pickups:** medkits, suit cells (armour), ammo.

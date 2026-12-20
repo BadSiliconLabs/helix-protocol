@@ -45,6 +45,11 @@ var mat: ShaderMaterial
 ## every lit material on this prop (ambient follows the prop around)
 var lit_mats: Array = []
 var cur_layer := 0
+# pipes thrown by the tether fly point-first and nail bodies to things
+var spear_t := 0.0
+var spear_vel := Vector3.ZERO
+var pinned: RigidBody3D
+var pin_rel := Transform3D()
 # paint cans
 const PAINTS := [Color(0.85, 0.12, 0.1), Color(0.12, 0.35, 0.9), Color(0.95, 0.78, 0.1),
 	Color(0.15, 0.75, 0.3), Color(0.92, 0.92, 0.9), Color(0.95, 0.45, 0.08), Color(0.6, 0.2, 0.75)]
@@ -246,13 +251,18 @@ func _relight() -> void:
 
 
 ## Throw a sawblade flat and spinning, with a flatter arc than normal objects.
-func launch_saw(dir: Vector3, speed: float) -> void:
+func launch_saw(dir: Vector3, speed: float, up := Vector3.UP) -> void:
 	freeze = false
 	sleeping = false
-	var flat := Vector3(dir.x, 0, dir.z).normalized()
-	global_transform.basis = Basis(Vector3.UP, atan2(-flat.x, -flat.z))
+	# the blade's face stays square to the thrower's view: edge-first along dir
+	var y := (up - dir * up.dot(dir))
+	if y.length() < 0.1:
+		y = Vector3.UP - dir * dir.y
+	y = y.normalized()
+	var z := -dir.normalized()
+	global_transform.basis = Basis(y.cross(z), y, z).orthonormalized()
 	linear_velocity = dir * speed
-	angular_velocity = Vector3(0, 32, 0)
+	angular_velocity = y * 32.0
 	angular_damp = 0.0
 	gravity_scale = 0.25
 	saw_fly_t = 1.2
@@ -272,6 +282,8 @@ func _end_flight() -> void:
 
 func _physics_process(dt: float) -> void:
 	snd_cd -= dt
+	if kind == "pipe":
+		_spear_update(dt)
 	if not leaks.is_empty() and paint > 0.0:
 		_leak(dt)
 	if is_saw and saw_fly_t > 0.0:
@@ -330,13 +342,9 @@ func _on_body_entered(body: Node) -> void:
 		return
 	# a flying blade bites into walls and sticks there
 	# (only when flying roughly level: a blade hitting the floor skids instead)
+	# (edge-first: walls, and floors too when thrown downward)
 	if is_saw and not held and last_speed > 8.0 and (body is StaticBody3D) and not (body is Door) \
-			and absf(linear_velocity.y) < last_speed * 0.6 and global_position.y > 0.12:
-		# bite in at a slight tilt so the blade's face is visible
-		var travel := linear_velocity.normalized()
-		var tilt_axis := Vector3.UP.cross(travel)
-		if tilt_axis.length() > 0.1:
-			global_transform.basis = Basis(tilt_axis.normalized(), randf_range(0.25, 0.45)) * Basis(Vector3.UP, rotation.y)
+			and saw_fly_t > 0.0 and absf(global_transform.basis.y.dot(linear_velocity.normalized())) < 0.6:
 		set_deferred("freeze", true)
 		embedded = true
 		linear_velocity = Vector3.ZERO
@@ -344,6 +352,8 @@ func _on_body_entered(body: Node) -> void:
 		_end_flight()
 		G.sfx.play("saw_embed", global_position, -2.0, 0.1)
 		G.fx.sparks(global_position, Vector3.UP, 6)
+		return
+	if spear_t > 0.0 and not held and _spear_hit(body):
 		return
 	# impact speed counts whichever side was moving: a crate thrown at a
 	# standing barrel must set it off just like a thrown barrel hitting a wall
@@ -498,3 +508,137 @@ func _burst(dir: Vector3) -> void:
 		if not r2.is_empty():
 			G.fx.paint_splat(r2.position, r2.normal, paint_col, randf_range(0.3, 0.8))
 	queue_free()
+
+
+# ---------------------------------------------------------------- spears ----
+
+## Launch a pipe like a spear: point first, barely tumbling.
+func launch_spear(dir: Vector3, speed: float) -> void:
+	_unpin()
+	freeze = false
+	sleeping = false
+	dir = dir.normalized()
+	var up := Vector3.UP if absf(dir.y) < 0.95 else Vector3.FORWARD
+	global_transform.basis = Basis.looking_at(dir, up)
+	linear_velocity = dir * speed
+	angular_velocity = Vector3.ZERO
+	gravity_scale = 0.3
+	continuous_cd = true
+	spear_t = 1.6
+	spear_vel = linear_velocity
+
+
+func _spear_update(dt: float) -> void:
+	if pinned != null:
+		if not is_instance_valid(pinned):
+			pinned = null
+		elif held:
+			# pulled out with the tether: the body drops off
+			_unpin()
+		else:
+			pinned.global_transform = global_transform * pin_rel
+	if spear_t <= 0.0:
+		return
+	spear_t -= dt
+	if held or freeze:
+		spear_t = 0.0
+		return
+	var v := linear_velocity
+	if v.length() < 6.0 or spear_t <= 0.0:
+		_end_spear()
+		return
+	spear_vel = v
+	# keep flying point first, like an arrow
+	var up := Vector3.UP if absf(v.normalized().y) < 0.95 else Vector3.FORWARD
+	global_transform.basis = Basis.looking_at(v.normalized(), up)
+	angular_velocity = Vector3.ZERO
+
+
+func _end_spear() -> void:
+	spear_t = 0.0
+	gravity_scale = 1.0
+	continuous_cd = false
+
+
+## A flying spear hit something. Returns true if it handled the contact.
+func _spear_hit(body: Node) -> bool:
+	var speed := spear_vel.length()
+	if speed < 9.0:
+		return false
+	var dir := spear_vel / speed
+	var tip := global_position + dir * 0.9
+	if body is Enemy:
+		var e: Enemy = body
+		if not e.alive:
+			return true
+		e.take_damage(200.0, tip, dir)
+		G.fx.blood(tip, -dir, e.kind == "husk")
+		G.sfx.play("gib", tip, 0.0, 0.1)
+		if not e.alive and e.ragdoll and pinned == null:
+			_pin_ragdoll(e.ragdoll, tip)
+		# run straight through, carrying the body
+		linear_velocity = spear_vel * 0.85
+		return true
+	if body is RagdollPart and pinned == null:
+		var rp: RagdollPart = body
+		var rd := rp.get_parent() as Ragdoll
+		if rd:
+			_pin_ragdoll(rd, tip)
+		else:
+			_pin_part(rp)
+		G.fx.blood(tip, -dir, rp.goo)
+		linear_velocity = spear_vel * 0.8
+		return true
+	if body is StaticBody3D and not (body is Door):
+		# nail into the wall / floor
+		set_deferred("freeze", true)
+		global_position += dir * 0.28
+		linear_velocity = Vector3.ZERO
+		_end_spear()
+		G.sfx.play("saw_embed", tip, 0.0, 0.1)
+		G.fx.sparks(tip, -dir, 6)
+		G.fx.decal(tip - dir * 0.02, -dir)
+		return true
+	return false
+
+
+## Skewer the corpse: the bone nearest the tip rides on the spear, the rest
+## of the body dangles from it through the joints.
+func _pin_ragdoll(rd: Ragdoll, at: Vector3) -> void:
+	var best: RigidBody3D = null
+	var bd := INF
+	for b in rd.bodies:
+		var rb: RigidBody3D = rd.bodies[b]
+		if b == "gun" or not is_instance_valid(rb):
+			continue
+		var d := rb.global_position.distance_to(at)
+		if b == "chest" or b == "pelvis":
+			d -= 0.25
+		if d < bd:
+			bd = d
+			best = rb
+	for b in rd.bodies:
+		if is_instance_valid(rd.bodies[b]):
+			add_collision_exception_with(rd.bodies[b])
+	if best:
+		_pin_part(best)
+
+
+func _pin_part(rb: RigidBody3D) -> void:
+	add_collision_exception_with(rb)
+	var local := global_transform.affine_inverse() * rb.global_transform
+	# slide it onto the shaft, a little behind the tip
+	local.origin = Vector3(0, 0, clampf(local.origin.z, -0.6, 0.2))
+	pin_rel = local
+	pinned = rb
+	rb.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	# (we may be inside a physics contact callback)
+	rb.set_deferred("freeze", true)
+	rb.global_transform = global_transform * pin_rel
+
+
+func _unpin() -> void:
+	if pinned and is_instance_valid(pinned):
+		pinned.freeze = false
+		pinned.sleeping = false
+	pinned = null

@@ -127,9 +127,11 @@ func _ready() -> void:
 	p.yaw = 0.0
 	p.pitch = 0.0
 	await frames(3)
-	# hands-only rules first: no tether in hand, no graft
+	# hands-only rules first: no tether owned, no graft (with the tether owned,
+	# objects come out on the tether instead; tested in spear.gd)
 	p._select("pistol")
 	await wait(0.5)
+	p.weapons.tether.owned = false
 	var ci := p.inv.find("obj:can")
 	p.equip_slot(ci)
 	await wait(0.4)
@@ -139,6 +141,7 @@ func _ready() -> void:
 	await frames(2)
 	p.touch_fire = false
 	ok(p.item_out == -1 and not p.inv.has("obj:can") and can_body.linear_velocity.length() < 4.0, "without the graft FIRE only sets it down (%.1f m/s) and frees the slot" % can_body.linear_velocity.length())
+	p.weapons.tether.owned = true
 	ok(p.vm.visible and not p.hand_carry, "gun back in hand after setting it down")
 	# a sawblade: carry it by hand and place it, but no launching
 	var blade := Prop.new()

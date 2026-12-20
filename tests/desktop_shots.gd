@@ -42,4 +42,39 @@ func _ready() -> void:
 		cans[1].take_damage(12.0, cans[1].global_position + Vector3(0, 0.05, 0) - fwd * 0.12, fwd)
 	await wait(2.5)
 	await snap("d2_paint")
+	# echo sense markers over enemies
+	if not p.has_mut("echo"):
+		p.apply_mutation("echo")
+	for k in 2:
+		var en := Enemy.new()
+		G.main.world.add_child(en)
+		en.setup("warden" if k == 0 else "husk", p.global_position + fwd * 6.0 + p.global_transform.basis.x * (k * 3.0 - 1.5))
+	await wait(0.5)
+	await snap("d3_echo")
+	# warden close-ups: patrol (low ready) and alerted (aiming)
+	var wl: Array = []
+	for k in 2:
+		var en := Enemy.new()
+		G.main.world.add_child(en)
+		en.setup("warden", p.global_position + fwd * 2.6 + p.global_transform.basis.x * (k * 1.7 - 0.85))
+		wl.append(en)
+	await wait(0.2)
+	wl[1].alerted = true
+	for en in wl:
+		var to: Vector3 = p.global_position - en.global_position
+		en.model.rotation.y = atan2(-to.x, -to.z) + (0.5 if en == wl[0] else -0.4)
+	p.toggle_flashlight()
+	await wait(0.8)
+	await snap("d5_wardens")
+	for en in wl:
+		var to: Vector3 = p.global_position - en.global_position
+		en.model.rotation.y = atan2(-to.x, -to.z) + PI * 0.5
+	await wait(0.5)
+	await snap("d6_wardens_side")
+	p.toggle_flashlight()
+	# viewmodels
+	for wn in ["pistol", "smg", "shotgun", "tether"]:
+		p._select(wn)
+		await wait(0.5)
+		await snap("d4_vm_" + wn)
 	get_tree().quit()

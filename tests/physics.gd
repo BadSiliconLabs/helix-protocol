@@ -241,7 +241,10 @@ func _ready() -> void:
 	await get_tree().physics_frame
 	ok(can.linear_velocity.length() > 8.0, "punt sends can flying (%.1f m/s)" % can.linear_velocity.length())
 
-	# --- too heavy
+	# --- too heavy (clear leftovers first so the tether can only find the cabinet)
+	for pr in get_tree().get_nodes_in_group("props"):
+		if (pr as Node3D).global_position.distance_to(spot) < 4.5:
+			pr.queue_free()
 	var cab := new_prop("cabinet", spot + Vector3(-2, 0, 0))
 	cab.mass = 200.0
 	await wait(0.5)
@@ -250,7 +253,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	p.want_reload = true
 	await wait(0.2)
-	ok(p.held_body == null, "too-heavy object can't be grabbed")
+	ok(p.held_body == null, "too-heavy object can't be grabbed (%s)" % [str(p.held_body.get("kind")) + " " + str(p.held_body) if p.held_body else "none"])
 
 	# --- barrel launched into a wall explodes on impact
 	var barrel := new_prop("barrel", spot + Vector3(0, 0, 2))

@@ -29,6 +29,16 @@ var arm_l: Node3D
 var arm_r: Node3D
 var muzzle: Node3D
 var gun_light: SpotLight3D
+# warden rifle handling
+const UPPER_ARM := 0.3
+const FOREARM := 0.31
+var gun_rig: Node3D
+var elbows := {}
+var aim_k := 0.0
+var recoil := 0.0
+var aim_pitch := 0.0
+## the corpse, once dead (so a spear can pin it)
+var ragdoll: Ragdoll
 var cur_layer := 0
 var mats: Array = []
 var last_hit_head := false
@@ -59,6 +69,8 @@ func setup(k: String, pos: Vector3) -> void:
 		speed = 4.6
 		_build_husk()
 	_merge_parts()
+	if kind == "warden":
+		_pose_warden(0.0, 0.0)
 	model.rotation.y = randf() * TAU
 	fire_t = randf_range(0.8, 1.6)
 	G.enemies.append(self)
@@ -164,6 +176,75 @@ func _merge_parts() -> void:
 	parts.append_array(merged)
 
 
+## Rifle pose (low ready on patrol, shouldered and aimed in a fight, recoil)
+## and two-bone IK that keeps both hands on it.
+func _pose_warden(dt: float, step: float) -> void:
+	if gun_rig == null:
+		return
+	if not armed:
+		# disarmed: fists up (the melee swing drives arm_r.rotation.x)
+		for side in ["l", "r"]:
+			if lost.has("arm_" + side):
+				continue
+			var arm: Node3D = arm_l if side == "l" else arm_r
+			if side == "l" or wind < 0.0:
+				arm.rotation = Vector3(0.9, 0, -0.15 if side == "l" else 0.15)
+			(elbows[side] as Node3D).rotation = Vector3(1.1, 0, 0)
+		return
+	var want := 1.0 if alerted else 0.0
+	aim_k = move_toward(aim_k, want, dt * 3.0) if dt > 0.0 else want
+	recoil = move_toward(recoil, 0.0, dt * 9.0)
+	if alerted and G.alive_player():
+		var pp: Vector3 = G.player.global_position + Vector3(0, 1.3, 0)
+		var gp := gun_rig.global_position
+		var flat := Vector2(pp.x - gp.x, pp.z - gp.z).length()
+		var tp := clampf(atan2(pp.y - gp.y, flat), -0.7, 0.7)
+		aim_pitch = lerpf(aim_pitch, tp, minf(1.0, dt * 6.0)) if dt > 0.0 else tp
+	var low_pos := Vector3(0.1, 1.3, -0.16)
+	var low_rot := Vector3(-0.6, 0.55, 0.25)
+	var aim_pos := Vector3(0.14, 1.47, -0.1)
+	var aim_rot := Vector3(aim_pitch, 0.03, 0)
+	gun_rig.position = low_pos.lerp(aim_pos, aim_k) + Vector3(0, absf(step) * 0.015, 0.05 * recoil)
+	gun_rig.rotation = low_rot.lerp(aim_rot, aim_k) + Vector3(0.12 * recoil, 0, 0)
+	var gt := gun_rig.transform
+	if not lost.has("arm_r"):
+		_ik(arm_r, elbows["r"], gt * Vector3(0, -0.1, -0.14), 1.0)
+	if not lost.has("arm_l"):
+		_ik(arm_l, elbows["l"], gt * Vector3(0, -0.03, -0.5), -1.0)
+
+
+## Two-bone IK in model space: shoulder pivot -> elbow -> hand on target.
+## Elbows bend down, outward and back.
+func _ik(arm: Node3D, el: Node3D, target: Vector3, side: float) -> void:
+	var s := arm.position
+	var d := target - s
+	var reach := UPPER_ARM + FOREARM - 0.005
+	var l := clampf(d.length(), 0.08, reach)
+	var n := d.normalized()
+	var pole := Vector3(side * 0.7, -1.0, 0.35).normalized()
+	var pv := pole - n * pole.dot(n)
+	if pv.length() < 0.01:
+		pv = Vector3(side, 0, 0)
+	pv = pv.normalized()
+	var ca := clampf((UPPER_ARM * UPPER_ARM + l * l - FOREARM * FOREARM) / (2.0 * UPPER_ARM * l), -1.0, 1.0)
+	var e := s + n * (UPPER_ARM * ca) + pv * (UPPER_ARM * sqrt(1.0 - ca * ca))
+	var t := s + n * l
+	var ub := _limb_basis(e - s)
+	arm.transform.basis = ub
+	el.transform.basis = ub.inverse() * _limb_basis(t - e)
+
+
+## A basis whose -Y runs along `dir` (limbs hang along -Y).
+func _limb_basis(dir: Vector3) -> Basis:
+	var y := -dir.normalized()
+	var hint := Vector3(0, 0, 1)
+	var z := hint - y * hint.dot(y)
+	if z.length() < 0.05:
+		z = Vector3(1, 0, 0) - y * y.x
+	z = z.normalized()
+	return Basis(y.cross(z), y, z)
+
+
 func _pivot(pos: Vector3) -> Node3D:
 	var n := Node3D.new()
 	n.position = pos
@@ -218,28 +299,42 @@ func _build_warden() -> void:
 	_part(model, Vector3(0.08, 0.08, 0.09), Vector3(0.1, 1.72, -0.17), dark, Vector3(0, 0.5, 0), "head", "gunmetal", 0.015)
 	_marker(model, "waist", Vector3(0, 1.12, 0))
 	_marker(model, "neck", Vector3(0, 1.64, 0))
-	# arms
-	arm_l = _pivot(Vector3(-0.32, 1.55, 0))
-	arm_r = _pivot(Vector3(0.32, 1.55, 0))
+	# arms: upper arm on the shoulder pivot, forearm on an elbow pivot. Both
+	# halves belong to the same ragdoll bone; _pose_warden() bends them with
+	# two-bone IK every frame so the hands stay on the rifle.
+	arm_l = _pivot(Vector3(-0.29, 1.55, 0))
+	arm_r = _pivot(Vector3(0.29, 1.55, 0))
 	for side in ["l", "r"]:
 		var arm: Node3D = arm_l if side == "l" else arm_r
 		var ab: String = "arm_" + side
-		_part(arm, Vector3(0.21, 0.12, 0.23), Vector3(0, 0.0, 0), plate, Vector3.ZERO, ab, "armor", 0.04)
-		_part(arm, Vector3(0.13, 0.3, 0.14), Vector3(0, -0.17, 0), suit, Vector3.ZERO, ab, "fabric", 0.03)
-		_part(arm, Vector3(0.145, 0.26, 0.155), Vector3(0, -0.42, 0), plate, Vector3.ZERO, ab, "armor", 0.03)
-		_part(arm, Vector3(0.12, 0.1, 0.13), Vector3(0, -0.59, 0), dark, Vector3.ZERO, ab, "fabric", 0.025)
+		_part(arm, Vector3(0.19, 0.12, 0.21), Vector3(0, 0.02, 0), plate, Vector3.ZERO, ab, "armor", 0.04)
+		_part(arm, Vector3(0.12, 0.3, 0.13), Vector3(0, -0.15, 0), suit, Vector3.ZERO, ab, "fabric", 0.03)
+		var el := Node3D.new()
+		el.position = Vector3(0, -UPPER_ARM, 0)
+		arm.add_child(el)
+		elbows[side] = el
+		_part(el, Vector3(0.115, 0.1, 0.125), Vector3(0, -0.02, 0), suit, Vector3.ZERO, ab, "fabric", 0.025)
+		_part(el, Vector3(0.13, 0.2, 0.14), Vector3(0, -0.13, 0), plate, Vector3.ZERO, ab, "armor", 0.03)
+		_part(el, Vector3(0.1, 0.1, 0.11), Vector3(0, -FOREARM + 0.03, 0), dark, Vector3.ZERO, ab, "fabric", 0.025)
 		_marker(arm, "shoulder_" + side, Vector3.ZERO)
-	arm_l.rotation = Vector3(1.25, 0, -0.45)
-	arm_r.rotation = Vector3(1.35, 0, 0.1)
-	# rifle
+	# rifle on its own rig (stock in the right shoulder), so it can aim and kick
+	gun_rig = _pivot(Vector3(0.14, 1.44, -0.12))
 	var gm := Color(0.36, 0.37, 0.4)
-	_part(model, Vector3(0.08, 0.12, 0.36), Vector3(0.04, 1.42, -0.42), gm, Vector3.ZERO, "gun", "gunmetal", 0.015)
-	_part(model, Vector3(0.075, 0.075, 0.2), Vector3(0.04, 1.43, -0.68), dark, Vector3.ZERO, "gun", "gunmetal", 0.012)
-	_part(model, Vector3(0.035, 0.035, 0.18), Vector3(0.04, 1.44, -0.86), dark, Vector3.ZERO, "gun", "gunmetal", 0.008)
-	_part(model, Vector3(0.05, 0.17, 0.07), Vector3(0.04, 1.3, -0.46), dark, Vector3(-0.15, 0, 0), "gun", "gunmetal", 0.01)
-	_part(model, Vector3(0.06, 0.11, 0.2), Vector3(0.04, 1.39, -0.16), dark, Vector3.ZERO, "gun", "gunmetal", 0.015)
-	_part(model, Vector3(0.045, 0.055, 0.14), Vector3(0.04, 1.51, -0.44), dark, Vector3.ZERO, "gun", "gunmetal", 0.01)
-	muzzle = _pivot(Vector3(0.04, 1.44, -0.96))
+	_part(gun_rig, Vector3(0.06, 0.13, 0.05), Vector3(0, -0.02, 0.11), dark, Vector3.ZERO, "gun", "gunmetal", 0.012)
+	_part(gun_rig, Vector3(0.05, 0.08, 0.2), Vector3(0, 0.0, 0.0), gm, Vector3.ZERO, "gun", "gunmetal", 0.012)
+	_part(gun_rig, Vector3(0.07, 0.1, 0.3), Vector3(0, 0.02, -0.24), gm, Vector3.ZERO, "gun", "gunmetal", 0.015)
+	_part(gun_rig, Vector3(0.05, 0.06, 0.12), Vector3(0, 0.1, -0.22), dark, Vector3.ZERO, "gun", "gunmetal", 0.01)
+	_glow(gun_rig, Vector3(0.03, 0.03, 0.01), Vector3(0, 0.1, -0.285), Color(1.0, 0.4, 0.2), "gun")
+	_part(gun_rig, Vector3(0.05, 0.16, 0.07), Vector3(0, -0.1, -0.3), dark, Vector3(0.15, 0, 0), "gun", "gunmetal", 0.01)
+	_part(gun_rig, Vector3(0.045, 0.12, 0.06), Vector3(0, -0.08, -0.13), dark, Vector3(-0.3, 0, 0), "gun", "gunmetal", 0.01)
+	_part(gun_rig, Vector3(0.075, 0.08, 0.26), Vector3(0, 0.02, -0.52), dark, Vector3.ZERO, "gun", "gunmetal", 0.012)
+	for k in 3:
+		_part(gun_rig, Vector3(0.078, 0.012, 0.03), Vector3(0, 0.066, -0.44 - k * 0.07), gm, Vector3.ZERO, "gun", "gunmetal", 0.004)
+	_part(gun_rig, Vector3(0.035, 0.035, 0.2), Vector3(0, 0.03, -0.74), dark, Vector3.ZERO, "gun", "gunmetal", 0.008)
+	_part(gun_rig, Vector3(0.05, 0.05, 0.06), Vector3(0, 0.03, -0.86), gm, Vector3.ZERO, "gun", "gunmetal", 0.01)
+	muzzle = Node3D.new()
+	muzzle.position = Vector3(0, 0.03, -0.9)
+	gun_rig.add_child(muzzle)
 	# rifle-mounted light: you see Wardens coming in the dark
 	gun_light = SpotLight3D.new()
 	gun_light.light_color = Color(0.75, 0.95, 1.0)
@@ -251,6 +346,7 @@ func _build_warden() -> void:
 	gun_light.distance_fade_begin = 22.0
 	gun_light.distance_fade_length = 6.0
 	muzzle.add_child(gun_light)
+	gun_light.position = Vector3(0, -0.06, 0.12)
 	var lens := MeshInstance3D.new()
 	lens.mesh = TexGen.box(Vector3(0.05, 0.05, 0.02))
 	lens.material_override = TexGen.glow_mat(Color(0.85, 1.0, 1.0))
@@ -371,6 +467,8 @@ func _physics_process(dt: float) -> void:
 	if not G.alive_player() or G.ai_off:
 		velocity = Vector3(0, velocity.y - 15.0 * dt, 0)
 		move_and_slide()
+		if kind == "warden":
+			_pose_warden(dt, 0.0)
 		return
 	light_t -= dt
 	if light_t <= 0.0:
@@ -497,6 +595,7 @@ func _shoot(dist: float) -> void:
 		chance *= 0.7
 	G.sfx.play("eshot", m, -1.0)
 	G.fx.muzzle(m)
+	recoil = 1.0
 	var target := pp
 	if randf() < chance:
 		G.player.take_damage(randf_range(4.0, 7.0), global_position)
@@ -524,6 +623,8 @@ func _animate(dt: float) -> void:
 	var s := sin(phase) * minf(hs / 3.0, 1.0)
 	leg_l.rotation.x = s * 0.6
 	leg_r.rotation.x = -s * 0.6
+	if kind == "warden":
+		_pose_warden(dt, s)
 	if kind == "husk" and wind < 0.0:
 		arm_l.rotation.x = 0.5 - s * 0.5
 		arm_r.rotation.x = 0.5 + s * 0.5
@@ -697,6 +798,7 @@ func _die(dir: Vector3, dmg: float) -> void:
 	var rd := Ragdoll.new()
 	get_parent().add_child(rd)
 	rd.build(self, dir, clampf(dmg * 0.07, 2.0, 5.0))
+	ragdoll = rd
 	set_physics_process(false)
 	# gene samples: husks are already half-mutated and carry more
 	for i in (2 if kind == "husk" else 1):
