@@ -41,7 +41,10 @@ var kind := "crate"
 var def: Dictionary
 var hp := 30.0
 var dead := false
-var mat: StandardMaterial3D
+var mat: ShaderMaterial
+## every lit material on this prop (ambient follows the prop around)
+var lit_mats: Array = []
+var cur_layer := 0
 var lt := 0.0
 var last_speed := 0.0
 var snd_cd := 0.0
@@ -74,7 +77,7 @@ func setup(k: String, pos: Vector3) -> void:
 	contact_monitor = true
 	max_contacts_reported = 3
 	body_entered.connect(_on_body_entered)
-	mat = TexGen.lit_mat(def.tex)
+	mat = TexGen.lit_mat(def.tex, def.tint)
 	var bottom := 0.0
 	match def.shape:
 		"box":
@@ -123,7 +126,7 @@ func setup(k: String, pos: Vector3) -> void:
 			add_child(cs)
 			var mi := MeshInstance3D.new()
 			mi.mesh = TexGen.sawblade(r, h)
-			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mat.shader = TexGen._lit_shader("cull_disabled")
 			mi.material_override = mat
 			add_child(mi)
 			bottom = h * 0.5
@@ -174,6 +177,13 @@ func setup(k: String, pos: Vector3) -> void:
 	if is_saw and randf() < 0.4:
 		# some blades lean against things / stand on edge
 		rotation.x = randf_range(-0.5, 0.5)
+	for c in get_children():
+		# small things and trims don't cast shadows (each caster costs a draw per shadow)
+		if c is MeshInstance3D and (radius < 0.3 or c.material_override != mat):
+			(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if c is MeshInstance3D and (c as MeshInstance3D).material_override is ShaderMaterial:
+			if not lit_mats.has(c.material_override):
+				lit_mats.append(c.material_override)
 	_relight()
 
 
@@ -202,8 +212,14 @@ func _add_box(s: Vector3, off: Vector3) -> void:
 
 func _relight() -> void:
 	if G.level:
-		var l: Color = G.level.sample_light(global_position if is_inside_tree() else position)
-		mat.albedo_color = (def.tint as Color) * l * 1.25
+		var p := global_position if is_inside_tree() else position
+		var a: Color = G.level.sample_light(p) * 1.25
+		for m in lit_mats:
+			TexGen.set_amb(m, a)
+		var lay: int = G.level.layer_at(p)
+		if lay != cur_layer:
+			cur_layer = lay
+			Lighting.apply_layer(self, lay)
 
 
 ## Throw a sawblade flat and spinning, with a flatter arc than normal objects.

@@ -9,6 +9,7 @@ var offers: Array = []
 var free := false
 var helix: Node3D
 var t := 0.0
+var amb := Color(0.6, 0.6, 0.6)
 
 
 func setup(pos: Vector3, is_free: bool) -> void:
@@ -17,14 +18,14 @@ func setup(pos: Vector3, is_free: bool) -> void:
 	collision_layer = G.L_WORLD
 	collision_mask = 0
 	add_to_group("helix_station")
-	var light: Color = G.level.sample_light(pos) * 1.4 + Color(0.15, 0.15, 0.15)
+	amb = G.level.sample_light(pos) * 1.4 + Color(0.15, 0.15, 0.15)
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
 	bs.size = Vector3(1.1, 2.3, 1.1)
 	cs.shape = bs
 	cs.position.y = 1.15
 	add_child(cs)
-	var base_col := Color(0.42, 0.46, 0.48) * light
+	var base_col := Color(0.42, 0.46, 0.48)
 	_box(Vector3(1.2, 0.3, 1.2), Vector3(0, 0.15, 0), base_col)
 	_box(Vector3(1.2, 0.25, 1.2), Vector3(0, 2.2, 0), base_col)
 	for sx in [-0.52, 0.52]:
@@ -76,12 +77,25 @@ func setup(pos: Vector3, is_free: bool) -> void:
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.position.y = 2.65
 	add_child(label)
+	# the tank's fluid lights up its surroundings
+	var gl := OmniLight3D.new()
+	gl.position.y = 1.3
+	gl.light_color = Color(0.4, 1.0, 0.85)
+	gl.omni_range = 4.5
+	gl.light_energy = 1.1
+	gl.distance_fade_enabled = true
+	gl.distance_fade_begin = 20.0
+	gl.distance_fade_length = 5.0
+	add_child(gl)
+	var lay: int = G.level.layer_at(pos)
+	Lighting.apply_layer(self, lay)
+	gl.light_cull_mask = Lighting.room_mask(lay)
 
 
 func _box(size: Vector3, pos: Vector3, col: Color) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = TexGen.bevel_box(size, 0.03, 2.0)
-	mi.material_override = TexGen.lit_mat("metal", col)
+	mi.material_override = TexGen.lit_mat("metal", col, amb)
 	mi.position = pos
 	mi.visibility_range_end = 45.0
 	add_child(mi)

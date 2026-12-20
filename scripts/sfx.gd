@@ -432,6 +432,7 @@ func _gen() -> void:
 	streams["reload"] = _wav(_clicks([0.0, 0.35, 0.85], 0.8))
 	streams["empty"] = _wav(_clicks([0.0], 0.55))
 	streams["switch"] = _wav(_clicks([0.0, 0.12], 0.55))
+	streams["click"] = _wav(_clicks([0.0], 0.4))
 	streams["pickup"] = _wav(_beep([880.0, 1320.0], 0.07))
 	streams["armor"] = _wav(_beep([520.0, 780.0, 1040.0], 0.06))
 	streams["hurt"] = _wav(_sweep(230.0, 90.0, 0.25, 0.5, true))

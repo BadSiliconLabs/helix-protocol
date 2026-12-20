@@ -33,6 +33,7 @@ var joints: Array = []
 ## [body_a, body_b, anchor local to a, anchor local to b, name] - used to check joints hold
 var joint_info: Array = []
 var mats: Array = []
+var cur_layer := 0
 var light_t := 0.0
 var frozen := false
 var severed := {}
@@ -176,7 +177,12 @@ func _physics_process(dt: float) -> void:
 	light_t -= dt
 	if light_t <= 0.0 and not pelvis.sleeping:
 		light_t = 0.3
-		var l: Color = G.level.sample_light(pelvis.global_position)
-		l = l * 1.3 + Color(0.05, 0.05, 0.05)
+		var l: Color = G.level.ambient_at(pelvis.global_position)
 		for m in mats:
-			(m[0] as StandardMaterial3D).albedo_color = (m[1] as Color) * l
+			TexGen.set_amb(m[0], l)
+		var lay: int = G.level.layer_at(pelvis.global_position)
+		if lay != cur_layer:
+			cur_layer = lay
+			for b in bodies:
+				if is_instance_valid(bodies[b]):
+					Lighting.apply_layer(bodies[b], lay)

@@ -48,6 +48,7 @@ func _layout() -> void:
 		"pause": [Vector2(s.x - 50, 50), 34.0, "II"],
 	}
 	buttons["inv"] = [Vector2(s.x - 220, 50), 34.0, "INV"]
+	buttons["light"] = [Vector2(s.x - 50, 135), 34.0, "LIGHT"]
 	if G.main and G.main.level_def.sandbox:
 		buttons["spawn"] = [Vector2(s.x - 305, 50), 34.0, "SPAWN"]
 	# active mutations get their own buttons
@@ -151,6 +152,10 @@ func _down(i: int, p: Vector2) -> void:
 				"inv":
 					if G.hud:
 						G.hud.toggle_inventory()
+				"light":
+					if pl:
+						pl.toggle_flashlight()
+						queue_redraw()
 				"ab_graft", "ab_lance", "ab_slow":
 					if pl:
 						pl.want_ability = str(bname).substr(3)
@@ -204,7 +209,7 @@ func release_all() -> void:
 
 
 const ICON_OF := {"fire": "fire", "fire_l": "fire", "jump": "jump", "reload": "reload", "switch": "swap",
-	"nade": "nade", "restart": "restart", "pause": "pause", "inv": "inv", "spawn": "spawn",
+	"nade": "nade", "restart": "restart", "pause": "pause", "inv": "inv", "spawn": "spawn", "light": "flashlight",
 	"ab_graft": "graft", "ab_lance": "lance", "ab_slow": "slow"}
 const USE_ICON := {"helix": "helix", "swap": "swap", "pickup": "hand", "store": "store", "stow": "store"}
 
@@ -241,7 +246,7 @@ func _draw() -> void:
 			col = Ui.RED
 		elif bn == "nade":
 			col = Ui.AMBER
-		var lit: bool = held or (bn == "ab_lance" and pl2_armed())
+		var lit: bool = held or (bn == "ab_lance" and pl2_armed()) or (bn == "light" and pl != null and pl.flashlight.visible)
 		var tex := Ui.button_tex(r, col, lit)
 		var tsz := tex.get_size() * Ui.P
 		draw_texture_rect(tex, Rect2((c - tsz * 0.5).floor(), tsz), false)

@@ -27,6 +27,9 @@ var vm_guns := {}
 var vm_mats: Array = []
 var muzzles := {}
 var flash: MeshInstance3D
+var flashlight: SpotLight3D
+var muzzle_light: OmniLight3D
+var cur_layer := 0
 var yaw := 0.0
 var pitch := 0.0
 var health := 100.0
@@ -135,6 +138,29 @@ func setup(pos: Vector3, facing: float) -> void:
 	vm.position = VM_BASE
 	vm.scale = Vector3.ONE * 0.62
 	cam.add_child(vm)
+	# flashlight: offset to the right like a shoulder lamp so its shadows show
+	flashlight = SpotLight3D.new()
+	flashlight.position = Vector3(0.28, -0.12, 0.05)
+	flashlight.light_color = Color(1.0, 0.95, 0.85)
+	flashlight.spot_range = 24.0
+	flashlight.spot_angle = 26.0
+	flashlight.spot_angle_attenuation = 0.55
+	flashlight.spot_attenuation = 0.7
+	flashlight.light_energy = 2.4
+	flashlight.light_specular = 0.4
+	flashlight.shadow_enabled = Lighting.shadows()
+	flashlight.shadow_bias = 0.1
+	flashlight.shadow_normal_bias = 2.0
+	flashlight.visible = false
+	cam.add_child(flashlight)
+	muzzle_light = OmniLight3D.new()
+	muzzle_light.light_color = Color(1.0, 0.78, 0.45)
+	muzzle_light.omni_range = 7.0
+	muzzle_light.omni_attenuation = 1.3
+	muzzle_light.light_energy = 2.6
+	muzzle_light.position = Vector3(0.12, -0.05, -0.7)
+	muzzle_light.visible = false
+	cam.add_child(muzzle_light)
 	for k in ORDER:
 		weapons[k] = {"owned": k == "pistol", "mag": 15 if k == "pistol" else 0, "reserve": 45 if k == "pistol" else 0}
 	inv = ["pistol"]
@@ -155,6 +181,7 @@ func _vp(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3
 	parent.add_child(mi)
 	vm_mats.append([m, col, glow])
 	if glow:
+		m.set_shader_parameter("amb", Color(1.25, 1.25, 1.25))
 		glow_mats.append([m, col])
 
 
@@ -434,6 +461,8 @@ func _weapons(dt: float) -> void:
 	dt /= Engine.time_scale
 	fire_cd -= dt
 	var firing := touch_fire or (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed("fire"))
+	if Input.is_action_just_pressed("flashlight"):
+		toggle_flashlight()
 	if Input.is_action_just_pressed("reload"):
 		want_reload = true
 	if Input.is_action_just_pressed("next_weapon"):
@@ -845,6 +874,7 @@ func _process(dt: float) -> void:
 	vm.rotation = Vector3(rx, 0, 0)
 	flash_t -= dt
 	flash.visible = flash_t > 0.0
+	muzzle_light.visible = flash_t > -0.02
 	light_t -= dt
 	if light_t <= 0.0:
 		light_t = 0.2
@@ -852,7 +882,11 @@ func _process(dt: float) -> void:
 		lc = (lc * 1.15 + Color(0.2, 0.2, 0.21)) * 0.85
 		for m in vm_mats:
 			if not m[2]:
-				(m[0] as ShaderMaterial).set_shader_parameter("tint", (m[1] as Color) * lc)
+				(m[0] as ShaderMaterial).set_shader_parameter("amb", lc)
+		var lay: int = G.level.layer_at(global_position)
+		if lay != cur_layer:
+			cur_layer = lay
+			Lighting.apply_layer(vm, lay)
 	_update_beam(dt)
 
 
@@ -1377,3 +1411,8 @@ func _picked(text: String, snd: String) -> void:
 	G.sfx.play(snd, null, -2.0, 0.02)
 	if G.hud:
 		G.hud.message(text)
+
+
+func toggle_flashlight() -> void:
+	flashlight.visible = not flashlight.visible
+	G.sfx.play("click", null, -4.0, 0.05)

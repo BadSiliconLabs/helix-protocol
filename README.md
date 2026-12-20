@@ -15,6 +15,27 @@ binary assets in the repo.
 ![Wardens and Husks](docs/a1_enemies.jpg)
 ![Helix Sequencer](docs/u7_sequencer.jpg)
 
+## Dynamic lighting (v2.1)
+
+![Warehouse lamps](docs/light_2_warehouse.jpg)
+![Courtyard sun](docs/light_3_courtyard.jpg)
+![Explosion light](docs/light_5_explosion.jpg)
+![Flashlight](docs/light_4b_flashwall.jpg)
+
+- **Real lights:** every ceiling lamp is a real-time spotlight in its area's colour. Props,
+  enemies, ragdolls and your gun are lit by them as they move: a Warden walking under a lamp
+  lights up, then fades into the dark between lamps.
+- **Shadows:** the nearest lamp(s), your flashlight and the courtyard sun cast real shadows.
+- **Flashlight** (touch button under pause, or **L**), with shadows.
+- **Muzzle flashes, explosions and the Ocular Lance** light up the room for a moment;
+  Wardens carry **rifle lights** so you see them coming in the dark.
+- **Flickering lamps**, pulsing red emergency lights and a rotating beacon over the evac lift.
+- **No light through walls:** the level is split into rooms (walls and doors) and each room
+  gets its own render layer, so a lamp only lights its own room, for free.
+- Baked lighting stays as the indirect "bounce" light, so dark corners aren't pitch black.
+- **Options > Lighting:** `DYNAMIC` (default, 1 shadowed lamp), `DYNAMIC HIGH` (3 shadowed
+  lamps, bigger and softer shadow maps) or `CLASSIC (BAKED)` (the v2.0 look, cheapest).
+
 ## Look and feel (v2.0)
 
 - **Helix OS interface:** every screen (menus, level select, options, pause, death,
@@ -141,6 +162,7 @@ another one is mostly drawing a new map.
 | NADE | Throw a grenade (the label shows how many you have) |
 | SEQUENCE / SWAP / PICK UP / STORE / PUT AWAY (center) | Context action: Helix station, weapon swap, small objects |
 | INV (top right) | Inventory screen |
+| Flashlight (under the pause button) | Toggle the flashlight |
 | GRAFT / LANCE / SLOW | Active mutation abilities (appear once you have them) |
 | RESTART (top right) | Restart the level (tap twice to confirm) |
 | SPAWN (top right, sandbox only) | Open the spawn menu |
@@ -148,7 +170,7 @@ another one is mostly drawing a new map.
 
 **Keyboard and mouse (desktop testing)**: WASD to move, mouse to look, left click to fire,
 Space to jump, Shift to sprint, R to reload, Q / mouse wheel / 1-2-3 to switch weapons,
-G to throw a grenade, E to sequence/swap/store, I for inventory, T or right click to GRAB with the tether, F/V/C for abilities, 4 to select the tether, Esc to pause. Click the game window to capture the mouse.
+G to throw a grenade, E to sequence/swap/store, I for inventory, L for the flashlight, T or right click to GRAB with the tether, F/V/C for abilities, 4 to select the tether, Esc to pause. Click the game window to capture the mouse.
 
 ## Running it
 
@@ -206,6 +228,7 @@ scripts/
   ragdoll.gd           jointed ragdolls built from enemy models (+ ragdoll_part.gd)
   grenade.gd, door.gd, pickup.gd, fx.gd
   ui.gd                Helix OS: pixel font, palette, frames, icons, button styles
+  lighting.gd          real-time lights: lamps, sun, shadows budget, flicker, beacons, flashes
   hud.gd, touch_controls.gd
 ```
 
@@ -225,6 +248,8 @@ godot --headless res://tests/physics.tscn        # props settle, tether grab/car
 godot --headless res://tests/saw.tscn            # sawblades, dismemberment, crawling/disarmed enemies, wall embedding
 godot --headless res://tests/sandbox.tscn        # level select, spawner consoles, spawn menu, sandbox toggles
 godot --headless res://tests/helix.tscn          # inventory/swap, gene samples, sequencer, every mutation
+godot --headless res://tests/lighting.tscn       # lighting modes, rooms (no leaks), shadow budget, flashlight, flashes
+godot --resolution 1600x720 res://tests/light_shots.tscn -- /tmp/shots dynamic   # lighting screenshots + draw-call cost
 xvfb-run godot --rendering-driver opengl3 res://tests/closeup.tscn -- /tmp/shots # viewmodel / pickup close-ups
 xvfb-run godot --rendering-driver opengl3 res://tests/shots.tscn -- /tmp/shots   # screenshots
 ```
@@ -232,4 +257,10 @@ xvfb-run godot --rendering-driver opengl3 res://tests/shots.tscn -- /tmp/shots  
 ### Performance knobs
 
 - *Options > Render Scale* (default 0.75) is the single biggest win on weaker phones.
-- All materials are unshaded and lit by baked vertex colours, so there are no real-time lights.
+- *Options > Lighting*: `CLASSIC (BAKED)` has no lamp lights at all (only short flashes and
+  the flashlight). Each shadowed light makes the Compatibility renderer draw everything it
+  touches again, so `DYNAMIC` keeps shadows to the nearest lamp.
+- Lights are limited to their room through render layers (`light_cull_mask`). Directional
+  lights ignore cull masks in the Compatibility renderer, so the sun is a far spotlight.
+- Enemies are merged into a few meshes per body part (one draw each), with the original
+  boxes kept as invisible proxies for ragdolls and dismemberment.

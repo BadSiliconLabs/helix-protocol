@@ -16,6 +16,17 @@ const CELL := 2.5
 const H_IN := 3.0
 const H_OUT := 6.0
 const SUN := Vector3(0.45, 0.8, 0.35)
+## level meshes are split into CHUNK x CHUNK cell blocks so frustum culling
+## works and no block is touched by more lights than a mobile GPU allows
+const CHUNK := 4
+## Render layers. Bit 1/2: indoor/outdoor (the sun only lights outdoor
+## things). Bits 3..20: one per room colour, so a lamp only lights its own
+## room and never leaks through a wall into the next one.
+const VIS_IN := 1
+const VIS_OUT := 2
+const ROOM_BITS := 18
+## rooms closer than this (cells) must not share a layer
+const ROOM_SEP := 5
 const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 const DIRS8 := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
 	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
@@ -32,6 +43,12 @@ var flow := PackedInt32Array()
 var dyn := PackedColorArray()
 var _flow_cell := Vector2i(-999, -999)
 var _sts := {}
+## real-time lights for the lamps (false = "classic": everything baked)
+var dynamic := true
+var lighting: Lighting
+## room id per cell (-1 = solid), and each room's layer bit
+var room := PackedInt32Array()
+var room_bit: Array = []
 ## the level definition this was built from (see Levels.DEFS)
 var def: Dictionary = Levels.DEFS["ch1"]
 
@@ -69,13 +86,18 @@ func world_to_cell(p: Vector3) -> Vector2i:
 
 func build(d: Dictionary = Levels.DEFS["ch1"]) -> void:
 	def = d
+	dynamic = G.settings.get("light", "dynamic") != "classic"
 	_parse()
+	_build_rooms()
 	_clutter()
 	_build_mesh()
 	_build_collision()
 	_build_lamps()
 	_bake_dyn()
 	_build_doors()
+	lighting = Lighting.new()
+	add_child(lighting)
+	lighting.setup(self)
 
 
 func _parse() -> void:
@@ -203,13 +225,26 @@ func _los2d(a: Vector3, b: Vector3) -> bool:
 
 
 ## Static lighting at a point. n == ZERO means omnidirectional (for actors).
-func light_at(p: Vector3, n: Vector3) -> Color:
+## With dynamic lighting only the indirect part is baked (sky, bounce light);
+## real lights add the direct part at runtime. kind: 0 wall, 1 floor,
+## 2 ceiling, -1 actor.
+func light_at(p: Vector3, n: Vector3, kind := -1) -> Color:
+	var direct := 1.0
+	var sun_k := 1.0
+	if dynamic:
+		# ceilings get no direct light from the downward lamps: more bounce
+		# walls sit outside the downward lamp cones, so they keep more baked
+		# light; floors keep little, so lamp pools and shadows read clearly
+		direct = {0: 0.4, 1: 0.22, 2: 0.45}.get(kind, 0.3)
+		sun_k = 0.25
 	var q := p + n * 0.15
 	var c := world_to_cell(q)
 	var col := Color(0.15, 0.155, 0.17)
 	if is_out(c.x, c.y):
 		var sky := 0.6 + 0.25 * maxf(n.y, 0.0)
-		var sun := maxf(0.0, n.dot(SUN.normalized())) * 0.3
+		var sun := maxf(0.0, n.dot(SUN.normalized())) * 0.3 * sun_k
+		if dynamic:
+			sky *= 0.75
 		col += Color(0.4, 0.43, 0.48) * sky + Color(1.0, 0.9, 0.75) * sun
 	else:
 		for d in DIRS:
@@ -229,7 +264,7 @@ func light_at(p: Vector3, n: Vector3) -> Color:
 		if n != Vector3.ZERO:
 			ndl = clampf(n.dot(dv / d), 0.0, 1.0)
 		var att := pow(1.0 - d / r, 1.25)
-		col += (L.col as Color) * att * (0.35 + 0.65 * ndl) * 1.9
+		col += (L.col as Color) * att * (0.35 + 0.65 * ndl) * 1.9 * direct
 	return Color(minf(col.r, 1.0), minf(col.g, 1.0), minf(col.b, 1.0))
 
 
@@ -257,7 +292,8 @@ func _st(key: String) -> SurfaceTool:
 
 ## Emit a subdivided quad with per-vertex baked light. kind: 0 wall, 1 floor, 2 ceiling.
 func _quad(key: String, o: Vector3, ua: Vector3, va: Vector3, n: Vector3, nu: int, nv: int, uv0: Vector2, uvd: Vector2, kind: int) -> void:
-	var st := _st(key)
+	var cc := world_to_cell(o + ua * 0.5 + va * 0.5 + n * 0.2)
+	var st := _st("%s|%d|%d|%d" % [key, cc.x / CHUNK, cc.y / CHUNK, layer_of_cell(cc.x, cc.y)])
 	var pts := []
 	var cols := []
 	var uvs := []
@@ -267,16 +303,20 @@ func _quad(key: String, o: Vector3, ua: Vector3, va: Vector3, n: Vector3, nu: in
 			var fv := float(j) / nv
 			var p := o + ua * fu + va * fv
 			pts.append(p)
-			cols.append(light_at(p, n) * _ao(p, kind))
+			cols.append(light_at(p, n, kind) * _ao(p, kind))
 			uvs.append(uv0 + Vector2(uvd.x * fu, uvd.y * fv))
+	# Godot's front faces are clockwise: flip the winding if needed, or
+	# lights see the face from behind (inverted normal)
+	var flip := ua.cross(va).dot(n) > 0.0
 	for j in nv:
 		for i in nu:
 			var a := j * (nu + 1) + i
 			var b := a + 1
 			var c := a + nu + 2
 			var d := a + nu + 1
-			for idx in [a, b, c, a, c, d]:
+			for idx in ([a, c, b, a, d, c] if flip else [a, b, c, a, c, d]):
 				st.set_color(cols[idx])
+				st.set_normal(n)
 				st.set_uv(uvs[idx])
 				st.add_vertex(pts[idx])
 
@@ -343,10 +383,15 @@ func _build_mesh() -> void:
 						_quad(lk, lo, f[1], Vector3(0, lh, 0), f[2], 2, 2, Vector2(0, lh / H_IN), Vector2(1, -lh / H_IN), 0)
 	for key in _sts.keys():
 		var st: SurfaceTool = _sts[key]
+		var parts: PackedStringArray = (key as String).split("|")
 		var mi := MeshInstance3D.new()
 		mi.mesh = st.commit()
-		mi.material_override = TexGen.mat(key)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.material_override = TexGen.mat(parts[0])
+		mi.layers = int(parts[3])
+		# walls must block lamp light (shadows), or it bleeds into the next room
+		# only walls can block light; floors and ceilings never need to cast
+		var caster := dynamic and parts[0] not in ["floor", "ground", "exit", "ceiling"]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if caster else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 	_sts.clear()
 
@@ -394,7 +439,7 @@ func _build_collision() -> void:
 
 func _build_lamps() -> void:
 	var teal := TexGen.glow_mat(Color(0.5, 1.0, 0.9))
-	var frame := TexGen.lit_mat("metal", Color(0.3, 0.31, 0.33))
+	var frame := TexGen.lit_mat("metal", Color(0.3, 0.31, 0.33), Color(0.9, 0.9, 0.9))
 	for L in lights:
 		var p: Vector3 = L.pos
 		if p.y > 2.0:
@@ -403,18 +448,24 @@ func _build_lamps() -> void:
 			f.mesh = TexGen.bevel_box(Vector3(1.05, 0.12, 0.52), 0.03, 3.0)
 			f.material_override = frame
 			f.position = Vector3(p.x, H_IN - 0.06, p.z)
+			f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			f.layers = layer_at(p)
 			add_child(f)
 			var b := MeshInstance3D.new()
 			b.mesh = TexGen.box(Vector3(0.9, 0.04, 0.38))
 			b.material_override = TexGen.glow_mat(Color(minf(1.0, lc.r * 1.1 + 0.1), minf(1.0, lc.g * 1.1 + 0.1), minf(1.0, lc.b * 1.1 + 0.1)))
 			b.position = Vector3(p.x, H_IN - 0.13, p.z)
+			b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(b)
+			L["panel"] = b
 		else:
 			var b := MeshInstance3D.new()
 			b.mesh = TexGen.box(Vector3(1.6, 0.06, 0.3))
 			b.material_override = teal
 			b.position = Vector3(p.x, H_IN - 0.04, p.z)
+			b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(b)
+			L["panel"] = b
 
 
 func _bake_dyn() -> void:
@@ -422,7 +473,7 @@ func _bake_dyn() -> void:
 	for z in h:
 		for x in w:
 			if not is_solid(x, z):
-				dyn[z * w + x] = light_at(cell_center(x, z) + Vector3(0, 1.2, 0), Vector3.ZERO)
+				dyn[z * w + x] = light_at(cell_center(x, z) + Vector3(0, 1.2, 0), Vector3.ZERO, -1)
 	# solid cells borrow from a neighbour so bilinear sampling near walls stays sane
 	for z in h:
 		for x in w:
@@ -441,6 +492,125 @@ func _dl(x: int, z: int) -> Color:
 	if not in_bounds(x, z):
 		return Color(0.1, 0.1, 0.11)
 	return dyn[z * w + x]
+
+
+## Ambient (baked) light for an object at p, as used by TexGen.lit_mat.
+func ambient_at(p: Vector3) -> Color:
+	if dynamic:
+		# real lights add the direct part on top
+		return sample_light(p) * 1.05 + Color(0.04, 0.04, 0.04)
+	return sample_light(p) * 1.3 + Color(0.05, 0.05, 0.05)
+
+
+## Render layers for something standing at p (room bit + indoor/outdoor).
+func layer_at(p: Vector3) -> int:
+	var c := world_to_cell(p)
+	return layer_of_cell(c.x, c.y)
+
+
+func layer_of_cell(x: int, z: int) -> int:
+	if not in_bounds(x, z) or room[z * w + x] < 0:
+		# inside a wall: borrow a neighbour's room
+		for d in DIRS8:
+			var nx: int = x + d.x
+			var nz: int = z + d.y
+			if in_bounds(nx, nz) and room[nz * w + nx] >= 0:
+				return layer_of_cell(nx, nz)
+		return VIS_IN
+	return int(room_bit[room[z * w + x]]) | (VIS_OUT if is_out(x, z) else VIS_IN)
+
+
+## Rooms: floor areas split by walls and doors. Door cells join the first
+## room next to them. Rooms near each other get different layer bits.
+func _build_rooms() -> void:
+	room.resize(w * h)
+	room.fill(-1)
+	var n := 0
+	for z in h:
+		for x in w:
+			if is_solid(x, z) or ch(x, z) == "D" or room[z * w + x] >= 0:
+				continue
+			var q: Array[Vector2i] = [Vector2i(x, z)]
+			room[z * w + x] = n
+			while not q.is_empty():
+				var c: Vector2i = q.pop_back()
+				for d in DIRS:
+					var nx: int = c.x + d.x
+					var nz: int = c.y + d.y
+					if in_bounds(nx, nz) and room[nz * w + nx] < 0 and not is_solid(nx, nz) and ch(nx, nz) != "D":
+						room[nz * w + nx] = n
+						q.append(Vector2i(nx, nz))
+			n += 1
+	for z in h:
+		for x in w:
+			if ch(x, z) == "D":
+				for d in DIRS:
+					if in_bounds(x + d.x, z + d.y) and room[(z + d.y) * w + x + d.x] >= 0 and ch(x + d.x, z + d.y) != "D":
+						room[z * w + x] = room[(z + d.y) * w + x + d.x]
+						break
+	# remaining door cells (double doors) take a door neighbour's room
+	for z in h:
+		for x in w:
+			if ch(x, z) == "D" and room[z * w + x] < 0:
+				for d in DIRS:
+					if in_bounds(x + d.x, z + d.y) and room[(z + d.y) * w + x + d.x] >= 0:
+						room[z * w + x] = room[(z + d.y) * w + x + d.x]
+						break
+	# which rooms are close to each other
+	var near: Array = []
+	for i in n:
+		near.append({})
+	for z in h:
+		for x in w:
+			var a := room[z * w + x]
+			if a < 0:
+				continue
+			for dz in range(-ROOM_SEP, ROOM_SEP + 1):
+				for dx in range(-ROOM_SEP, ROOM_SEP + 1):
+					var nx := x + dx
+					var nz := z + dz
+					if in_bounds(nx, nz):
+						var b := room[nz * w + nx]
+						if b >= 0 and b != a:
+							near[a][b] = true
+	# outdoor rooms share one reserved colour (the "sun" lights only that)
+	var is_out_room := {}
+	for z in h:
+		for x in w:
+			if room[z * w + x] >= 0 and is_out(x, z) and ch(x, z) != "D":
+				is_out_room[room[z * w + x]] = true
+	# greedy colouring, biggest neighbourhoods first
+	var order := range(n)
+	order.sort_custom(func(a, b): return near[a].size() > near[b].size())
+	var col := []
+	col.resize(n)
+	col.fill(-1)
+	for r in order:
+		if is_out_room.has(r):
+			col[r] = ROOM_BITS - 1
+			continue
+		var used := {}
+		for o in near[r]:
+			if col[o] >= 0:
+				used[col[o]] = true
+		var c := 0
+		while used.has(c) and c < ROOM_BITS - 2:
+			c += 1
+		col[r] = c
+	room_bit.clear()
+	for r in n:
+		room_bit.append(1 << (2 + int(col[r])))
+
+
+## Render-layer bit shared by all outdoor areas.
+func sky_bit() -> int:
+	return 1 << (2 + ROOM_BITS - 1)
+
+
+## Is this world position under the open sky?
+func outdoor_at(p: Vector3) -> bool:
+	var c := world_to_cell(p)
+	return is_out(c.x, c.y)
 
 
 ## Smoothly interpolated light for moving objects.

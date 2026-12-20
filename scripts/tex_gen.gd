@@ -425,35 +425,75 @@ static func _grain() -> Image:
 
 # ------------------------------------------------------------ materials ----
 
-## Shared unshaded material for baked-lit level geometry.
-static func mat(tname: String) -> StandardMaterial3D:
+## Lighting model (shared by the world, objects, enemies and the viewmodel):
+##   final = albedo * ambient  (baked indirect light, through EMISSION)
+##         + albedo * real lights  (Godot omni / spot / directional lights)
+## In "classic" lighting mode no lamp lights exist and the ambient term holds
+## the full baked lighting, which reproduces the old unshaded look exactly.
+const LIT_SHADER := """
+shader_type spatial;
+render_mode ambient_light_disabled, %s;
+uniform sampler2D tex : filter_nearest_mipmap, repeat_enable;
+uniform vec4 tint : source_color = vec4(1.0);
+uniform vec4 amb : source_color = vec4(0.5, 0.5, 0.5, 1.0);
+// how much the baked vertex shade (bevel highlights) also darkens direct light
+uniform float vshade = 0.4;
+uniform float rough = 0.8;
+uniform float spec = 0.3;
+void fragment() {
+	vec3 a = texture(tex, UV).rgb * tint.rgb;
+	ALBEDO = a * mix(vec3(1.0), COLOR.rgb, vshade);
+	EMISSION = a * COLOR.rgb * amb.rgb;
+	ROUGHNESS = rough;
+	SPECULAR = spec;
+}
+"""
+static var _shaders := {}
+
+
+static func _lit_shader(cull: String) -> Shader:
+	if not _shaders.has(cull):
+		var sh := Shader.new()
+		sh.code = LIT_SHADER % cull
+		_shaders[cull] = sh
+	return _shaders[cull]
+
+
+## Shared material for level geometry: baked light comes in vertex colours.
+static func mat(tname: String) -> ShaderMaterial:
 	if _mats.has(tname):
 		return _mats[tname]
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_texture = tex(tname)
-	m.vertex_color_use_as_albedo = true
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	var m := ShaderMaterial.new()
+	m.shader = _lit_shader("cull_back")
+	m.set_shader_parameter("tex", tex(tname))
+	m.set_shader_parameter("amb", Color.WHITE)
+	m.set_shader_parameter("vshade", 0.0)
+	m.set_shader_parameter("rough", 0.55 if tname in ["tile", "floor", "metal"] else 0.85)
+	m.set_shader_parameter("spec", 0.4 if tname in ["tile", "floor", "metal"] else 0.2)
 	_mats[tname] = m
 	return m
 
 
 ## First-person weapon material: normal depth testing within the viewmodel,
 ## but depth is squeezed right up against the near plane so the gun never
-## pokes through walls.
+## pokes through walls. Lit like everything else.
 const VM_SHADER := """
 shader_type spatial;
-render_mode unshaded, cull_back;
+render_mode ambient_light_disabled, cull_back;
 uniform sampler2D tex : filter_nearest_mipmap, repeat_enable;
 uniform vec4 tint : source_color = vec4(1.0);
+uniform vec4 amb : source_color = vec4(0.6, 0.6, 0.6, 1.0);
 void vertex() {
 	POSITION = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	// Godot 4.3+ uses reversed-Z (near plane = w), so pull depth towards w.
 	POSITION.z = mix(POSITION.w, POSITION.z, 0.06);
 }
 void fragment() {
-	ALBEDO = texture(tex, UV).rgb * COLOR.rgb * tint.rgb;
+	vec3 a = texture(tex, UV).rgb * tint.rgb;
+	ALBEDO = a * mix(1.0, COLOR.r, 0.4);
+	EMISSION = a * COLOR.rgb * amb.rgb;
+	ROUGHNESS = 0.5;
+	SPECULAR = 0.5;
 }
 """
 static var _vm_shader: Shader
@@ -470,15 +510,63 @@ static func vm_mat(col: Color, texname := "grain") -> ShaderMaterial:
 	return m
 
 
-## Fresh per-object material whose albedo_color is driven by sampled light.
-static func lit_mat(tname: String, col := Color.WHITE) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_texture = tex(tname)
-	m.albedo_color = col
-	m.vertex_color_use_as_albedo = true
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+## Fresh per-object lit material. `col` is the surface colour; the ambient
+## (baked indirect light where the object is) is set with set_amb().
+static func lit_mat(tname: String, col := Color.WHITE, ambient := Color(0.5, 0.5, 0.5)) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = _lit_shader("cull_back")
+	m.set_shader_parameter("tex", tex(tname))
+	m.set_shader_parameter("tint", col)
+	m.set_shader_parameter("amb", ambient)
+	if tname in ["gunmetal", "metal", "barrel"]:
+		m.set_shader_parameter("rough", 0.45)
+		m.set_shader_parameter("spec", 0.55)
 	return m
+
+
+## Merge [mesh, transform, colour, flat] items into one mesh. Vertex colours
+## are multiplied by the item colour (flat = replace them), so differently
+## tinted parts can share one material.
+static func merge(items: Array) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	var uvs := PackedVector2Array()
+	for it in items:
+		var mesh: ArrayMesh = it[0]
+		var tr: Transform3D = it[1]
+		var tint: Color = it[2]
+		var flat: bool = it[3]
+		var arr := mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var c: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+		var u: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var idx = arr[Mesh.ARRAY_INDEX]
+		var order: PackedInt32Array = idx if idx != null else PackedInt32Array(range(v.size()))
+		for i in order:
+			verts.append(tr * v[i])
+			norms.append((tr.basis * n[i]).normalized())
+			var k: Color = c[i] if c.size() > 0 else Color.WHITE
+			cols.append(tint if flat else Color(k.r * tint.r, k.g * tint.g, k.b * tint.b))
+			uvs.append(u[i] if u.size() > 0 else Vector2.ZERO)
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = verts
+	a[Mesh.ARRAY_NORMAL] = norms
+	a[Mesh.ARRAY_COLOR] = cols
+	a[Mesh.ARRAY_TEX_UV] = uvs
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	return out
+
+
+static func set_amb(m: Material, ambient: Color) -> void:
+	(m as ShaderMaterial).set_shader_parameter("amb", ambient)
+
+
+static func set_tint(m: Material, col: Color) -> void:
+	(m as ShaderMaterial).set_shader_parameter("tint", col)
 
 
 static func glow_mat(col: Color) -> StandardMaterial3D:
@@ -548,11 +636,13 @@ static func sawblade(r: float, thick: float, teeth := 20) -> ArrayMesh:
 			for v in [[h0, 0.8], [p0, 1.0], [p1, 1.0], [h0, 0.8], [p1, 1.0], [h1, 0.8]]:
 				var k: float = v[1] * shade
 				st.set_color(Color(0.72 * k, 0.74 * k, 0.76 * k))
+				st.set_normal(Vector3(0, side, 0))
 				st.set_uv(Vector2(0.5, 0.5))
 				st.add_vertex((v[0] as Vector3) + Vector3(0, y, 0))
 			# dark hub
 			for v in [Vector3.ZERO, h0, h1]:
 				st.set_color(Color(0.18, 0.18, 0.2) * shade)
+				st.set_normal(Vector3(0, side, 0))
 				st.set_uv(Vector2(0.5, 0.5))
 				st.add_vertex(v + Vector3(0, y, 0))
 	# rim
@@ -561,6 +651,7 @@ static func sawblade(r: float, thick: float, teeth := 20) -> ArrayMesh:
 		var p1: Vector3 = outline[(i + 1) % n]
 		for v in [p0 + Vector3(0, -hh, 0), p1 + Vector3(0, -hh, 0), p1 + Vector3(0, hh, 0), p0 + Vector3(0, -hh, 0), p1 + Vector3(0, hh, 0), p0 + Vector3(0, hh, 0)]:
 			st.set_color(Color(0.55, 0.56, 0.58))
+			st.set_normal(((p0 + p1) * 0.5).normalized())
 			st.set_uv(Vector2(0.5, 0.5))
 			st.add_vertex(v)
 	return st.commit()
@@ -689,9 +780,11 @@ static func cylinder(r: float, h: float, seg := 12) -> ArrayMesh:
 		]
 		for v in verts:
 			var kk: float = v[2]
+			var vp: Vector3 = v[0]
 			st.set_color(Color(kk, kk, kk))
+			st.set_normal(Vector3(vp.x, 0, vp.z).normalized())
 			st.set_uv(v[1])
-			st.add_vertex(v[0])
+			st.add_vertex(vp)
 		# caps (sample a dark rim row of the texture)
 		for cap in [[hh, 0.95, p0, p1], [-hh, 0.4, p1, p0]]:
 			var y: float = cap[0]
@@ -700,6 +793,7 @@ static func cylinder(r: float, h: float, seg := 12) -> ArrayMesh:
 			var cb: Vector3 = cap[3]
 			for p in [Vector3(0, y, 0), ca + Vector3(0, y, 0), cb + Vector3(0, y, 0)]:
 				st.set_color(Color(ck, ck, ck))
+				st.set_normal(Vector3(0, signf(y), 0))
 				st.set_uv(Vector2(0.5, 0.02))
 				st.add_vertex(p)
 	return st.commit()

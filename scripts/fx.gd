@@ -56,6 +56,7 @@ func _ready() -> void:
 	for i in MAXP:
 		var p := P.new()
 		p.mi = MeshInstance3D.new()
+		p.mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		p.mi.mesh = quad
 		p.mi.visible = false
 		p.mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -73,6 +74,7 @@ func _ready() -> void:
 	tb.size = Vector3(0.025, 0.025, 1.0)
 	for i in MAXT:
 		var t := MeshInstance3D.new()
+		t.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		t.mesh = tb
 		t.material_override = tm
 		t.visible = false
@@ -125,9 +127,17 @@ func shell(pos: Vector3, vel: Vector3) -> void:
 
 func muzzle(pos: Vector3) -> void:
 	spawn("fire", pos, Vector3.ZERO, 0.05, 0.35)
+	light(pos, Color(1.0, 0.78, 0.45), 2.4, 6.0, 0.08)
+
+
+## Short real-time light (see Lighting.flash).
+func light(pos: Vector3, col: Color, energy: float, rng: float, dur: float) -> void:
+	if G.level and G.level.lighting:
+		G.level.lighting.flash(pos, col, energy, rng, dur)
 
 
 func explosion(pos: Vector3) -> void:
+	light(pos + Vector3(0, 0.8, 0), Color(1.0, 0.62, 0.3), 7.0, 14.0, 0.7)
 	spawn("fire", pos, Vector3.ZERO, 0.25, 3.2, 0.0, 0.5)
 	for i in 18:
 		spawn("fire", pos + _rv(0.6), _rv(5.0) + Vector3(0, 2.5, 0), randf_range(0.25, 0.55), randf_range(0.5, 1.0), 2.0)
@@ -141,6 +151,7 @@ func decal(pos: Vector3, n: Vector3) -> void:
 	var d: MeshInstance3D
 	if decals.size() < MAXD:
 		d = MeshInstance3D.new()
+		d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var q := QuadMesh.new()
 		q.size = Vector2(0.17, 0.17)
 		d.mesh = q
@@ -176,7 +187,10 @@ func beam(a: Vector3, b: Vector3, col: Color, width: float, life: float) -> void
 	var dist := a.distance_to(b)
 	if dist < 0.3:
 		return
+	light(a.lerp(b, 0.15), col, 3.0, 9.0, life * 1.6)
+	light(b, col, 4.0, 7.0, life * 2.0)
 	var mi := MeshInstance3D.new()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var bm := BoxMesh.new()
 	bm.size = Vector3(width, width, 1.0)
 	mi.mesh = bm

@@ -57,14 +57,16 @@ func setup(k: String, pos: Vector3) -> void:
 			_p(Vector3(0.07, 0.07, 0.8), Vector3(0, 0.02, -0.1), Color(0.16, 0.16, 0.17))
 			_p(Vector3(0.08, 0.1, 0.3), Vector3(0, -0.02, 0.3), Color(0.38, 0.24, 0.13))
 			_p(Vector3(0.08, 0.07, 0.18), Vector3(0, -0.04, -0.2), Color(0.38, 0.24, 0.13))
+	Lighting.apply_layer(model, G.level.layer_at(pos))
 
 
 func _p(size: Vector3, pos: Vector3, col: Color) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = TexGen.bevel_box(size, minf(0.02, minf(size.x, minf(size.y, size.z)) * 0.25), 6.0)
-	mi.material_override = TexGen.lit_mat("armor", col * light * 1.15)
+	mi.material_override = TexGen.lit_mat("armor", col, light * 1.15)
 	mi.position = pos
 	mi.visibility_range_end = 30.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	model.add_child(mi)
 
 
@@ -74,6 +76,7 @@ func _g(size: Vector3, pos: Vector3, col: Color) -> void:
 	mi.material_override = TexGen.glow_mat(col)
 	mi.position = pos
 	mi.visibility_range_end = 30.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	model.add_child(mi)
 
 

@@ -19,9 +19,14 @@ func setup(center: Vector3, span_x: bool, light: Color) -> void:
 	add_child(cs)
 	mesh = MeshInstance3D.new()
 	mesh.mesh = TexGen.box(sz)
-	mesh.material_override = TexGen.lit_mat("door", light * 1.2)
+	mesh.material_override = TexGen.lit_mat("door", Color.WHITE, light * 1.2)
 	mesh.position.y = Level.H_IN * 0.5
 	add_child(mesh)
+	# lit by the lamps of the rooms on both sides
+	var lay := 0
+	for off in [Vector3(Level.CELL, 0, 0), Vector3(-Level.CELL, 0, 0), Vector3(0, 0, Level.CELL), Vector3(0, 0, -Level.CELL)]:
+		lay |= G.level.layer_at(center + off)
+	mesh.layers = lay
 
 
 func _flat_dist(a: Vector3, b: Vector3) -> float:

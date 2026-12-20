@@ -35,11 +35,11 @@ func setup(pos: Vector3, vel: Vector3) -> void:
 	var body := MeshInstance3D.new()
 	body.mesh = TexGen.box(Vector3(0.17, 0.2, 0.17))
 	var light: Color = G.level.sample_light(pos)
-	body.material_override = TexGen.lit_mat("grain", Color(0.3, 0.36, 0.22) * (light * 1.4 + Color(0.2, 0.2, 0.2)))
+	body.material_override = TexGen.lit_mat("grain", Color(0.3, 0.36, 0.22), light * 1.4 + Color(0.2, 0.2, 0.2))
 	add_child(body)
 	var cap := MeshInstance3D.new()
 	cap.mesh = TexGen.box(Vector3(0.08, 0.06, 0.08))
-	cap.material_override = TexGen.lit_mat("grain", Color(0.35, 0.35, 0.35))
+	cap.material_override = TexGen.lit_mat("grain", Color(0.35, 0.35, 0.35), light * 1.4 + Color(0.2, 0.2, 0.2))
 	cap.position.y = 0.12
 	add_child(cap)
 	lamp = MeshInstance3D.new()
@@ -47,6 +47,7 @@ func setup(pos: Vector3, vel: Vector3) -> void:
 	lamp.material_override = TexGen.glow_mat(Color(1.0, 0.15, 0.1))
 	lamp.position.y = 0.16
 	add_child(lamp)
+	Lighting.apply_layer(self, G.level.layer_at(pos))
 	body_entered.connect(_on_hit)
 
 

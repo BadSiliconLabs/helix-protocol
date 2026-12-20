@@ -79,6 +79,7 @@ func _setup_input() -> void:
 	_add_action("slot4", [KEY_4])
 	_add_action("spawn_menu", [KEY_TAB, KEY_B])
 	_add_action("inventory", [KEY_I])
+	_add_action("flashlight", [KEY_L])
 	_add_action("fire", [KEY_CTRL], MOUSE_BUTTON_LEFT)
 	_add_action("next_weapon", [KEY_Q], MOUSE_BUTTON_WHEEL_UP)
 	_add_action("slot1", [KEY_1])
@@ -613,7 +614,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 2.0", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 2.1", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()
@@ -733,6 +734,22 @@ func _build_options() -> void:
 			hud.touch.queue_redraw())
 	_toggle("VIBRATION", "vibe")
 	_toggle("SHOW FPS", "fps")
+	# lighting quality: cycles classic -> dynamic -> high
+	var lname := {"classic": "CLASSIC (BAKED)", "dynamic": "DYNAMIC", "high": "DYNAMIC HIGH"}
+	var lb := Ui.make_button("LIGHTING: " + str(lname.get(G.settings.light, "DYNAMIC")), Ui.AMBER, Ui.XS, 400)
+	lb.name = "lighting"
+	opt_grid.add_child(lb)
+	var lnote := _menu_label("", Ui.XS, Color(Ui.MUTED, 0.8))
+	lnote.name = "lighting_note"
+	opt_grid.add_child(lnote)
+	lb.pressed.connect(func():
+		var order := ["classic", "dynamic", "high"]
+		G.settings.light = order[(order.find(G.settings.light) + 1) % order.size()]
+		lb.text = "LIGHTING: " + str(lname[G.settings.light])
+		lnote.text = "APPLIES WHEN A LEVEL STARTS" if state != "menu" else ""
+		if state == "menu":
+			# rebuild the menu backdrop so the change shows right away
+			_load_world(false))
 	var back := Ui.make_button("BACK", Ui.BONE, Ui.SM, 240)
 	back.pressed.connect(_close_options)
 	opt_box.add_child(back)

@@ -28,6 +28,8 @@ var leg_r: Node3D
 var arm_l: Node3D
 var arm_r: Node3D
 var muzzle: Node3D
+var gun_light: SpotLight3D
+var cur_layer := 0
 var mats: Array = []
 var last_hit_head := false
 var hit_flash := 0.0
@@ -56,6 +58,7 @@ func setup(k: String, pos: Vector3) -> void:
 		hp = 70.0
 		speed = 4.6
 		_build_husk()
+	_merge_parts()
 	model.rotation.y = randf() * TAU
 	fire_t = randf_range(0.8, 1.6)
 	G.enemies.append(self)
@@ -86,14 +89,17 @@ var markers := {}
 func _part(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO, bone := "chest", texn := "armor", bev := 0.02) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = TexGen.bevel_box(size, bev, 5.0)
-	var m := TexGen.lit_mat(texn, col)
-	mi.material_override = m
+	mi.set_meta("tex", texn)
+	mi.set_meta("col", col)
 	# draw distance: small details first (lots of parts = lots of draw calls on phones)
-	mi.visibility_range_end = 34.0 if size.x * size.y * size.z > 0.004 else 16.0
+	var vol := size.x * size.y * size.z
+	mi.visibility_range_end = 34.0 if vol > 0.004 else 16.0
+	# only the big pieces cast shadows (each caster is a draw per shadowed lamp)
+	if vol < 0.012:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = pos
 	mi.rotation = rot
 	parent.add_child(mi)
-	mats.append([m, col])
 	parts.append([mi, bone, size])
 	return mi
 
@@ -101,11 +107,61 @@ func _part(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vecto
 func _glow(parent: Node3D, size: Vector3, pos: Vector3, col: Color, bone := "head") -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = TexGen.bevel_box(size, 0.004, 5.0)
-	mi.material_override = TexGen.glow_mat(col)
+	mi.set_meta("glow", col)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.visibility_range_end = 30.0
 	mi.position = pos
 	parent.add_child(mi)
 	parts.append([mi, bone, null])
+
+
+## The model is built from ~40 boxes. To keep draw calls down they are merged
+## into one mesh per (parent pivot, bone, texture); the original boxes stay as
+## invisible proxies so ragdolls and dismemberment still know every piece.
+func _merge_parts() -> void:
+	var groups := {}
+	for p in parts:
+		var mi: MeshInstance3D = p[0]
+		var glow := mi.has_meta("glow")
+		var key := "%d|%s|%s" % [mi.get_parent().get_instance_id(), p[1], "#glow" if glow else str(mi.get_meta("tex"))]
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(p)
+	var merged: Array = []
+	for key in groups:
+		var list: Array = groups[key]
+		var first: MeshInstance3D = list[0][0]
+		var parent := first.get_parent()
+		var glow := first.has_meta("glow")
+		var items: Array = []
+		var vol := 0.0
+		for p in list:
+			var mi: MeshInstance3D = p[0]
+			var col: Color = mi.get_meta("glow") if glow else mi.get_meta("col")
+			items.append([mi.mesh, mi.transform, col, glow])
+			if p[2] != null:
+				vol += (p[2] as Vector3).x * (p[2] as Vector3).y * (p[2] as Vector3).z
+			mi.mesh = null
+		var out := MeshInstance3D.new()
+		out.mesh = TexGen.merge(items)
+		if glow:
+			var gm := StandardMaterial3D.new()
+			gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			gm.vertex_color_use_as_albedo = true
+			out.material_override = gm
+			out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			out.visibility_range_end = 30.0
+		else:
+			var m := TexGen.lit_mat(str(first.get_meta("tex")), Color.WHITE)
+			m.set_shader_parameter("vshade", 1.0)
+			out.material_override = m
+			mats.append([m, Color.WHITE])
+			out.visibility_range_end = 34.0
+			if vol < 0.012:
+				out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(out)
+		merged.append([out, list[0][1], null])
+	parts.append_array(merged)
 
 
 func _pivot(pos: Vector3) -> Node3D:
@@ -184,6 +240,23 @@ func _build_warden() -> void:
 	_part(model, Vector3(0.06, 0.11, 0.2), Vector3(0.04, 1.39, -0.16), dark, Vector3.ZERO, "gun", "gunmetal", 0.015)
 	_part(model, Vector3(0.045, 0.055, 0.14), Vector3(0.04, 1.51, -0.44), dark, Vector3.ZERO, "gun", "gunmetal", 0.01)
 	muzzle = _pivot(Vector3(0.04, 1.44, -0.96))
+	# rifle-mounted light: you see Wardens coming in the dark
+	gun_light = SpotLight3D.new()
+	gun_light.light_color = Color(0.75, 0.95, 1.0)
+	gun_light.spot_range = 13.0
+	gun_light.spot_angle = 17.0
+	gun_light.spot_attenuation = 0.8
+	gun_light.light_energy = 2.2
+	gun_light.distance_fade_enabled = true
+	gun_light.distance_fade_begin = 22.0
+	gun_light.distance_fade_length = 6.0
+	muzzle.add_child(gun_light)
+	var lens := MeshInstance3D.new()
+	lens.mesh = TexGen.box(Vector3(0.05, 0.05, 0.02))
+	lens.material_override = TexGen.glow_mat(Color(0.85, 1.0, 1.0))
+	lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lens.position = Vector3(0, -0.06, 0.12)
+	muzzle.add_child(lens)
 
 
 ## Husk: a mutated lab worker. Hunched, ribs showing, long claws.
@@ -241,10 +314,14 @@ func _build_husk() -> void:
 func _relight() -> void:
 	if G.level == null:
 		return
-	var l: Color = G.level.sample_light(global_position if is_inside_tree() else position)
-	l = l * 1.3 + Color(0.05, 0.05, 0.05)
+	var p := global_position if is_inside_tree() else position
+	var l: Color = G.level.ambient_at(p)
 	for m in mats:
-		(m[0] as StandardMaterial3D).albedo_color = (m[1] as Color) * l
+		TexGen.set_amb(m[0], l)
+	var lay: int = G.level.layer_at(p)
+	if lay != cur_layer:
+		cur_layer = lay
+		Lighting.apply_layer(model, lay)
 
 
 # ------------------------------------------------------------------ AI ----
@@ -558,6 +635,8 @@ func _update_abilities() -> void:
 		speed = 0.9 if legs_lost == 1 else 0.6
 	if kind == "warden":
 		armed = not lost.has("arm_r")
+		if not armed and gun_light:
+			gun_light.get_parent().visible = false
 		aim_mult = 0.5 if lost.has("arm_l") else 1.0
 		melee_mult = [0.6, 0.45, 0.3][arms_lost]
 	else:
@@ -592,7 +671,7 @@ func take_damage(dmg: float, hit_pos: Vector3, dir: Vector3) -> void:
 	hp -= dmg
 	hit_flash = 0.07
 	for m in mats:
-		(m[0] as StandardMaterial3D).albedo_color = Color(1.0, 0.8, 0.75)
+		TexGen.set_amb(m[0], Color(1.6, 1.25, 1.15))
 	flinch = 0.12
 	G.fx.blood(hit_pos, -dir, kind == "husk")
 	if G.alive_player():

@@ -11,6 +11,7 @@ var cd := 0.0
 var button: MeshInstance3D
 var button_col := Color(0.4, 1.0, 0.85)
 var flash_t := 0.0
+var amb := Color(0.6, 0.6, 0.6)
 
 
 func setup(t: String, cell_center: Vector3, dir: Vector2i) -> void:
@@ -21,16 +22,16 @@ func setup(t: String, cell_center: Vector3, dir: Vector2i) -> void:
 	# sit back against the wall the console faces away from
 	position = cell_center - facing * 0.75
 	basis = Basis.looking_at(facing, Vector3.UP)
-	var light: Color = G.level.sample_light(cell_center) * 1.5 + Color(0.15, 0.15, 0.15)
+	amb = G.level.sample_light(cell_center) * 1.5 + Color(0.15, 0.15, 0.15)
 	button_col = Color(1.0, 0.45, 0.3) if t == "warden" or t == "husk" else Color(0.4, 1.0, 0.85)
-	_box(Vector3(1.3, 1.05, 0.5), Vector3(0, 0.525, 0), Color(0.5, 0.53, 0.56) * light, true)
+	_box(Vector3(1.3, 1.05, 0.5), Vector3(0, 0.525, 0), Color(0.5, 0.53, 0.56), true)
 	# glowing trim so consoles read from across the room
 	var trim := MeshInstance3D.new()
 	trim.mesh = TexGen.box(Vector3(1.34, 0.06, 0.06))
 	trim.material_override = TexGen.glow_mat(button_col * 0.8)
 	trim.position = Vector3(0, 0.98, -0.26)
 	add_child(trim)
-	_box(Vector3(1.2, 0.08, 0.6), Vector3(0, 1.08, -0.05), Color(0.2, 0.21, 0.22) * light, false)
+	_box(Vector3(1.2, 0.08, 0.6), Vector3(0, 1.08, -0.05), Color(0.2, 0.21, 0.22), false)
 	_box(Vector3(1.0, 0.3, 0.05), Vector3(0, 0.8, -0.27), Color(0.08, 0.1, 0.1), false)
 	button = MeshInstance3D.new()
 	button.mesh = TexGen.box(Vector3(0.36, 0.12, 0.36))
@@ -64,12 +65,13 @@ func setup(t: String, cell_center: Vector3, dir: Vector2i) -> void:
 	pad.material_override = TexGen.glow_mat(button_col * 0.35)
 	pad.position = Vector3(0, 0.015, -2.4)
 	add_child(pad)
+	Lighting.apply_layer(self, G.level.layer_at(cell_center))
 
 
 func _box(size: Vector3, pos: Vector3, col: Color, solid: bool) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = TexGen.box(size)
-	mi.material_override = TexGen.lit_mat("metal", col)
+	mi.material_override = TexGen.lit_mat("metal", col, amb)
 	mi.position = pos
 	add_child(mi)
 	if solid:
