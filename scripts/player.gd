@@ -227,7 +227,9 @@ func _vm_grip_hand(parent: Node3D, pos: Vector3, side: float, tilt := 0.25) -> N
 	_vp(h, Vector3(0.068, 0.07, 0.06), Vector3(0.026 * x, -0.03, 0.062), GLOVE * 0.92, Vector3.ZERO, false, "fabric")
 	var arm := Node3D.new()
 	arm.position = Vector3(0.03 * x, -0.045, 0.08)
-	arm.rotation = Vector3(0.5 - tilt, -0.22 * x, 0)
+	# right forearm runs back-right; the left one swings out to the left so
+	# the two arms never cross
+	arm.rotation = Vector3(0.5 - tilt, -0.22 if x > 0.0 else 0.95, 0)
 	h.add_child(arm)
 	_vp(arm, Vector3(0.088, 0.088, 0.065), Vector3(0, 0, 0.02), CUFF, Vector3.ZERO, false, "armor")
 	_vp(arm, Vector3(0.094, 0.094, 0.46), Vector3(0, 0, 0.27), SLEEVE, Vector3.ZERO, false, "fabric")
@@ -248,7 +250,7 @@ func _vm_under_hand(parent: Node3D, pos: Vector3) -> Node3D:
 	_vp(h, Vector3(0.07, 0.066, 0.06), Vector3(-0.022, -0.05, 0.06), GLOVE * 0.92, Vector3.ZERO, false, "fabric")
 	var arm := Node3D.new()
 	arm.position = Vector3(-0.03, -0.065, 0.08)
-	arm.rotation = Vector3(0.38, 0.55, 0)
+	arm.rotation = Vector3(0.3, 1.0, 0)
 	h.add_child(arm)
 	_vp(arm, Vector3(0.088, 0.088, 0.065), Vector3(0, 0, 0.02), CUFF, Vector3.ZERO, false, "armor")
 	_vp(arm, Vector3(0.094, 0.094, 0.5), Vector3(0, 0, 0.29), SLEEVE, Vector3.ZERO, false, "fabric")
@@ -988,6 +990,14 @@ func _select(k: String) -> void:
 	reloading = 0.0
 	G.sfx.play("switch", null, -6.0)
 	_show_weapon()
+	# something carried by hand passes to the tether (and back): the gun has
+	# to reappear / hide to match
+	if held_body and is_instance_valid(held_body):
+		if k == "tether":
+			hum.play()
+		elif not has_mut("graft"):
+			hum.stop()
+	_refresh_vm()
 
 
 # ------------------------------------------------------------ feedback ----

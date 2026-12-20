@@ -47,6 +47,21 @@ func _ready() -> void:
 	p._release_held(false)
 	saw.queue_free()
 	p.pitch = 0.0
+	# --- picked up by hand, then switch to the tether: the tether shows up
+	p._select("pistol")
+	await wait(0.5)
+	var bx := Prop.new()
+	G.main.world.add_child(bx)
+	bx.setup("cardboard", p.global_position + fwd * 1.5)
+	await get_tree().physics_frame
+	p._take(bx, false)
+	await wait(0.2)
+	ok(not p.vm.visible, "carrying by hand hides the gun")
+	p._select("tether")
+	await wait(0.4)
+	ok(p.held_body == bx and p.vm.visible and p.can_launch(), "switching to the tether shows it and keeps the object, ready to launch")
+	p._release_held(false)
+	bx.queue_free()
 	# --- dropping keeps the object's momentum
 	var box := Prop.new()
 	G.main.world.add_child(box)
