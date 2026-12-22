@@ -237,6 +237,22 @@ func _vp(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3
 		glow_mats.append([m, col])
 
 
+## Rounded viewmodel part ("cap" / "cyl" / "sph", see TexGen.prim).
+func _vr(parent: Node3D, kind: String, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO, glow := false, texn := "gunmetal", taper := 1.0) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = TexGen.prim(kind, size, taper)
+	var m := TexGen.vm_mat(col, texn)
+	mi.material_override = m
+	mi.position = pos
+	mi.rotation = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	vm_mats.append([m, col, glow])
+	if glow:
+		m.set_shader_parameter("amb", Color(1.25, 1.25, 1.25))
+		glow_mats.append([m, col])
+
+
 const GLOVE := Color(0.3, 0.31, 0.29)
 const SLEEVE := Color(0.32, 0.46, 0.48)
 const CUFF := Color(0.6, 0.66, 0.72)
@@ -266,9 +282,9 @@ func _vm_grip_hand(parent: Node3D, pos: Vector3, side: float, tilt := 0.25) -> N
 	# (+yaw swings the forearm, which runs along +Z, toward +X = right)
 	arm.rotation = Vector3(0.5 - tilt, 0.3 if x > 0.0 else -0.95, 0)
 	h.add_child(arm)
-	_vp(arm, Vector3(0.088, 0.088, 0.065), Vector3(0, 0, 0.02), CUFF, Vector3.ZERO, false, "armor")
-	_vp(arm, Vector3(0.094, 0.094, 0.46), Vector3(0, 0, 0.27), SLEEVE, Vector3.ZERO, false, "fabric")
-	_vp(arm, Vector3(0.1, 0.05, 0.12), Vector3(0, 0.03, 0.2), CUFF * 0.9, Vector3.ZERO, false, "armor")
+	_vr(arm, "cyl", Vector3(0.09, 0.07, 0.09), Vector3(0, 0, 0.02), CUFF, Vector3(PI * 0.5, 0, 0), false, "armor")
+	_vr(arm, "cap", Vector3(0.1, 0.5, 0.1), Vector3(0, 0, 0.27), SLEEVE, Vector3(PI * 0.5, 0, 0), false, "fabric")
+	_vp(arm, Vector3(0.1, 0.05, 0.12), Vector3(0, 0.035, 0.2), CUFF * 0.9, Vector3.ZERO, false, "armor")
 	return h
 
 
@@ -287,8 +303,8 @@ func _vm_under_hand(parent: Node3D, pos: Vector3) -> Node3D:
 	arm.position = Vector3(-0.03, -0.065, 0.08)
 	arm.rotation = Vector3(0.3, -1.0, 0)
 	h.add_child(arm)
-	_vp(arm, Vector3(0.088, 0.088, 0.065), Vector3(0, 0, 0.02), CUFF, Vector3.ZERO, false, "armor")
-	_vp(arm, Vector3(0.094, 0.094, 0.5), Vector3(0, 0, 0.29), SLEEVE, Vector3.ZERO, false, "fabric")
+	_vr(arm, "cyl", Vector3(0.09, 0.07, 0.09), Vector3(0, 0, 0.02), CUFF, Vector3(PI * 0.5, 0, 0), false, "armor")
+	_vr(arm, "cap", Vector3(0.1, 0.54, 0.1), Vector3(0, 0, 0.29), SLEEVE, Vector3(PI * 0.5, 0, 0), false, "fabric")
 	_vp(arm, Vector3(0.1, 0.05, 0.12), Vector3(0, 0.03, 0.2), CUFF * 0.9, Vector3.ZERO, false, "armor")
 	return h
 
@@ -344,10 +360,10 @@ func _build_vm() -> void:
 		_vp(g, Vector3(0.024, 0.005, 0.006), Vector3(0, 0.142, -0.16 + k * 0.035), black)
 	_vp(g, Vector3(0.03, 0.024, 0.022), Vector3(0, 0.15, 0.04), dark)
 	_vp(g, Vector3(0.01, 0.03, 0.01), Vector3(0, 0.15, -0.19), dark)
-	_vp(g, Vector3(0.042, 0.042, 0.15), Vector3(0, 0.092, -0.26), dark)
+	_vr(g, "cyl", Vector3(0.044, 0.15, 0.044), Vector3(0, 0.092, -0.26), dark, Vector3(PI * 0.5, 0, 0))
 	for k in 3:
-		_vp(g, Vector3(0.044, 0.012, 0.018), Vector3(0, 0.1, -0.22 - k * 0.035), black)
-	_vp(g, Vector3(0.032, 0.032, 0.13), Vector3(0, 0.092, -0.39), black)
+		_vr(g, "cyl", Vector3(0.048, 0.012, 0.048), Vector3(0, 0.092, -0.22 - k * 0.035), black, Vector3(PI * 0.5, 0, 0))
+	_vr(g, "cyl", Vector3(0.034, 0.13, 0.034), Vector3(0, 0.092, -0.39), black, Vector3(PI * 0.5, 0, 0))
 	_vp(g, Vector3(0.028, 0.08, 0.048), Vector3(0, 0.0, -0.12), dark, Vector3(-0.15, 0, 0))
 	_vp(g, Vector3(0.028, 0.07, 0.046), Vector3(0, -0.07, -0.135), dark, Vector3(-0.35, 0, 0))
 	_vp(g, Vector3(0.03, 0.09, 0.036), Vector3(0, 0.02, -0.28), poly, Vector3(0.1, 0, 0), false, "fabric")
@@ -375,8 +391,8 @@ func _build_vm() -> void:
 	for k in 4:
 		_vp(g, Vector3(0.012, 0.022, 0.044), Vector3(-0.033, 0.075, -0.13 + k * 0.03), red, Vector3(0.5 * PI, 0, 0), false, "fabric")
 		_vp(g, Vector3(0.013, 0.024, 0.01), Vector3(-0.033, 0.075, -0.108 + k * 0.03), brass, Vector3(0.5 * PI, 0, 0))
-	_vp(g, Vector3(0.034, 0.034, 0.52), Vector3(0, 0.106, -0.42), dark)
-	_vp(g, Vector3(0.03, 0.03, 0.44), Vector3(0, 0.068, -0.38), dark)
+	_vr(g, "cyl", Vector3(0.036, 0.52, 0.036), Vector3(0, 0.106, -0.42), dark, Vector3(PI * 0.5, 0, 0))
+	_vr(g, "cyl", Vector3(0.032, 0.44, 0.032), Vector3(0, 0.068, -0.38), dark, Vector3(PI * 0.5, 0, 0))
 	_vp(g, Vector3(0.042, 0.072, 0.022), Vector3(0, 0.088, -0.63), dark)
 	_vp(g, Vector3(0.008, 0.008, 0.008), Vector3(0, 0.127, -0.66), brass)
 	var pump := Node3D.new()
@@ -401,17 +417,17 @@ func _build_vm() -> void:
 	g.add_child(tg)
 	var coil := Color(0.3, 0.85, 0.75)
 	_vp(tg, Vector3(0.05, 0.12, 0.07), Vector3(0, -0.08, 0.06), poly, Vector3(0.25, 0, 0), false, "fabric")
-	_vp(tg, Vector3(0.13, 0.12, 0.28), Vector3(0, 0.02, -0.04), Color(0.72, 0.76, 0.8), Vector3.ZERO, false, "armor")
+	_vp(tg, Vector3(0.13, 0.12, 0.28), Vector3(0, 0.02, -0.04), Color(0.42, 0.45, 0.5), Vector3.ZERO, false, "armor")
 	_vp(tg, Vector3(0.09, 0.05, 0.22), Vector3(0, 0.1, -0.02), dark)
 	_vp(tg, Vector3(0.03, 0.02, 0.14), Vector3(0.066, 0.03, -0.03), Color(0.4, 1.1, 0.95), Vector3.ZERO, true)
-	_vp(tg, Vector3(0.06, 0.06, 0.12), Vector3(0, 0.02, -0.22), dark)
+	_vr(tg, "cyl", Vector3(0.07, 0.13, 0.07), Vector3(0, 0.02, -0.22), dark, Vector3(PI * 0.5, 0, 0), false, "gunmetal", 0.8)
 	_vp(tg, Vector3(0.02, 0.02, 0.2), Vector3(-0.05, -0.04, 0.05), Color(0.15, 0.15, 0.16), Vector3(0.3, 0, 0))
 	for rz in [-0.21, -0.28]:
 		_vp(tg, Vector3(0.18, 0.022, 0.022), Vector3(0, 0.105, rz), coil, Vector3.ZERO, true)
 		_vp(tg, Vector3(0.18, 0.022, 0.022), Vector3(0, -0.065, rz), coil, Vector3.ZERO, true)
 		_vp(tg, Vector3(0.022, 0.17, 0.022), Vector3(0.08, 0.02, rz), coil, Vector3.ZERO, true)
 		_vp(tg, Vector3(0.022, 0.17, 0.022), Vector3(-0.08, 0.02, rz), coil, Vector3.ZERO, true)
-	_vp(tg, Vector3(0.035, 0.035, 0.035), Vector3(0, 0.02, -0.3), Color(0.6, 1.2, 1.1), Vector3.ZERO, true)
+	_vr(tg, "sph", Vector3(0.045, 0.045, 0.045), Vector3(0, 0.02, -0.3), Color(0.6, 1.2, 1.1), Vector3.ZERO, true)
 	# side handle for the support hand
 	_vp(tg, Vector3(0.03, 0.12, 0.04), Vector3(-0.1, -0.02, -0.12), poly, Vector3(0.15, 0, 0), false, "fabric")
 	_vm_grip_hand(g, Vector3.ZERO, 1.0)

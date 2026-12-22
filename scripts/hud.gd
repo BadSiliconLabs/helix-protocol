@@ -279,6 +279,8 @@ func _paint(c: CanvasItem) -> void:
 			c.draw_rect(Rect2(randf_range(-30, 30), y, vs.x, randf_range(2, 5)), Color(gcol, 0.12))
 	if p == null:
 		return
+	if get_tree().paused and overlay == null:
+		return
 	if not screens_open:
 		_paint_crosshair(c, vs, p)
 	if boot_t < 3.0:
@@ -414,7 +416,7 @@ func _paint(c: CanvasItem) -> void:
 		c.draw_style_box(Ui.panel(0.4 * ma), mr)
 		_txt(c, mr.position + Vector2(20, 31 if msz == Ui.SM else 27), mt, msz, Color(Ui.TEAL, ma))
 	# --- chapter title (typed in, holds, fades)
-	if title_a != "" and title_t < 6.5:
+	if title_a != "" and title_t < 6.5 and not screens_open:
 		var ta := clampf(6.5 - title_t, 0.0, 1.0)
 		var n1 := mini(title_a.length(), int(maxf(0.0, title_t - 0.6) * 18.0))
 		var n2 := mini(title_b.length(), int(maxf(0.0, title_t - 1.4) * 40.0))
@@ -478,6 +480,8 @@ func _paint_story(c: CanvasItem, vs: Vector2, vit: Rect2, touch_mode: bool, scre
 	if st == null or screens_open:
 		return
 	var lines: Array = st.quest_lines()
+	if touch_mode and lines.size() > 2:
+		lines = lines.slice(0, 2)
 	if not lines.is_empty():
 		var qp := Vector2(16, (vit.end.y + 64.0) if touch_mode else 16.0)
 		var qw := 470.0
@@ -572,7 +576,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 3.0", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 3.1", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)

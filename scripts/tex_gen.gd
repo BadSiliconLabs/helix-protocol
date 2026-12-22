@@ -613,11 +613,22 @@ static var _vm_shader: Shader
 const VM_TAN := 0.52
 
 
+static var _vm_hd_shader: Shader
+
+
 static func vm_mat(col: Color, texname := "grain") -> ShaderMaterial:
 	if _vm_shader == null:
 		_vm_shader = Shader.new()
 		_vm_shader.code = VM_SHADER
+		_vm_hd_shader = Shader.new()
+		_vm_hd_shader.code = VM_SHADER.replace("uniform sampler2D tex : filter_linear_mipmap_anisotropic, repeat_enable;", "uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;\nuniform float gain = 1.0;").replace("vec3 a = texture(tex, UV).rgb * tint.rgb;", "vec3 a = texture(tex, UV * 2.0).rgb * tint.rgb * gain;")
 	var m := ShaderMaterial.new()
+	if hd_ok(texname):
+		m.shader = _vm_hd_shader
+		m.set_shader_parameter("tex", _hd_t(texname, "c"))
+		m.set_shader_parameter("gain", float(HD[texname][1]) * 1.2)
+		m.set_shader_parameter("tint", col)
+		return m
 	m.shader = _vm_shader
 	m.set_shader_parameter("tex", tex(texname))
 	m.set_shader_parameter("tint", col)
@@ -677,6 +688,69 @@ static func merge(items: Array) -> ArrayMesh:
 	var out := ArrayMesh.new()
 	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 	return with_tangents(out)
+
+
+## Rounded model pieces for characters and weapons, built at their real
+## size (so lighting stays right) and cached:
+##   "cap"  capsule, axis Y (size.x = diameter, size.y = length)
+##   "cyl"  cylinder, axis Y, optional taper (top radius / bottom radius)
+##   "sph"  ellipsoid (size = full extents, x/z share a radius... x used)
+##   "blob" lumpy organic ellipsoid (noise-deformed), size = full extents
+static var _prims := {}
+
+
+static func prim(kind: String, size: Vector3, taper := 1.0, seed_i := 0) -> ArrayMesh:
+	var key := "%s|%.3f|%.3f|%.3f|%.2f|%d" % [kind, size.x, size.y, size.z, taper, seed_i]
+	if _prims.has(key):
+		return _prims[key]
+	var src: PrimitiveMesh
+	match kind:
+		"cap":
+			var cm := CapsuleMesh.new()
+			cm.radius = maxf(0.005, minf(size.x, size.z) * 0.5)
+			cm.height = maxf(size.y, cm.radius * 2.0 + 0.001)
+			cm.radial_segments = 10
+			cm.rings = 3
+			src = cm
+		"cyl":
+			var cy := CylinderMesh.new()
+			cy.bottom_radius = maxf(0.003, size.x * 0.5)
+			cy.top_radius = maxf(0.0, size.x * 0.5 * taper)
+			cy.height = size.y
+			cy.radial_segments = 10
+			cy.rings = 1
+			src = cy
+		_:
+			var sm := SphereMesh.new()
+			sm.radius = 0.5
+			sm.height = 1.0
+			sm.radial_segments = 12
+			sm.rings = 7
+			src = sm
+	var arr := src.get_mesh_arrays()
+	if kind == "sph" or kind == "blob":
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var nz: FastNoiseLite = null
+		if kind == "blob":
+			nz = FastNoiseLite.new()
+			nz.seed = 17 + seed_i
+			nz.frequency = 2.2
+		for i in v.size():
+			var p := v[i]
+			if nz:
+				p *= 1.0 + 0.22 * nz.get_noise_3dv(p * 2.0)
+			v[i] = Vector3(p.x * size.x, p.y * size.y, p.z * size.z)
+		arr[Mesh.ARRAY_VERTEX] = v
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var st := SurfaceTool.new()
+	st.create_from(m, 0)
+	if kind == "sph" or kind == "blob":
+		st.generate_normals()
+	st.generate_tangents()
+	var out := st.commit()
+	_prims[key] = out
+	return out
 
 
 ## Normal maps need tangents.

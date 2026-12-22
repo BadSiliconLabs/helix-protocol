@@ -221,6 +221,41 @@ func _part(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vecto
 	return mi
 
 
+## A rounded part (see TexGen.prim): capsule / cylinder / ellipsoid / blob.
+## `size` is the full extent (for ragdoll and dismemberment it counts as a box).
+func _rp(parent: Node3D, kind: String, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO, bone := "chest", texn := "armor", taper := 1.0, seed_i := 0) -> MeshInstance3D:
+	size *= bs
+	pos *= bs
+	var mi := MeshInstance3D.new()
+	mi.mesh = TexGen.prim(kind, size, taper, seed_i)
+	mi.set_meta("tex", texn)
+	mi.set_meta("col", col)
+	var vol := size.x * size.y * size.z
+	mi.visibility_range_end = 80.0 if vol > 0.004 else 40.0
+	if vol < 0.012:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	parts.append([mi, bone, size])
+	return mi
+
+
+## A rounded glowing bit (eye lenses, lamps).
+func _rglow(parent: Node3D, kind: String, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO, bone := "head") -> void:
+	size *= bs
+	pos *= bs
+	var mi := MeshInstance3D.new()
+	mi.mesh = TexGen.prim(kind, size)
+	mi.set_meta("glow", col)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 70.0
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	parts.append([mi, bone, null])
+
+
 func _glow(parent: Node3D, size: Vector3, pos: Vector3, col: Color, bone := "head") -> void:
 	size *= bs
 	pos *= bs
@@ -374,46 +409,65 @@ func _marker(parent: Node3D, jname: String, pos: Vector3) -> void:
 
 ## Warden: armoured security trooper.
 func _build_warden() -> void:
-	var plate := Color(0.66, 0.72, 0.8)
-	var suit := Color(0.42, 0.46, 0.4)
-	var dark := Color(0.26, 0.27, 0.3)
-	var boot := Color(0.28, 0.25, 0.22)
-	leg_l = _pivot(Vector3(-0.13, 0.95, 0))
-	leg_r = _pivot(Vector3(0.13, 0.95, 0))
+	var plate := Color(0.36, 0.41, 0.48)
+	var suit := Color(0.3, 0.33, 0.3)
+	var dark := Color(0.2, 0.21, 0.23)
+	var boot := Color(0.22, 0.2, 0.18)
+	var strap := Color(0.27, 0.26, 0.22)
+	var X := PI * 0.5
+	leg_l = _pivot(Vector3(-0.12, 0.95, 0))
+	leg_r = _pivot(Vector3(0.12, 0.95, 0))
 	for side in ["l", "r"]:
 		var leg: Node3D = leg_l if side == "l" else leg_r
 		var th: String = "thigh_" + side
 		var sh: String = "shin_" + side
-		_part(leg, Vector3(0.19, 0.47, 0.21), Vector3(0, -0.23, 0), suit, Vector3.ZERO, th, "fabric", 0.03)
-		_part(leg, Vector3(0.16, 0.26, 0.05), Vector3(0, -0.2, -0.12), plate, Vector3(0.08, 0, 0), th, "armor", 0.015)
+		var sx := -1.0 if side == "l" else 1.0
+		# thigh: padded trouser, armour plate, a leg pouch on one side
+		_rp(leg, "cap", Vector3(0.19, 0.52, 0.2), Vector3(0, -0.23, 0), suit, Vector3.ZERO, th, "fabric")
+		_part(leg, Vector3(0.15, 0.24, 0.05), Vector3(0, -0.19, -0.105), plate, Vector3(0.06, 0, 0), th, "armor", 0.02)
+		if side == "r":
+			_part(leg, Vector3(0.07, 0.13, 0.12), Vector3(sx * 0.1, -0.22, 0.0), strap, Vector3.ZERO, th, "fabric", 0.02)
 		var knee := Node3D.new()
 		knee.position = Vector3(0, -0.48, 0)
 		leg.add_child(knee)
 		knees[side] = knee
-		_part(knee, Vector3(0.17, 0.13, 0.09), Vector3(0, 0.0, -0.11), plate, Vector3.ZERO, sh, "armor", 0.03)
-		_part(knee, Vector3(0.2, 0.36, 0.22), Vector3(0, -0.22, 0), plate, Vector3.ZERO, sh, "armor", 0.04)
-		_part(knee, Vector3(0.21, 0.12, 0.32), Vector3(0, -0.42, -0.04), boot, Vector3.ZERO, sh, "fabric", 0.03)
+		_rp(knee, "sph", Vector3(0.15, 0.13, 0.12), Vector3(0, 0.0, -0.08), plate, Vector3.ZERO, sh, "armor")
+		_rp(knee, "cap", Vector3(0.16, 0.42, 0.17), Vector3(0, -0.2, 0), suit, Vector3.ZERO, sh, "fabric")
+		_part(knee, Vector3(0.13, 0.26, 0.05), Vector3(0, -0.2, -0.085), plate, Vector3(-0.05, 0, 0), sh, "armor", 0.02)
+		# boot: shaft, sole, rounded toe
+		_rp(knee, "cyl", Vector3(0.17, 0.14, 0.17), Vector3(0, -0.38, 0), boot, Vector3.ZERO, sh, "fabric")
+		_part(knee, Vector3(0.17, 0.08, 0.28), Vector3(0, -0.45, -0.05), boot, Vector3.ZERO, sh, "fabric", 0.035)
+		_rp(knee, "sph", Vector3(0.16, 0.1, 0.12), Vector3(0, -0.43, -0.15), boot, Vector3.ZERO, sh, "fabric")
 		_marker(leg, "hip_" + side, Vector3.ZERO)
 		_marker(leg, "knee_" + side, Vector3(0, -0.48, 0))
-	# pelvis + belt
-	_part(model, Vector3(0.42, 0.2, 0.27), Vector3(0, 1.02, 0), suit, Vector3.ZERO, "pelvis", "fabric", 0.04)
-	_part(model, Vector3(0.46, 0.07, 0.3), Vector3(0, 1.1, 0), dark, Vector3.ZERO, "pelvis", "gunmetal", 0.015)
-	for px in [-0.14, 0.14]:
-		_part(model, Vector3(0.1, 0.12, 0.07), Vector3(px, 1.03, -0.16), suit, Vector3.ZERO, "pelvis", "fabric", 0.02)
-	# torso
-	_part(model, Vector3(0.48, 0.5, 0.3), Vector3(0, 1.38, 0), suit, Vector3.ZERO, "chest", "fabric", 0.05)
-	_part(model, Vector3(0.5, 0.36, 0.08), Vector3(0, 1.44, -0.16), plate, Vector3.ZERO, "chest", "armor", 0.035)
-	_part(model, Vector3(0.36, 0.14, 0.06), Vector3(0, 1.18, -0.14), plate, Vector3.ZERO, "chest", "armor", 0.02)
-	_part(model, Vector3(0.38, 0.42, 0.18), Vector3(0, 1.4, 0.24), dark, Vector3.ZERO, "chest", "gunmetal", 0.04)
-	_part(model, Vector3(0.025, 0.42, 0.025), Vector3(0.14, 1.8, 0.28), dark, Vector3.ZERO, "chest", "gunmetal", 0.005)
-	_glow(model, Vector3(0.05, 0.03, 0.02), Vector3(0.12, 1.52, 0.335), Color(1.0, 0.7, 0.25), "chest")
-	_part(model, Vector3(0.3, 0.08, 0.26), Vector3(0, 1.63, 0), dark, Vector3.ZERO, "chest", "gunmetal", 0.02)
-	# head
-	_part(model, Vector3(0.14, 0.1, 0.14), Vector3(0, 1.66, 0), suit, Vector3.ZERO, "head", "fabric", 0.02)
-	_part(model, Vector3(0.3, 0.3, 0.32), Vector3(0, 1.84, 0.01), plate, Vector3.ZERO, "head", "armor", 0.07)
-	_glow(model, Vector3(0.24, 0.06, 0.03), Vector3(0, 1.86, -0.155), Color(0.35, 1.0, 0.85), "head")
-	_part(model, Vector3(0.18, 0.12, 0.06), Vector3(0, 1.74, -0.15), dark, Vector3.ZERO, "head", "gunmetal", 0.02)
-	_part(model, Vector3(0.08, 0.08, 0.09), Vector3(0.1, 1.72, -0.17), dark, Vector3(0, 0.5, 0), "head", "gunmetal", 0.015)
+	# pelvis, belt with pouches and a holster
+	_part(model, Vector3(0.4, 0.2, 0.26), Vector3(0, 1.02, 0), suit, Vector3.ZERO, "pelvis", "fabric", 0.07)
+	_part(model, Vector3(0.44, 0.06, 0.29), Vector3(0, 1.1, 0), strap, Vector3.ZERO, "pelvis", "fabric", 0.02)
+	for px in [-0.15, -0.05, 0.05]:
+		_part(model, Vector3(0.08, 0.1, 0.06), Vector3(px, 1.06, -0.16), strap, Vector3.ZERO, "pelvis", "fabric", 0.02)
+	_part(model, Vector3(0.07, 0.16, 0.1), Vector3(0.23, 1.0, 0.0), dark, Vector3.ZERO, "pelvis", "gunmetal", 0.02)
+	# torso: rounded body, armoured vest with magazine pouches, collar, pack
+	_part(model, Vector3(0.44, 0.5, 0.27), Vector3(0, 1.37, 0), suit, Vector3.ZERO, "chest", "fabric", 0.1)
+	_part(model, Vector3(0.48, 0.4, 0.09), Vector3(0, 1.42, -0.145), plate, Vector3.ZERO, "chest", "armor", 0.045)
+	_part(model, Vector3(0.46, 0.38, 0.07), Vector3(0, 1.42, 0.14), plate, Vector3.ZERO, "chest", "armor", 0.04)
+	for k in 3:
+		_part(model, Vector3(0.11, 0.13, 0.06), Vector3(-0.13 + k * 0.13, 1.27, -0.2), strap, Vector3.ZERO, "chest", "fabric", 0.025)
+	_part(model, Vector3(0.09, 0.07, 0.05), Vector3(0.14, 1.53, -0.2), dark, Vector3.ZERO, "chest", "gunmetal", 0.015)
+	_rp(model, "cyl", Vector3(0.26, 0.08, 0.26), Vector3(0, 1.63, 0), dark, Vector3.ZERO, "chest", "gunmetal")
+	_part(model, Vector3(0.34, 0.4, 0.16), Vector3(0, 1.4, 0.25), dark, Vector3.ZERO, "chest", "gunmetal", 0.05)
+	_rp(model, "cyl", Vector3(0.1, 0.32, 0.1), Vector3(-0.1, 1.32, 0.34), strap, Vector3(X, 0, 0) * 0.0, "chest", "fabric")
+	_rp(model, "cyl", Vector3(0.018, 0.45, 0.018), Vector3(0.13, 1.8, 0.28), dark, Vector3.ZERO, "chest", "gunmetal", 0.5)
+	_rglow(model, "sph", Vector3(0.04, 0.04, 0.03), Vector3(0.12, 1.5, 0.335), Color(1.0, 0.7, 0.25), Vector3.ZERO, "chest")
+	# head: neck, rounded helmet, gas-mask face with round lenses and a filter snout
+	_rp(model, "cyl", Vector3(0.13, 0.12, 0.13), Vector3(0, 1.67, 0), suit, Vector3.ZERO, "head", "fabric")
+	_rp(model, "sph", Vector3(0.29, 0.29, 0.31), Vector3(0, 1.85, 0.015), plate, Vector3.ZERO, "head", "armor")
+	_rp(model, "cyl", Vector3(0.31, 0.04, 0.31), Vector3(0, 1.83, 0.02), dark, Vector3.ZERO, "head", "gunmetal")
+	_rp(model, "sph", Vector3(0.22, 0.2, 0.14), Vector3(0, 1.79, -0.1), dark, Vector3.ZERO, "head", "gunmetal")
+	for ex in [-0.055, 0.055]:
+		_rp(model, "cyl", Vector3(0.075, 0.03, 0.075), Vector3(ex, 1.84, -0.165), dark, Vector3(X, 0, 0), "head", "gunmetal")
+		_rglow(model, "cyl", Vector3(0.06, 0.012, 0.06), Vector3(ex, 1.84, -0.182), Color(0.35, 1.0, 0.85), Vector3(X, 0, 0), "head")
+	_rp(model, "cyl", Vector3(0.09, 0.09, 0.09), Vector3(0, 1.73, -0.19), dark, Vector3(X, 0, 0), "head", "gunmetal", 0.8)
+	_rp(model, "cyl", Vector3(0.1, 0.05, 0.1), Vector3(0.11, 1.73, -0.15), strap, Vector3(0, 0, X), "head", "fabric")
 	_marker(model, "waist", Vector3(0, 1.12, 0))
 	_marker(model, "neck", Vector3(0, 1.64, 0))
 	# arms: upper arm on the shoulder pivot, forearm on an elbow pivot. Both
@@ -424,15 +478,17 @@ func _build_warden() -> void:
 	for side in ["l", "r"]:
 		var arm: Node3D = arm_l if side == "l" else arm_r
 		var ab: String = "arm_" + side
-		_part(arm, Vector3(0.19, 0.12, 0.21), Vector3(0, 0.02, 0), plate, Vector3.ZERO, ab, "armor", 0.04)
-		_part(arm, Vector3(0.12, 0.3, 0.13), Vector3(0, -0.15, 0), suit, Vector3.ZERO, ab, "fabric", 0.03)
+		var sx := -1.0 if side == "l" else 1.0
+		_rp(arm, "sph", Vector3(0.21, 0.15, 0.22), Vector3(sx * 0.02, 0.02, 0), plate, Vector3.ZERO, ab, "armor")
+		_rp(arm, "cap", Vector3(0.12, 0.32, 0.13), Vector3(0, -0.15, 0), suit, Vector3.ZERO, ab, "fabric")
 		var el := Node3D.new()
 		el.position = Vector3(0, -UPPER_ARM, 0)
 		arm.add_child(el)
 		elbows[side] = el
-		_part(el, Vector3(0.115, 0.1, 0.125), Vector3(0, -0.02, 0), suit, Vector3.ZERO, ab, "fabric", 0.025)
-		_part(el, Vector3(0.13, 0.2, 0.14), Vector3(0, -0.13, 0), plate, Vector3.ZERO, ab, "armor", 0.03)
-		_part(el, Vector3(0.1, 0.1, 0.11), Vector3(0, -FOREARM + 0.03, 0), dark, Vector3.ZERO, ab, "fabric", 0.025)
+		_rp(el, "sph", Vector3(0.11, 0.1, 0.11), Vector3(0, 0.0, 0), suit, Vector3.ZERO, ab, "fabric")
+		_rp(el, "cap", Vector3(0.115, 0.26, 0.12), Vector3(0, -0.12, 0), suit, Vector3.ZERO, ab, "fabric")
+		_part(el, Vector3(0.12, 0.16, 0.13), Vector3(0, -0.12, -0.01), plate, Vector3.ZERO, ab, "armor", 0.04)
+		_rp(el, "sph", Vector3(0.1, 0.11, 0.11), Vector3(0, -FOREARM + 0.03, 0), dark, Vector3.ZERO, ab, "fabric")
 		_marker(arm, "shoulder_" + side, Vector3.ZERO)
 	# rifle on its own rig (stock in the right shoulder), so it can aim and kick
 	gun_rig = _pivot(Vector3(0.14, 1.44, -0.12))
@@ -447,8 +503,9 @@ func _build_warden() -> void:
 	_part(gun_rig, Vector3(0.075, 0.08, 0.26), Vector3(0, 0.02, -0.52), dark, Vector3.ZERO, "gun", "gunmetal", 0.012)
 	for k in 3:
 		_part(gun_rig, Vector3(0.078, 0.012, 0.03), Vector3(0, 0.066, -0.44 - k * 0.07), gm, Vector3.ZERO, "gun", "gunmetal", 0.004)
-	_part(gun_rig, Vector3(0.035, 0.035, 0.2), Vector3(0, 0.03, -0.74), dark, Vector3.ZERO, "gun", "gunmetal", 0.008)
-	_part(gun_rig, Vector3(0.05, 0.05, 0.06), Vector3(0, 0.03, -0.86), gm, Vector3.ZERO, "gun", "gunmetal", 0.01)
+	_rp(gun_rig, "cyl", Vector3(0.032, 0.22, 0.032), Vector3(0, 0.03, -0.74), dark, Vector3(PI * 0.5, 0, 0), "gun", "gunmetal")
+	_rp(gun_rig, "cyl", Vector3(0.05, 0.07, 0.05), Vector3(0, 0.03, -0.86), gm, Vector3(PI * 0.5, 0, 0), "gun", "gunmetal")
+	_rp(gun_rig, "cyl", Vector3(0.045, 0.16, 0.045), Vector3(0, 0.12, -0.2), dark, Vector3(PI * 0.5, 0, 0), "gun", "gunmetal")
 	muzzle = Node3D.new()
 	muzzle.position = Vector3(0, 0.03, -0.9)
 	gun_rig.add_child(muzzle)
@@ -472,57 +529,77 @@ func _build_warden() -> void:
 	muzzle.add_child(lens)
 
 
-## Husk: a mutated lab worker. Hunched, ribs showing, long claws.
+## Husk: a mutated lab worker. Hunched, wasted, ribs and spine showing,
+## a split jaw and long claws; lumpy flesh, shreds of a lab uniform.
 func _build_husk() -> void:
-	var skin := Color(0.98, 0.9, 0.82)
-	var rag := Color(0.6, 0.63, 0.57)
-	var wound := Color(0.62, 0.2, 0.18)
-	var bone := Color(0.95, 0.9, 0.78)
-	leg_l = _pivot(Vector3(-0.14, 0.82, 0))
-	leg_r = _pivot(Vector3(0.14, 0.82, 0))
+	var skin := Color(0.95, 0.86, 0.78)
+	var rag := Color(0.58, 0.62, 0.56)
+	var wound := Color(0.6, 0.18, 0.16)
+	var bone := Color(0.93, 0.88, 0.76)
+	var X := PI * 0.5
+	leg_l = _pivot(Vector3(-0.13, 0.82, 0))
+	leg_r = _pivot(Vector3(0.13, 0.82, 0))
 	for side in ["l", "r"]:
 		var leg: Node3D = leg_l if side == "l" else leg_r
-		_part(leg, Vector3(0.18, 0.42, 0.2), Vector3(0, -0.205, 0), rag, Vector3.ZERO, "thigh_" + side, "fabric", 0.03)
+		var th: String = "thigh_" + side
+		var sh: String = "shin_" + side
+		_rp(leg, "cap", Vector3(0.16, 0.46, 0.17), Vector3(0, -0.2, 0), rag, Vector3.ZERO, th, "fabric")
+		_rp(leg, "blob", Vector3(0.12, 0.16, 0.12), Vector3(0.02, -0.3, -0.04), skin, Vector3.ZERO, th, "skin", 1.0, 3)
 		var knee := Node3D.new()
 		knee.position = Vector3(0, -0.41, 0) * bs
 		leg.add_child(knee)
 		knees[side] = knee
-		_part(knee, Vector3(0.13, 0.38, 0.14), Vector3(0, -0.19, 0), skin, Vector3.ZERO, "shin_" + side, "skin", 0.03)
-		_part(knee, Vector3(0.15, 0.07, 0.25), Vector3(0, -0.38, -0.05), skin, Vector3.ZERO, "shin_" + side, "skin", 0.02)
+		_rp(knee, "sph", Vector3(0.11, 0.1, 0.1), Vector3(0, 0.0, -0.03), bone, Vector3.ZERO, sh, "skin")
+		_rp(knee, "cap", Vector3(0.1, 0.4, 0.11), Vector3(0, -0.19, 0), skin, Vector3.ZERO, sh, "skin")
+		_rp(knee, "blob", Vector3(0.13, 0.07, 0.24), Vector3(0, -0.39, -0.05), skin, Vector3.ZERO, sh, "skin", 1.0, 5)
+		for tx in [-0.04, 0.0, 0.04]:
+			_rp(knee, "cyl", Vector3(0.025, 0.07, 0.025), Vector3(tx, -0.4, -0.18), bone, Vector3(X, 0, 0), sh, "skin", 0.2)
 		_marker(leg, "hip_" + side, Vector3.ZERO)
 		_marker(leg, "knee_" + side, Vector3(0, -0.41, 0))
-	_part(model, Vector3(0.4, 0.2, 0.25), Vector3(0, 0.88, 0), rag, Vector3.ZERO, "pelvis", "fabric", 0.04)
+	_rp(model, "blob", Vector3(0.38, 0.22, 0.25), Vector3(0, 0.88, 0), rag, Vector3.ZERO, "pelvis", "fabric", 1.0, 7)
 	var torso := _pivot(Vector3(0, 0.95, 0))
 	torso.rotation.x = -0.55
 	husk_torso = torso
-	_part(torso, Vector3(0.44, 0.58, 0.3), Vector3(0, 0.32, 0), skin, Vector3.ZERO, "chest", "skin", 0.07)
-	_part(torso, Vector3(0.47, 0.2, 0.33), Vector3(0, 0.08, 0), rag, Vector3.ZERO, "chest", "fabric", 0.04)
-	for k in 3:
-		_part(torso, Vector3(0.38, 0.035, 0.04), Vector3(0, 0.3 + 0.09 * k, -0.155), bone, Vector3.ZERO, "chest", "skin", 0.01)
+	# wasted torso: ribcage, spine, shoulder blades, a torn shirt, a festering wound
+	_rp(torso, "blob", Vector3(0.4, 0.6, 0.27), Vector3(0, 0.32, 0), skin, Vector3.ZERO, "chest", "skin", 1.0, 11)
+	_rp(torso, "blob", Vector3(0.44, 0.22, 0.3), Vector3(0, 0.07, 0), rag, Vector3.ZERO, "chest", "fabric", 1.0, 13)
 	for k in 4:
-		_part(torso, Vector3(0.06, 0.06, 0.05), Vector3(0, 0.18 + 0.13 * k, 0.16), bone, Vector3.ZERO, "chest", "skin", 0.015)
-	_part(torso, Vector3(0.2, 0.18, 0.04), Vector3(0.1, 0.46, -0.16), wound, Vector3.ZERO, "chest", "skin", 0.01)
-	_glow(torso, Vector3(0.06, 0.06, 0.04), Vector3(-0.15, 0.42, -0.15), Color(0.6, 1.0, 0.3), "chest")
-	_glow(torso, Vector3(0.05, 0.05, 0.04), Vector3(0.17, 0.2, 0.12), Color(0.6, 1.0, 0.3), "chest")
-	# head
-	_part(torso, Vector3(0.27, 0.3, 0.32), Vector3(0, 0.82, -0.05), skin, Vector3.ZERO, "head", "skin", 0.06)
-	_part(torso, Vector3(0.29, 0.05, 0.08), Vector3(0, 0.91, -0.18), skin, Vector3.ZERO, "head", "skin", 0.02)
-	_part(torso, Vector3(0.2, 0.08, 0.16), Vector3(0, 0.65, -0.17), skin, Vector3(0.45, 0, 0), "head", "skin", 0.02)
-	_part(torso, Vector3(0.16, 0.04, 0.02), Vector3(0, 0.7, -0.24), wound, Vector3.ZERO, "head", "skin", 0.005)
-	_glow(torso, Vector3(0.06, 0.04, 0.02), Vector3(-0.07, 0.84, -0.22), Color(1.0, 0.75, 0.2), "head")
-	_glow(torso, Vector3(0.06, 0.04, 0.02), Vector3(0.07, 0.84, -0.22), Color(1.0, 0.75, 0.2), "head")
+		_rp(torso, "cap", Vector3(0.03, 0.34 - k * 0.03, 0.03), Vector3(0, 0.27 + 0.085 * k, -0.135), bone, Vector3(0, 0, X), "chest", "skin")
+	for k in 5:
+		_rp(torso, "sph", Vector3(0.055, 0.05, 0.05), Vector3(0, 0.12 + 0.12 * k, 0.15), bone, Vector3.ZERO, "chest", "skin")
+	for sx in [-1.0, 1.0]:
+		_rp(torso, "blob", Vector3(0.14, 0.17, 0.06), Vector3(sx * 0.11, 0.5, 0.13), skin, Vector3.ZERO, "chest", "skin", 1.0, 17)
+		_part(torso, Vector3(0.04, 0.24, 0.01), Vector3(sx * 0.16, 0.12, -0.16), rag, Vector3(0, 0, sx * 0.2), "chest", "fabric", 0.004)
+	_rp(torso, "blob", Vector3(0.17, 0.16, 0.05), Vector3(0.1, 0.46, -0.14), wound, Vector3.ZERO, "chest", "skin", 1.0, 19)
+	_rglow(torso, "sph", Vector3(0.06, 0.06, 0.04), Vector3(-0.14, 0.42, -0.14), Color(0.6, 1.0, 0.3), Vector3.ZERO, "chest")
+	_rglow(torso, "sph", Vector3(0.05, 0.05, 0.04), Vector3(0.16, 0.2, 0.12), Color(0.6, 1.0, 0.3), Vector3.ZERO, "chest")
+	# head: long lumpy skull, brow, sunken glowing eyes, a hanging split jaw with teeth
+	_rp(torso, "cyl", Vector3(0.1, 0.14, 0.1), Vector3(0, 0.66, -0.02), skin, Vector3(-0.3, 0, 0), "head", "skin")
+	_rp(torso, "blob", Vector3(0.25, 0.3, 0.31), Vector3(0, 0.83, -0.05), skin, Vector3.ZERO, "head", "skin", 1.0, 23)
+	_rp(torso, "blob", Vector3(0.27, 0.07, 0.09), Vector3(0, 0.9, -0.17), skin, Vector3.ZERO, "head", "skin", 1.0, 29)
+	_rp(torso, "blob", Vector3(0.19, 0.08, 0.15), Vector3(0, 0.66, -0.17), skin, Vector3(0.5, 0, 0), "head", "skin", 1.0, 31)
+	_rp(torso, "sph", Vector3(0.15, 0.05, 0.03), Vector3(0, 0.71, -0.23), wound, Vector3.ZERO, "head", "skin")
+	for tx in [-0.05, -0.017, 0.017, 0.05]:
+		_rp(torso, "cyl", Vector3(0.015, 0.035, 0.015), Vector3(tx, 0.74, -0.225), bone, Vector3(PI, 0, 0), "head", "skin", 0.3)
+		_rp(torso, "cyl", Vector3(0.014, 0.03, 0.014), Vector3(tx, 0.68, -0.22), bone, Vector3.ZERO, "head", "skin", 0.3)
+	for ex in [-0.065, 0.065]:
+		_rp(torso, "sph", Vector3(0.07, 0.05, 0.03), Vector3(ex, 0.845, -0.2), Color(0.25, 0.08, 0.06), Vector3.ZERO, "head", "skin")
+		_rglow(torso, "sph", Vector3(0.035, 0.025, 0.02), Vector3(ex, 0.845, -0.215), Color(1.0, 0.75, 0.2), Vector3.ZERO, "head")
 	_marker(torso, "waist", Vector3(0, 0.0, 0))
 	_marker(torso, "neck", Vector3(0, 0.63, -0.03))
-	arm_l = _pivot(Vector3(-0.34, 1.32, -0.25))
-	arm_r = _pivot(Vector3(0.34, 1.32, -0.25))
+	arm_l = _pivot(Vector3(-0.33, 1.32, -0.25))
+	arm_r = _pivot(Vector3(0.33, 1.32, -0.25))
 	for side in ["l", "r"]:
 		var arm: Node3D = arm_l if side == "l" else arm_r
 		var ab: String = "arm_" + side
-		_part(arm, Vector3(0.12, 0.5, 0.12), Vector3(0, -0.25, 0), skin, Vector3.ZERO, ab, "skin", 0.03)
-		_part(arm, Vector3(0.11, 0.45, 0.11), Vector3(0, -0.68, 0), skin, Vector3(0.1, 0, 0), ab, "skin", 0.03)
-		_part(arm, Vector3(0.12, 0.1, 0.02), Vector3(0, -0.6, -0.06), wound, Vector3.ZERO, ab, "skin", 0.005)
-		for cx in [-0.04, 0.0, 0.04]:
-			_part(arm, Vector3(0.025, 0.2, 0.035), Vector3(cx, -0.98, -0.04), bone, Vector3(-0.3, 0, 0), ab, "skin", 0.006)
+		_rp(arm, "blob", Vector3(0.14, 0.14, 0.14), Vector3(0, -0.02, 0), skin, Vector3.ZERO, ab, "skin", 1.0, 37)
+		_rp(arm, "cap", Vector3(0.1, 0.5, 0.1), Vector3(0, -0.25, 0), skin, Vector3.ZERO, ab, "skin")
+		_rp(arm, "sph", Vector3(0.09, 0.08, 0.09), Vector3(0, -0.48, 0), bone, Vector3.ZERO, ab, "skin")
+		_rp(arm, "cap", Vector3(0.09, 0.46, 0.09), Vector3(0, -0.68, 0), skin, Vector3(0.1, 0, 0), ab, "skin")
+		_rp(arm, "blob", Vector3(0.1, 0.09, 0.03), Vector3(0, -0.6, -0.05), wound, Vector3.ZERO, ab, "skin", 1.0, 41)
+		_rp(arm, "blob", Vector3(0.12, 0.1, 0.07), Vector3(0, -0.92, -0.01), skin, Vector3.ZERO, ab, "skin", 1.0, 43)
+		for cx in [-0.04, -0.013, 0.013, 0.04]:
+			_rp(arm, "cyl", Vector3(0.024, 0.22, 0.024), Vector3(cx, -1.02, -0.05), bone, Vector3(-0.35 + PI, 0, 0), ab, "skin", 0.15)
 		_marker(arm, "shoulder_" + side, Vector3.ZERO)
 	arm_l.rotation.x = 0.5
 	arm_r.rotation.x = 0.5
@@ -1843,14 +1920,16 @@ func _variant_body() -> void:
 		"brute":
 			var hide := Color(0.85, 0.72, 0.66)
 			var bone := Color(0.95, 0.9, 0.78)
-			# hunched shoulder mass, bone spurs, club fists
-			_part(husk_torso, Vector3(0.62, 0.34, 0.42), Vector3(0, 0.55, 0.06), hide, Vector3.ZERO, "chest", "skin", 0.08)
-			for k in 4:
-				_part(husk_torso, Vector3(0.06, 0.16, 0.06), Vector3(-0.15 + k * 0.1, 0.62, 0.24), bone, Vector3(-0.5, 0, 0), "chest", "skin", 0.01)
+			# hunched shoulder hump, bone spurs along the spine, swollen arms, club fists
+			_rp(husk_torso, "blob", Vector3(0.66, 0.36, 0.46), Vector3(0, 0.55, 0.06), hide, Vector3.ZERO, "chest", "skin", 1.0, 51)
+			for k in 5:
+				_rp(husk_torso, "cyl", Vector3(0.06, 0.18, 0.06), Vector3(-0.2 + k * 0.1, 0.64, 0.25), bone, Vector3(-0.6, 0, 0), "chest", "skin", 0.15)
 			for arm in [arm_l, arm_r]:
 				var ab: String = "arm_l" if arm == arm_l else "arm_r"
-				_part(arm, Vector3(0.2, 0.3, 0.2), Vector3(0, -0.9, 0), hide, Vector3.ZERO, ab, "skin", 0.05)
-				_part(arm, Vector3(0.18, 0.28, 0.18), Vector3(0, -0.3, 0), hide, Vector3.ZERO, ab, "skin", 0.04)
+				_rp(arm, "blob", Vector3(0.24, 0.3, 0.24), Vector3(0, -0.88, 0), hide, Vector3.ZERO, ab, "skin", 1.0, 53)
+				_rp(arm, "blob", Vector3(0.22, 0.32, 0.22), Vector3(0, -0.3, 0), hide, Vector3.ZERO, ab, "skin", 1.0, 57)
+				for k in 3:
+					_rp(arm, "cyl", Vector3(0.05, 0.12, 0.05), Vector3(-0.06 + k * 0.06, -1.02, -0.06), bone, Vector3(PI - 0.4, 0, 0), ab, "skin", 0.15)
 		"shield":
 			# a riot shield held out in front, with a view slit
 			shield_node = _pivot(Vector3(-0.05, 1.12, -0.52))
@@ -1863,10 +1942,12 @@ func _variant_body() -> void:
 		"marksman":
 			# long barrel, scope, red visor
 			var dark := Color(0.2, 0.21, 0.23)
-			_part(gun_rig, Vector3(0.03, 0.03, 0.42), Vector3(0, 0.03, -1.05), dark, Vector3.ZERO, "gun", "gunmetal", 0.006)
-			_part(gun_rig, Vector3(0.05, 0.05, 0.24), Vector3(0, 0.16, -0.3), dark, Vector3.ZERO, "gun", "gunmetal", 0.01)
-			_glow(gun_rig, Vector3(0.03, 0.03, 0.01), Vector3(0, 0.16, -0.425), Color(1.0, 0.2, 0.15), "gun")
-			_glow(model, Vector3(0.25, 0.065, 0.035), Vector3(0, 1.86, -0.16), Color(1.0, 0.25, 0.2), "head")
+			_rp(gun_rig, "cyl", Vector3(0.028, 0.44, 0.028), Vector3(0, 0.03, -1.05), dark, Vector3(PI * 0.5, 0, 0), "gun", "gunmetal")
+			_rp(gun_rig, "cyl", Vector3(0.05, 0.26, 0.05), Vector3(0, 0.16, -0.3), dark, Vector3(PI * 0.5, 0, 0), "gun", "gunmetal")
+			_rp(gun_rig, "cyl", Vector3(0.065, 0.05, 0.065), Vector3(0, 0.16, -0.44), dark, Vector3(PI * 0.5, 0, 0), "gun", "gunmetal")
+			_rglow(gun_rig, "cyl", Vector3(0.045, 0.01, 0.045), Vector3(0, 0.16, -0.468), Color(1.0, 0.2, 0.15), Vector3(PI * 0.5, 0, 0), "gun")
+			for ex in [-0.055, 0.055]:
+				_rglow(model, "cyl", Vector3(0.062, 0.012, 0.062), Vector3(ex, 1.84, -0.186), Color(1.0, 0.25, 0.2), Vector3(PI * 0.5, 0, 0), "head")
 			muzzle.position = Vector3(0, 0.03, -1.28)
 			laser = MeshInstance3D.new()
 			var bm := BoxMesh.new()

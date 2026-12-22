@@ -85,6 +85,11 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.1:** new character models: Wardens in dark armour with round gas-mask lenses, filter
+  snouts, pouches and packs; emaciated Husks with ribcages, spines, split jaws and claws;
+  lumpy Brutes; survivors with faces, hair, hands and outfits; rounder rifles and barrels;
+  HD materials on the first-person weapons. UI fixes for overlapping / overflowing screens
+  (pause, spawn menu toggles, quest log on phones, chapter title over menus).
 - **v3.0:** **Chapter 4: Harbor**, a big story chapter in the spirit of the classic story
   shooters: a survivor camp with people to talk to (USE), a main quest line and side quests
   (rescue Pell, find medical supplies), data logs, scripted events (tunnel collapse, alarms,

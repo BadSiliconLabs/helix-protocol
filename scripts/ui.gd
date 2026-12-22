@@ -246,10 +246,39 @@ static func style_check(c: CheckButton, accent := TEAL) -> void:
 	c.add_theme_color_override("font_pressed_color", accent)
 	c.add_theme_color_override("font_hover_color", BONE)
 	c.add_theme_color_override("font_hover_pressed_color", accent)
-	c.add_theme_icon_override("checked", icon("toggle_on"))
-	c.add_theme_icon_override("unchecked", icon("toggle_off"))
+	c.add_theme_icon_override("checked", switch_icon(true, accent))
+	c.add_theme_icon_override("unchecked", switch_icon(false, accent))
+	c.add_theme_constant_override("h_separation", 14)
 	for st in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		c.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+
+
+## Smooth on/off switch (antialiased pill + knob), Source-style.
+static func switch_icon(on: bool, accent := TEAL) -> ImageTexture:
+	var key := "sw|%s|%s" % [on, accent.to_html()]
+	if _icons.has(key):
+		return _icons[key]
+	var w := 52
+	var h := 26
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var r := h * 0.5
+	var kx := w - r if on else r
+	for y in h:
+		for x in w:
+			var px := x + 0.5
+			var py := y + 0.5
+			# pill: distance to the segment between the two end centres
+			var cx := clampf(px, r, w - r)
+			var d := Vector2(px - cx, py - r).length() - (r - 1.0)
+			var a := clampf(0.5 - d, 0.0, 1.0)
+			var col := Color(accent.r * 0.45, accent.g * 0.45, accent.b * 0.45, 0.9 * a) if on else Color(0.0, 0.0, 0.0, 0.55 * a)
+			var dk := Vector2(px - kx, py - r).length() - (r - 4.0)
+			var ka := clampf(0.5 - dk, 0.0, 1.0)
+			var kc := accent if on else Color(0.75, 0.72, 0.65)
+			img.set_pixel(x, y, col.blend(Color(kc, ka)))
+	var t := ImageTexture.create_from_image(img)
+	_icons[key] = t
+	return t
 
 
 # -------------------------------------------------------------- icons ----

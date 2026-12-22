@@ -25,9 +25,13 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [x] Tests: tests/harbor_play (whole chapter, side quests, tools), tests/ui_shots
 
 ## Next (visuals)
-- [ ] Characters to the same standard as the environments (new models / proper rigs; now boxy with HD materials)
-- [ ] Viewmodels with HD materials
 - [ ] Leaf-card foliage (alpha-tested leaves) for the trees
+- [ ] Further character detail (skinned meshes would allow smooth joints; the part system keeps severing / pinning / ragdolls working)
+
+## Done (v3.1)
+- [x] New models built from rounded shapes (capsules, ellipsoids, tapered cylinders, organic blobs) on the same bones: Warden (helmet, gas mask with round lenses and filter, vest pouches, pack, antenna, knee pads, boots), Husk (wasted body, ribs, spine, split jaw with teeth, glowing eyes, claws), Brute (hump, spine spurs, swollen arms), Marksman (long round barrel, scope, red lenses), survivors (faces with eyes / brows / nose / ears / mouth, hair, hands, lab coat / vest / collar)
+- [x] Viewmodels: round barrels, tubes and sleeves; HD gunmetal / fabric materials
+- [x] UI audit at phone / tablet / desktop sizes (tests/ui_audit): HUD hidden behind the pause menu, smooth switch toggles with spacing, compact quest log on touch, chapter title never over full-screen pages, touch labels shrink to fit, no duplicate grenade count
 
 ## Done (v2.9)
 - [x] Any pipe moving fast enough (11 m/s+), end first, impales: dropped from high up, knocked flying, thrown by a Brute; blasts send nearby pipes flying point first (shrapnel spears); a pipe that only tumbled in needs 14 m/s to stick into concrete

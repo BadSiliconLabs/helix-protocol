@@ -510,6 +510,10 @@ func toggle_pause() -> void:
 	var p := not get_tree().paused
 	get_tree().paused = p
 	pause_layer.visible = p
+	if hud and hud.touch:
+		hud.touch.visible = not p
+	if hud:
+		hud.painter.visible = not p
 	opt_layer.visible = false
 	if hud and hud.touch:
 		hud.touch.release_all()
@@ -676,7 +680,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.0", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.1", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()
