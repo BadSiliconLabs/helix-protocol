@@ -10,7 +10,7 @@ extends RefCounted
 ##   stations:    [cell, ...]  Helix Sequencers ("free_helix" makes them free + offer everything)
 ##   genes:       [cell, ...]  gene samples lying around
 
-const ORDER := ["ch1", "ch2", "ch3", "sandbox"]
+const ORDER := ["ch1", "ch2", "ch3", "sandbox", "arena"]
 
 const DEFS := {
 	"ch1": {
@@ -311,6 +311,84 @@ const DEFS := {
 			[36, 1, 46, 16, Color(1.0, 0.35, 0.28)],
 		],
 		"genes": [Vector2i(3, 2), Vector2i(33, 6), Vector2i(2, 33), Vector2i(46, 22), Vector2i(37, 3)],
+		"free_helix": false,
+	},
+	"arena": {
+		"title": "BATTLE ARENA",
+		"subtitle": "SPECTATOR  -  GHOST MODE, WATCH THEM FIGHT",
+		"menu_name": "ARENA:  SPECTATOR BATTLE",
+		"blurb": "Soldiers vs monsters, you watch in ghost mode (fly, unseen). Spawn menu for more fighters.",
+		"objective": "SPECTATING  -  F2 / PAUSE: GHOST OFF TO JOIN IN",
+		"start_yaw": PI,
+		"sandbox": true,
+		"spectator": true,
+		"map": [
+			"########################################",
+			"#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"#,,,,,,,,,,,,,,,,,,,P,,,,,,,,,,,,,,,,,,#",
+			"#,,TTTT,,,,,,,,,,,,,,,,,,,,,,,,,,BBBR,,#",
+			"#,,T,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,R,,#",
+			"#,,T,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,R,,#",
+			"#,,T,,,,,,,,,,M,,,,,,,,,,M,,,,,,,,,,,,,#",
+			"#,,T,,,,,,,,,,M,,,,,,,,,,M,,,,,,,,,,,,,#",
+			"#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,R,,#",
+			"#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,R,,#",
+			"#,,T,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,R,,#",
+			"#,,T,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,R,,#",
+			"#,,T,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,R,,#",
+			"#,,T,,,,,,M,,,,,,,,MM,,,,,,,,,,,,,,,,,,#",
+			"#,,T,,,,,,,,,,,,,,,MM,,,,,,,,M,,,,,,,,,#",
+			"#,,T,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,R,,#",
+			"#,,T,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,R,,#",
+			"#,,T,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,R,,#",
+			"#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,R,,#",
+			"#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,R,,#",
+			"#,,T,,,,,,,,,,M,,,,,,,,,,M,,,,,,,,,,,,,#",
+			"#,,T,,,,,,,,,,M,,,,,,,,,,M,,,,,,,,,,,,,#",
+			"#,,T,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,R,,#",
+			"#,,T,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,R,,#",
+			"#,,TTTT,,,,,,,,,,,,,,,,,,,,,,,,,,BBBR,,#",
+			"#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"########################################",
+		],
+		"h_out": 8.0,
+		"structures": [
+			# soldiers' side: a watch platform for the marksmen, sandbag cover
+			{"t": "platform", "r": [4, 12, 6, 15], "h": 3.0, "tex": "grate"},
+			{"t": "ramp", "r": [4, 16, 5, 20], "up": "n", "h0": 0.0, "h1": 3.0, "tex": "grate"},
+			{"t": "block", "r": [8, 6, 8, 8], "h": 1.1, "tex": "hazard"},
+			{"t": "block", "r": [8, 19, 8, 21], "h": 1.1, "tex": "hazard"},
+			{"t": "block", "r": [11, 10, 11, 11], "h": 1.1, "tex": "concrete"},
+			{"t": "block", "r": [11, 16, 11, 17], "h": 1.1, "tex": "concrete"},
+			# no man's land: containers
+			{"t": "block", "r": [17, 4, 18, 5], "h": 2.6, "tex": "rust"},
+			{"t": "block", "r": [21, 22, 22, 23], "h": 2.6, "tex": "rust"},
+			# the nest: junk heaps
+			{"t": "block", "r": [31, 9, 32, 10], "h": 1.4, "tex": "crate"},
+			{"t": "block", "r": [30, 17, 31, 18], "h": 1.4, "tex": "crate"},
+		],
+		"units": [
+			["warden", 6, 6, 0.0], ["warden", 9, 10, 0.0], ["warden", 7, 17, 0.0], ["warden", 9, 22, 0.0],
+			["warden", 5, 10, 0.0], ["warden", 10, 15, 0.0], ["shield", 12, 8, 0.0], ["shield", 12, 19, 0.0],
+			["marksman", 5, 13, 3.0], ["marksman", 6, 14, 3.0], ["marksman", 4, 12, 3.0],
+			["warden", 6, 20, 0.0], ["warden", 6, 8, 0.0],
+			["husk", 33, 5, 0.0], ["husk", 30, 8, 0.0], ["husk", 34, 12, 0.0], ["husk", 32, 15, 0.0],
+			["husk", 33, 20, 0.0], ["husk", 30, 22, 0.0],
+			["crawler", 34, 7, 0.0], ["crawler", 35, 8, 0.0], ["crawler", 34, 16, 0.0], ["crawler", 35, 17, 0.0],
+			["crawler", 33, 22, 0.0], ["crawler", 34, 23, 0.0],
+			["brute", 31, 12, 0.0], ["brute", 31, 15, 0.0],
+		],
+		"clutter": [
+			[13, 1, 27, 26, [["pipe", 16], ["barrel", 6], ["saw", 4], ["crate", 4], ["block", 4]]],
+			[4, 4, 12, 23, [["crate", 3], ["pipe", 4], ["barrel", 2]]],
+			[28, 4, 35, 23, [["block", 5], ["pipe", 6], ["barrel", 3], ["cardboard", 2]]],
+		],
+		"extra": [],
+		"checkpoints": [],
+		"spawners": [],
+		"stations": [],
+		"genes": [],
 		"free_helix": false,
 	},
 	"sandbox": {

@@ -33,9 +33,11 @@ const LINES := {
 	"panic": ["HE'S DEAD! HE'S DEAD!", "I'M NOT DYING HERE!", "FALL BACK! FALL BACK!"],
 	"shield_lost": ["MY SHIELD!", "I'M EXPOSED!", "IT TOOK MY SHIELD!"],
 	"self_free": ["RRAAGH! I'M LOOSE!", "GET... THIS... OUT!", "I'M FREE! I'M FREE!"],
+	"grabbed": ["IT'S GOT ME! IT'S GOT ME!", "PUT ME DOWN! PUT ME DOWN!", "NO NO NO NO!"],
+	"body": ["IT'S THROWING OUR GUYS!", "INCOMING BODY!", "IT'S USING HIM AS A ROCK!"],
 }
 ## always worth hearing, whoever is talking
-const URGENT := ["scream", "pinned", "panic", "man_down", "self_free", "tough"]
+const URGENT := ["scream", "pinned", "panic", "man_down", "self_free", "tough", "grabbed", "body"]
 
 var t := 0.0
 ## cover cell (Vector2i) -> agent
@@ -94,7 +96,7 @@ func say(e: Enemy, key: String) -> void:
 	var text: String = opts[randi() % opts.size()]
 	G.sfx.play("radio", e.global_position + Vector3(0, 1.6, 0), -6.0, 0.15)
 	if G.hud:
-		G.hud.subtitle("WARDEN-%d" % e.id, text, Color(1.0, 0.45, 0.35) if key in ["scream", "pinned", "passout"] else Color(0.85, 0.9, 0.8))
+		G.hud.subtitle("WARDEN-%d" % e.id, text, Color(1.0, 0.45, 0.35) if key in ["scream", "pinned", "passout", "grabbed"] else Color(0.85, 0.9, 0.8))
 
 
 func _physics_process(dt: float) -> void:

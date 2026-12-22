@@ -219,6 +219,10 @@ func _load_world(actors: bool, level_id := "ch1") -> void:
 		G.player = pl
 		if level_def.sandbox:
 			pl.give_all()
+		G.spectator = level_def.get("spectator", false)
+		G.ghost = G.spectator
+		if G.spectator:
+			world.add_child(ArenaDirector.new())
 		hud = Hud.new()
 		hud.process_mode = Node.PROCESS_MODE_PAUSABLE
 		add_child(hud)
@@ -347,8 +351,12 @@ func explode(pos: Vector3, radius: float, dmg: float) -> void:
 			continue
 		var dir := (rb.global_position - pos).normalized()
 		rb.sleeping = false
-		rb.apply_central_impulse((dir + Vector3(0, 0.6, 0)) * (1.0 - d / radius) * minf(rb.mass, 60.0) * 9.0)
 		var prop := rb as Prop
+		# pipes near a blast mostly go flying end first: shrapnel spears
+		if prop and prop.kind == "pipe" and d < radius * 0.85 and randf() < 0.75:
+			prop.blast_spear(dir, 1.0 - d / radius)
+			continue
+		rb.apply_central_impulse((dir + Vector3(0, 0.6, 0)) * (1.0 - d / radius) * minf(rb.mass, 60.0) * 9.0)
 		if prop:
 			var amt := dmg * (1.0 - d / radius)
 			# delayed so barrels chain-react in sequence
@@ -648,7 +656,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 2.8", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 2.9", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()

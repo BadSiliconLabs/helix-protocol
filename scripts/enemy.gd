@@ -110,7 +110,19 @@ var has_shield := false
 var shield_node: Node3D
 var pins_taken := 0
 var throw_t := 0.0
+## walking into something and not moving: kick it aside / step around it
+var stuck_t := 0.0
+var sidestep_t := 0.0
+var sidestep_dir := Vector3.ZERO
 var carried: Prop
+## Brute: a body held overhead (a downed soldier, or a soldier's corpse = Ragdoll)
+var carry_body: Node = null
+## who the Brute means to throw it at
+var throw_at: Node3D = null
+## carried / thrown by a Brute
+var carrier: Enemy = null
+var hurl_t := 0.0
+var hurl_hits := {}
 var leap_t := 0.0
 var shots_here := 0
 var laser: MeshInstance3D
@@ -673,7 +685,7 @@ func _sense() -> void:
 	# monsters and humans only start fighting each other near the player
 	# (so you see it happen, instead of walking into rooms full of corpses);
 	# a fight that has started carries on
-	var bubble := G.player != null and is_instance_valid(G.player) and global_position.distance_to(G.player.global_position) < 32.0
+	var bubble := G.spectator or (G.player != null and is_instance_valid(G.player) and global_position.distance_to(G.player.global_position) < 32.0)
 	for e in G.enemies:
 		if e == self or not is_instance_valid(e) or not e.alive:
 			continue
@@ -712,6 +724,21 @@ func _sense() -> void:
 	for k in mem.keys():
 		if not is_instance_valid(k) or (k is Enemy and not k.alive) or (k == G.player and (not G.alive_player() or G.ghost)) or time - float(mem[k].t) > 14.0:
 			mem.erase(k)
+	# spectator arena: monsters smell the nearest soldier and go hunting
+	if best == null and G.spectator and kind == "husk":
+		var hd := INF
+		var prey: Enemy = null
+		for h in G.enemies:
+			if is_instance_valid(h) and h.alive and h.kind == "warden":
+				var dh := global_position.distance_to(h.global_position)
+				if dh < hd:
+					hd = dh
+					prey = h
+		if prey:
+			if not alerted:
+				alert()
+			mem[prey] = {"pos": target_pos(prey), "t": time}
+			threat = prey
 	if best != null:
 		threat = best
 		threat_visible = true
@@ -772,6 +799,12 @@ func _physics_process(dt: float) -> void:
 		"dragged":
 			_dragged_tick(dt)
 			return
+		"carried":
+			_carried_tick(dt)
+			return
+		"thrown":
+			_thrown_tick(dt)
+			return
 	_face_req = Vector3.INF
 	_update_laser()
 	leap_t -= dt
@@ -798,12 +831,17 @@ func _physics_process(dt: float) -> void:
 	if burst > 0 or fire_t < 0.0:
 		_burst_tick(dt)
 	var hv := move.normalized() * spd * minf(move.length(), 1.0) if move.length() > 0.01 else Vector3.ZERO
+	if sidestep_t > 0.0:
+		sidestep_t -= dt
+		if hv.length() > 0.1:
+			hv = (hv.normalized() * 0.35 + sidestep_dir).normalized() * hv.length()
 	# (in the air after a leap: keep the momentum)
 	var k := minf(1.0, dt * (0.6 if not is_on_floor() else 8.0))
 	velocity.x = lerpf(velocity.x, hv.x, k)
 	velocity.z = lerpf(velocity.z, hv.z, k)
 	velocity.y = maxf(velocity.y - 15.0 * dt, -20.0)
 	move_and_slide()
+	_check_stuck(hv, dt)
 	for i in get_slide_collision_count():
 		var c := get_slide_collision(i)
 		var o := c.get_collider()
@@ -1038,7 +1076,7 @@ func _animate(dt: float) -> void:
 		# hand over hand along the floor
 		arm_l.rotation.x = 1.55 + sw * 0.7
 		arm_r.rotation.x = 1.55 - sw * 0.7
-	elif husk and wind < 0.0 and carried == null:
+	elif husk and wind < 0.0 and carried == null and carry_body == null:
 		# arms: swinging when wandering, reaching out when closing on prey
 		var reach := 0.0
 		if threat != null and threat_visible and is_instance_valid(threat):
@@ -1238,11 +1276,19 @@ func _die(dir: Vector3, dmg: float) -> void:
 	var was_pinned := state == "pinned" and is_instance_valid(pin_spear)
 	if dragger and is_instance_valid(dragger):
 		dragger.squad_order = {}
+	_brute_release()
+	var flying := state == "thrown" or state == "carried"
+	var fly_v := velocity
+	if carrier and is_instance_valid(carrier):
+		remove_collision_exception_with(carrier)
 	state = "normal"
 	var rd := Ragdoll.new()
 	get_parent().add_child(rd)
 	rd.build(self, dir, clampf(dmg * 0.07, 2.0, 5.0))
 	ragdoll = rd
+	if flying:
+		# killed in the air: the corpse keeps flying (and keeps hitting people)
+		rd.hurl(fly_v, carrier, hurl_hits)
 	if was_pinned and pin_spear.pinned == null:
 		# dead on the spear: the body stays skewered
 		pin_spear.pinned_enemy = null
@@ -1630,10 +1676,41 @@ func go_down() -> void:
 	say("scream")
 	# lie on the floor
 	model.rotation.x = 1.45
-	model.position.y = 0.2
+	model.position = Vector3(0, 0.2, 0)
 	var cap := cs_body.shape as CapsuleShape3D
 	cap.height = 0.9
 	cs_body.position.y = 0.45
+	_lie_clear()
+
+
+## Falling over (on the back, head behind): pick a direction with room for
+## the body, so someone pinned with his back to a wall doesn't collapse into
+## it, and shuffle off the wall if there's no full length free anywhere.
+func _lie_clear() -> void:
+	var space := get_world_3d().direct_space_state
+	var base := global_position + Vector3(0, 0.3, 0)
+	var need := 1.9 * bs
+	var best_yaw := model.rotation.y
+	var best_len := -1.0
+	for k in 8:
+		var yaw := model.rotation.y + TAU * float(k) / 8.0
+		var hd := Basis(Vector3.UP, yaw) * Vector3(0, 0, 1)
+		var q := PhysicsRayQueryParameters3D.create(base, base + hd * need, G.L_WORLD)
+		q.exclude = [get_rid()]
+		var r := space.intersect_ray(q)
+		var free := need if r.is_empty() else base.distance_to(r.position)
+		if free > best_len + 0.05:
+			best_len = free
+			best_yaw = yaw
+		if free >= need:
+			break
+	model.rotation.y = best_yaw
+	if best_len < need:
+		# feet away from the wall: slide along the head direction's opposite
+		var hd := Basis(Vector3.UP, best_yaw) * Vector3(0, 0, 1)
+		var p := global_position - hd * (need - best_len)
+		if G.level.walkable(G.level.world_to_cell(p)) and G.level._sees(base, p + Vector3(0, 0.3, 0)):
+			global_position = p
 
 
 func _downed_tick(dt: float) -> void:
@@ -1641,9 +1718,22 @@ func _downed_tick(dt: float) -> void:
 	velocity.z = 0.0
 	velocity.y = maxf(velocity.y - 15.0 * dt, -20.0)
 	move_and_slide()
+	_writhe(dt)
 	if conscious:
 		scream_t -= dt
-		# writhing
+		if randf() < dt * 0.8:
+			say("scream")
+			G.sfx.play("warden_pain", global_position + Vector3(0, 0.5, 0), -2.0, 0.2)
+		if scream_t <= 0.0:
+			conscious = false
+			say("passout")
+	bleedout_t -= dt
+	if bleedout_t <= 0.0:
+		_die(Vector3.DOWN, 10.0)
+
+
+func _writhe(dt: float) -> void:
+	if conscious:
 		arm_l.rotation.x = 0.4 + sin(time * 9.0) * 0.7
 		arm_r.rotation.x = 0.4 + cos(time * 7.0) * 0.7
 		leg_l.rotation.x = 0.6 + sin(time * 6.0) * 0.4
@@ -1651,18 +1741,9 @@ func _downed_tick(dt: float) -> void:
 		if knees.has("l"):
 			(knees["l"] as Node3D).rotation.x = -1.1 - sin(time * 6.0) * 0.4
 			(knees["r"] as Node3D).rotation.x = -0.4
-		if randf() < dt * 0.8:
-			say("scream")
-			G.sfx.play("warden_pain", global_position + Vector3(0, 0.5, 0), -2.0, 0.2)
-		if scream_t <= 0.0:
-			conscious = false
-			say("passout")
 	else:
 		arm_l.rotation = arm_l.rotation.lerp(Vector3(0.0, 0, -0.5), dt * 2.0)
 		arm_r.rotation = arm_r.rotation.lerp(Vector3(0.0, 0, 0.5), dt * 2.0)
-	bleedout_t -= dt
-	if bleedout_t <= 0.0:
-		_die(Vector3.DOWN, 10.0)
 
 
 ## A teammate drags us by the collar to safety.
@@ -1882,6 +1963,8 @@ func absorb_pin() -> bool:
 ## Brutes: rip a prop off the floor and hurl it at the target.
 func _brute_throw(dt: float, t: Node3D) -> bool:
 	throw_t -= dt
+	if carry_body != null:
+		return _brute_carry_body(dt, t)
 	if carried != null:
 		if not is_instance_valid(carried) or carried.dead:
 			carried = null
@@ -1911,9 +1994,18 @@ func _brute_throw(dt: float, t: Node3D) -> bool:
 		return true
 	if throw_t > 0.0 or not threat_visible:
 		return false
+	# a helpless soldier (or a corpse) in reach and someone to throw it at
+	if _body_in_reach():
+		var alt := _throw_target(null)
+		if alt and _brute_pick_body():
+			throw_at = alt
+			return true
 	var d := flat_dist(t.global_position)
 	if d < 5.0 or d > 18.0:
 		return false
+	# soldiers (downed or dead) make the best missiles, at their friends
+	if _brute_pick_body():
+		return true
 	var best: Prop = null
 	var bd := 3.5
 	for n in get_tree().get_nodes_in_group("props"):
@@ -1935,6 +2027,297 @@ func _brute_throw(dt: float, t: Node3D) -> bool:
 	aim_t = 0.0
 	G.sfx.play("husk_alert", global_position + Vector3(0, 2.0, 0), 2.0, 0.1)
 	return true
+
+
+## Someone worth throwing a body at (5..18 m, in sight), other than `not_this`.
+func _throw_target(not_this: Node3D) -> Node3D:
+	var best: Node3D = null
+	var bd := 18.0
+	var eye := global_position + Vector3(0, 2.2, 0)
+	var cands: Array = G.enemies.filter(func(o): return is_instance_valid(o) and o != self and o != not_this and o.alive and o.kind == "warden" and o.state == "normal")
+	if G.alive_player() and not G.ghost:
+		cands.append(G.player)
+	for o in cands:
+		var od := flat_dist(o.global_position)
+		if od < 5.0 or od > bd:
+			continue
+		if not _clear_throw(eye + Vector3(0, 0.8, 0), o.global_position + Vector3(0, 1.0, 0)):
+			continue
+		bd = od
+		best = o
+	return best
+
+
+## Nothing solid (walls, containers, decks) between here and there?
+func _clear_throw(a: Vector3, b: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(a, b, G.L_WORLD)
+	q.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+func _body_in_reach() -> bool:
+	for o in G.enemies:
+		if is_instance_valid(o) and o != self and o.alive and o.kind == "warden" and o.state == "downed" \
+				and global_position.distance_to(o.global_position) < 4.0:
+			return true
+	for n in get_tree().get_nodes_in_group("ragdolls"):
+		var rd := n as Ragdoll
+		if rd and rd.bodies.has("chest") and is_instance_valid(rd.bodies["chest"]) \
+				and global_position.distance_to((rd.bodies["chest"] as Node3D).global_position) < 4.0 and rd.grabbable():
+			return true
+	return false
+
+
+## Trying to walk but going nowhere (a barrel wedged against a pillar, a
+## corner): shove whatever is in the way and step to the side for a moment.
+func _check_stuck(hv: Vector3, dt: float) -> void:
+	if hv.length() > 1.0 and Vector2(velocity.x, velocity.z).length() < 0.35 * hv.length():
+		stuck_t += dt
+	else:
+		stuck_t = maxf(0.0, stuck_t - dt * 2.0)
+	if stuck_t < 0.5:
+		return
+	stuck_t = 0.0
+	var fwd := Vector3(hv.x, 0, hv.z).normalized()
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		var o = c.get_collider()
+		if o is RigidBody3D and not (o as RigidBody3D).freeze and o.get("held") != true:
+			var rb := o as RigidBody3D
+			rb.sleeping = false
+			rb.apply_central_impulse((fwd - c.get_normal()).normalized() * minf(rb.mass, 60.0) * 3.5 + Vector3(0, minf(rb.mass, 60.0) * 1.0, 0))
+	var side := Vector3(-fwd.z, 0, fwd.x) * (1.0 if randf() < 0.5 else -1.0)
+	sidestep_dir = side
+	sidestep_t = 0.7
+	nav_repath_t = 0.0
+
+
+## Brute: grab a downed soldier or a soldier's corpse within reach.
+func _brute_pick_body() -> bool:
+	var best: Node = null
+	var bd := 4.0
+	for o in G.enemies:
+		if is_instance_valid(o) and o != self and o.alive and o.kind == "warden" and o.state == "downed":
+			var od := global_position.distance_to(o.global_position)
+			if od < bd:
+				bd = od
+				best = o
+	for n in get_tree().get_nodes_in_group("ragdolls"):
+		var rd := n as Ragdoll
+		if rd == null or not rd.grabbable():
+			continue
+		var od := global_position.distance_to((rd.bodies["chest"] as Node3D).global_position)
+		if od < bd:
+			bd = od
+			best = rd
+	if best == null:
+		return false
+	carry_body = best
+	aim_t = 0.0
+	if best is Enemy:
+		var e: Enemy = best
+		e.state = "carried"
+		e.carrier = self
+		e.hurl_t = 6.0
+		e.conscious = true
+		e.collision_mask = 0
+		add_collision_exception_with(e)
+		e.say("grabbed")
+		G.sfx.play("warden_pain", e.global_position + Vector3(0, 0.5, 0), 2.0, 0.2)
+	else:
+		(best as Ragdoll).lift(self)
+	G.sfx.play("husk_alert", global_position + Vector3(0, 2.0, 0), 4.0, 0.1)
+	# the soldiers see it coming
+	for o in G.enemies:
+		if is_instance_valid(o) and o != best and o.alive and o.kind == "warden" and o.state == "normal" \
+				and o.global_position.distance_to(global_position) < 22.0:
+			o.say("body")
+			break
+	return true
+
+
+func _brute_carry_body(dt: float, t: Node3D) -> bool:
+	var b = carry_body
+	# the soldier died up there: keep hold of the corpse
+	if b is Enemy and is_instance_valid(b) and not b.alive and b.ragdoll and is_instance_valid(b.ragdoll):
+		b = b.ragdoll
+		carry_body = b
+		(b as Ragdoll).lift(self)
+	var ok := is_instance_valid(b)
+	if ok and b is Enemy:
+		ok = b.alive and b.state == "carried" and b.carrier == self
+	elif ok and b is Ragdoll:
+		ok = (b as Ragdoll).lifted_by == self and b.bodies.has("chest") and is_instance_valid(b.bodies["chest"])
+	if not ok:
+		_brute_release()
+		return false
+	if throw_at != null and is_instance_valid(throw_at) and (throw_at == G.player or throw_at.alive):
+		t = throw_at
+	else:
+		throw_at = null
+		if t == carry_body or (b is Enemy and t == b):
+			var alt := _throw_target(b)
+			if alt:
+				t = alt
+				throw_at = alt
+	var hold := global_position + Vector3(0, 3.0, 0) - model.global_transform.basis.z * 0.3
+	if b is Enemy:
+		(b as Enemy).global_position = hold - Vector3(0, 0.45, 0)
+		(b as Enemy).model.rotation.y = model.rotation.y + PI * 0.5
+	else:
+		(b as Ragdoll).hold_at(hold)
+	aim_t += dt
+	arm_l.rotation.x = 2.9
+	arm_r.rotation.x = 2.9
+	_face(target_pos(t) - global_position, dt)
+	if aim_t > 0.9 and not _clear_throw(hold, target_pos(t)):
+		# no clear line: hold on to it a little longer (until a new target comes)
+		aim_t = 0.6
+		if b is Enemy:
+			(b as Enemy).hurl_t = minf((b as Enemy).hurl_t, 4.0)
+		throw_at = null
+	if aim_t > 0.9:
+		var to := target_pos(t) - hold
+		var flat := Vector2(to.x, to.z).length()
+		var tt := clampf(flat / 20.0, 0.35, 1.0)
+		# lead a moving target
+		if t is CharacterBody3D:
+			var tv: Vector3 = (t as CharacterBody3D).velocity
+			to += Vector3(tv.x, 0.0, tv.z) * tt * 0.85
+		var g := 15.0 if b is Enemy else 9.8
+		var v := Vector3(to.x / tt, (to.y + 0.5 * g * tt * tt) / tt, to.z / tt)
+		if b is Enemy:
+			(b as Enemy).start_hurl(v, self)
+		else:
+			(b as Ragdoll).hurl(v, self, {})
+		carry_body = null
+		throw_at = null
+		G.sfx.play("swipe", global_position + Vector3(0, 2.0, 0), 6.0, 0.1)
+		aim_t = 0.0
+		throw_t = randf_range(5.0, 8.0)
+	return true
+
+
+## Drop whatever a Brute is holding (it died, or lost its grip).
+func _brute_release() -> void:
+	if carried != null and is_instance_valid(carried):
+		carried.held = false
+		carried.gravity_scale = 1.0
+		remove_collision_exception_with(carried)
+	carried = null
+	var b = carry_body
+	carry_body = null
+	if b == null or not is_instance_valid(b):
+		return
+	if b is Enemy and b.state == "carried":
+		(b as Enemy).start_hurl(Vector3.ZERO, self)
+	elif b is Ragdoll and (b as Ragdoll).lifted_by == self:
+		(b as Ragdoll).lifted_by = null
+
+
+## Downed soldier up in a Brute's hands: kicking and screaming.
+func _carried_tick(dt: float) -> void:
+	if carrier == null or not is_instance_valid(carrier) or not carrier.alive or carrier.carry_body != self:
+		start_hurl(Vector3.ZERO, carrier)
+		return
+	hurl_t -= dt
+	if hurl_t <= 0.0:
+		# held too long without a target: dropped
+		carrier.carry_body = null
+		start_hurl(Vector3.ZERO, carrier)
+		return
+	global_position = carrier.global_position + Vector3(0, 2.55, 0) - carrier.model.global_transform.basis.z * 0.3
+	model.rotation.y = carrier.model.rotation.y + PI * 0.5
+	_writhe(dt)
+	if randf() < dt * 1.2:
+		say("grabbed")
+		G.sfx.play("warden_pain", global_position + Vector3(0, 0.5, 0), -2.0, 0.2)
+	bleedout_t -= dt
+
+
+func start_hurl(v: Vector3, by: Enemy) -> void:
+	if not alive:
+		return
+	state = "thrown"
+	velocity = v
+	hurl_t = 3.0
+	hurl_hits = {}
+	if by:
+		hurl_hits[by] = true
+	carrier = by
+	collision_mask = G.L_WORLD | G.L_PROP
+	conscious = true
+
+
+## Flying through the air: whoever it hits goes down with it.
+func _thrown_tick(dt: float) -> void:
+	_writhe(dt)
+	hurl_t -= dt
+	velocity.y = maxf(velocity.y - 15.0 * dt, -25.0)
+	var sp := velocity.length()
+	if Enemy.body_strike(global_position + Vector3(0, 0.45, 0), velocity, hurl_hits):
+		velocity *= 0.55
+		take_damage(clampf(sp * 1.2, 6.0, 25.0), global_position + Vector3(0, 0.5, 0), -velocity.normalized())
+		if not alive:
+			return
+	var col := move_and_collide(velocity * dt)
+	if col == null and hurl_t > 0.0:
+		return
+	var n := col.get_normal() if col else Vector3.UP
+	var impact := absf(velocity.dot(n))
+	if impact > 7.0:
+		G.sfx.play("thud_flesh", global_position, clampf(-14.0 + impact, -10.0, 4.0), 0.1)
+		take_damage(clampf((impact - 6.0) * 3.0, 4.0, 45.0), global_position + Vector3(0, 0.4, 0), -n)
+		if not alive:
+			return
+	if n.y > 0.55 or hurl_t <= 0.0:
+		# landed: back on the floor, worse off than before
+		state = "downed"
+		velocity = Vector3.ZERO
+		collision_mask = G.L_WORLD | G.L_PROP | G.L_ENEMY
+		if carrier and is_instance_valid(carrier):
+			carrier.remove_collision_exception_with(self)
+		carrier = null
+		_unstick()
+	else:
+		velocity = velocity.bounce(n) * 0.3
+
+
+## A flying body (thrown soldier or corpse) at p, moving at v, bowls over
+## whoever it reaches. hits: who has already been hit. True if it hit anyone.
+static func body_strike(p: Vector3, v: Vector3, hits: Dictionary) -> bool:
+	var sp := v.length()
+	if sp < 5.0:
+		return false
+	var dir := v / sp
+	var hit := false
+	for o in G.enemies:
+		if not is_instance_valid(o) or not o.alive or hits.has(o) or o.state == "carried" or o.state == "thrown":
+			continue
+		if (o.global_position + Vector3(0, 0.9 * o.bs, 0)).distance_to(p) > 1.0 + 0.4 * o.bs:
+			continue
+		hits[o] = true
+		hit = true
+		o.knock(dir, sp)
+	if G.alive_player() and not G.ghost and not hits.has(G.player) \
+			and (G.player.global_position + Vector3(0, 0.9, 0)).distance_to(p) < 1.2:
+		hits[G.player] = true
+		hit = true
+		G.player.take_damage(clampf(sp * 1.6, 10.0, 35.0), p)
+		G.player.velocity += Vector3(dir.x, 0.3, dir.z) * sp * 0.45
+	return hit
+
+
+## Hit by a flying body: hurts, staggers, may knock a soldier off his feet.
+func knock(dir: Vector3, sp: float) -> void:
+	G.sfx.play("thud_flesh", global_position + Vector3(0, 1.0, 0), 2.0, 0.1)
+	take_damage(clampf(sp * 2.0, 10.0, 40.0) / bs, global_position + Vector3(0, 1.0, 0), dir)
+	if not alive or state != "normal":
+		return
+	flinch = 0.6
+	velocity += Vector3(dir.x, 0.0, dir.z) * sp * 0.45 / bs + Vector3(0, 3.0, 0)
+	if kind == "warden" and variant != "shield" and randf() < 0.5 - 0.35 * float(trt("toughness")):
+		go_down()
 
 
 ## Marksman: aim with the laser, then one heavy shot.

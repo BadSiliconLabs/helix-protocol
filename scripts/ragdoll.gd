@@ -37,11 +37,20 @@ var cur_layer := 0
 var light_t := 0.0
 var frozen := false
 var severed := {}
+## a Brute holding this corpse overhead (see Enemy._brute_carry_body)
+var lifted_by: Enemy = null
+var lift_t := 0.0
+## thrown: flying corpses bowl people over
+var hurl_t := 0.0
+var hurl_hits := {}
+var human := true
 
 
 func build(enemy: Enemy, dir: Vector3, speed: float) -> void:
 	mats = enemy.mats
 	var goo := enemy.kind == "husk"
+	human = not goo
+	add_to_group("ragdolls")
 	var model_basis := enemy.model.global_transform.basis
 	# group parts by bone
 	var groups := {}
@@ -170,9 +179,85 @@ func _exit_tree() -> void:
 	active.erase(self)
 
 
+## Can a Brute pick this corpse up? (a soldier's, whole, not on a spear or the tether)
+func grabbable() -> bool:
+	if not human or lifted_by != null or not bodies.has("chest") or not is_instance_valid(bodies["chest"]):
+		return false
+	for b in bodies:
+		var rb = bodies[b]
+		if is_instance_valid(rb) and rb.get("held") == true:
+			return false
+	for n in get_tree().get_nodes_in_group("props"):
+		var pr := n as Prop
+		if pr and pr.pinned != null and is_instance_valid(pr.pinned) and pr.pinned.get_parent() == self:
+			return false
+	return true
+
+
+## Old corpses are frozen to save physics: bring one back to life.
+func wake() -> void:
+	if not frozen:
+		return
+	frozen = false
+	for b in bodies:
+		var rb: RigidBody3D = bodies[b]
+		if is_instance_valid(rb):
+			rb.freeze = false
+			rb.sleeping = false
+			rb.add_to_group("physics")
+	active.erase(self)
+	active.append(self)
+	while active.size() > MAX_ACTIVE:
+		var old = active.pop_front()
+		if is_instance_valid(old) and old != self and old.lifted_by == null and old.hurl_t <= 0.0:
+			old.freeze_all()
+
+
+func lift(by: Enemy) -> void:
+	wake()
+	lifted_by = by
+	lift_t = 6.0
+	hurl_t = 0.0
+
+
+## Pulled up by the chest; the rest dangles from the joints.
+func hold_at(p: Vector3) -> void:
+	lift_t = 6.0
+	var chest: RigidBody3D = bodies["chest"]
+	chest.sleeping = false
+	chest.linear_velocity = (p - chest.global_position) * 10.0
+	chest.angular_velocity *= 0.5
+
+
+func hurl(v: Vector3, by: Enemy, hits: Dictionary) -> void:
+	wake()
+	lifted_by = null
+	hurl_t = 2.0
+	hurl_hits = hits.duplicate()
+	if by:
+		hurl_hits[by] = true
+	for b in bodies:
+		var rb: RigidBody3D = bodies[b]
+		if is_instance_valid(rb) and not severed.has(b):
+			rb.sleeping = false
+			rb.linear_velocity = v
+			rb.angular_velocity = Vector3(randf_range(-2, 2), randf_range(-2, 2), randf_range(-2, 2))
+
+
 func _physics_process(dt: float) -> void:
 	if frozen or not bodies.has("pelvis"):
 		return
+	if lifted_by != null:
+		lift_t -= dt
+		if lift_t <= 0.0 or not is_instance_valid(lifted_by) or not lifted_by.alive:
+			lifted_by = null
+	if hurl_t > 0.0 and bodies.has("chest") and is_instance_valid(bodies["chest"]):
+		hurl_t -= dt
+		var chest: RigidBody3D = bodies["chest"]
+		if Enemy.body_strike(chest.global_position, chest.linear_velocity, hurl_hits):
+			for b in bodies:
+				if is_instance_valid(bodies[b]):
+					(bodies[b] as RigidBody3D).linear_velocity *= 0.5
 	var pelvis: RigidBody3D = bodies["pelvis"]
 	light_t -= dt
 	if light_t <= 0.0 and not pelvis.sleeping:

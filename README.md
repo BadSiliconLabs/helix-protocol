@@ -85,6 +85,12 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v2.9:** any pipe moving fast enough, end first, impales: blown off the floor by a barrel,
+  dropped from a gantry, hurled by a Brute. Brutes pick up downed soldiers (kicking and
+  screaming) and soldiers' corpses and throw them at the other soldiers, bowling them over.
+  Pinned soldiers no longer collapse into the wall when the pipe is pulled out. New
+  **Arena: Spectator Battle**: watch soldiers and monsters fight in ghost mode, with
+  reinforcements arriving for whichever side is losing.
 - **v2.8:** new chapter, *The Containment Ring*: five areas, each built for one enemy type:
   an observation atrium with sniper galleries (marksmen), a killhouse of half-walls and pillars
   that squads flank around, crawlspace tunnels (crawler packs), an open-air scrap pit full of heavy
@@ -182,6 +188,9 @@ Pick a level from **PLAY** on the main menu:
 - **Chapter 1: Containment Breach**: the campaign level described above.
 - **Chapter 2: The Foundry**: catwalks, container stacks and a two-storey office block.
 - **Chapter 3: The Containment Ring**: one arena per enemy type (see v2.8 above).
+- **Arena: Spectator Battle**: you start in ghost mode (fly, unseen); soldiers dig in on the west
+  side, monsters come out of the nest in the east, and reinforcements keep both sides going.
+  The spawn menu works here too. Turn ghost mode off (F2 / pause menu) to join in.
 - **Sandbox: Test Chamber**: a lit hall with pillars that opens onto an outdoor yard. You start with
   every weapon, max grenades, the Kinetic Tether and sawblades lying around. Along the hall wall are
   **spawner consoles** (Warden, Husk, Crate, Barrel, Sawblade, Cardboard, Cabinet, Desk): **shoot

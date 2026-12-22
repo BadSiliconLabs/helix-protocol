@@ -54,6 +54,10 @@ var trail_t := 0.0
 ## thrown by a Brute: it hurts the player on impact
 var hostile_t := 0.0
 var spear_vel := Vector3.ZERO
+## flying point-first on its own (blast, fall, a Brute's throw), not tether-launched
+var natural := false
+## any pipe this fast, travelling end first, is a spear
+const NATURAL_SPEED := 11.0
 var pinned: RigidBody3D
 ## a living enemy skewered on this spear (it follows the spear itself)
 var pinned_enemy: Enemy
@@ -554,6 +558,7 @@ func launch_spear(dir: Vector3, speed: float) -> void:
 	gravity_scale = 0.3
 	continuous_cd = true
 	spear_t = 1.6
+	natural = false
 	spear_vel = linear_velocity
 
 
@@ -567,24 +572,57 @@ func _spear_update(dt: float) -> void:
 		else:
 			pinned.global_transform = global_transform * pin_rel
 	if spear_t <= 0.0:
+		_natural_spear()
 		return
 	spear_t -= dt
 	if held or freeze:
 		spear_t = 0.0
+		natural = false
 		return
 	var v := linear_velocity
 	if v.length() < 6.0 or spear_t <= 0.0:
 		_end_spear()
 		return
 	spear_vel = v
-	# keep flying point first, like an arrow
-	var up := Vector3.UP if absf(v.normalized().y) < 0.95 else Vector3.FORWARD
-	global_transform.basis = Basis.looking_at(v.normalized(), up)
+	# keep flying point first, like an arrow (whichever end is leading)
+	var f := v.normalized()
+	var up := Vector3.UP if absf(f.y) < 0.95 else Vector3.FORWARD
+	if global_transform.basis.z.dot(f) > 0.0:
+		global_transform.basis = Basis.looking_at(-f, up)
+	else:
+		global_transform.basis = Basis.looking_at(f, up)
 	angular_velocity = Vector3.ZERO
+
+
+## Any pipe going fast enough, end first, impales whatever it meets: blown
+## off the floor by a barrel, dropped off a gantry, hurled by a Brute...
+func _natural_spear() -> void:
+	if held or freeze or sleeping or pinned != null or pinned_enemy != null:
+		return
+	var v := linear_velocity
+	var sp := v.length()
+	if sp < NATURAL_SPEED:
+		return
+	if absf(global_transform.basis.z.dot(v / sp)) < 0.8:
+		return
+	spear_t = 0.6
+	natural = true
+	spear_vel = v
+	continuous_cd = true
+
+
+## A blast sends a nearby pipe flying point first (k: 0..1, how close).
+func blast_spear(dir: Vector3, k: float) -> void:
+	if held or freeze or dead or pinned != null or pinned_enemy != null:
+		return
+	launch_spear((dir + Vector3(0, 0.04, 0)).normalized(), lerpf(13.0, 26.0, k))
+	natural = true
+	trail_t = 0.5
 
 
 func _end_spear() -> void:
 	spear_t = 0.0
+	natural = false
 	gravity_scale = 1.0
 	continuous_cd = false
 
@@ -663,6 +701,10 @@ func _spear_hit(body: Node) -> bool:
 		linear_velocity = spear_vel * 0.8
 		return true
 	if body is StaticBody3D and not (body is Door):
+		# (a pipe that just tumbled in needs real speed to stick in concrete)
+		if natural and speed < 14.0:
+			_end_spear()
+			return false
 		# nail into the wall / floor
 		set_deferred("freeze", true)
 		global_position += dir * 0.28

@@ -10,6 +10,13 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Visual pass on new poses (crouch, writhing, dragging, pinned) in screenshots
 - [ ] Play-test on a device (not possible from here)
 
+## Done (v2.9)
+- [x] Any pipe moving fast enough (11 m/s+), end first, impales: dropped from high up, knocked flying, thrown by a Brute; blasts send nearby pipes flying point first (shrapnel spears); a pipe that only tumbled in needs 14 m/s to stick into concrete
+- [x] Brutes pick up downed soldiers (who scream and kick up there) and soldiers' corpses, and throw them at other soldiers (or you): leading the target, only with a clear line; a body that hits someone hurts them and can knock a soldier down; a thrown soldier lands downed (or dead); if he dies up there the Brute throws the corpse
+- [x] Fix: a soldier pinned with his back to a wall collapsed into it when the pipe came out: bodies now fall where there's room (and slide off the wall if needed)
+- [x] **Arena: Spectator Battle**: start in ghost mode; a soldier outpost (watch platform, sandbags) vs a monster nest across a yard full of pipes, barrels and pillars; monsters hunt, reinforcements arrive for whichever side runs low; spawn menu available
+- [x] Tests: tests/throwables (unpin into wall, dropped / flat / blast pipes, brute throws downed soldier and corpse), tests/arena_live
+
 ## Done (v2.8)
 - [x] **Chapter 3: "The Containment Ring"**: places that let each enemy type show what it can do
   - [x] Observation atrium (9 m tall): a sniper gallery along the wall and a sniper tower, low cover below. *Marksmen*
