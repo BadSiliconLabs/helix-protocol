@@ -24,6 +24,7 @@ var phase := 0
 var phase_t := 0.0
 var strafe := 1.0
 var safe_point := Vector3.INF
+var reloc := Vector3.INF
 
 const GOALS := {
 	"kill": {"target_dead": true},
@@ -59,6 +60,7 @@ func facts() -> Dictionary:
 		"armed": a.armed,
 		"has_grenade": a.grenades > 0,
 		"at_ally": al != null and a.flat_dist(al.global_position) < 1.5,
+		"fresh_spot": a.shots_here < 2,
 	}
 
 
@@ -71,6 +73,8 @@ func _relevance(g: String) -> float:
 			var brave: float = a.trt("bravery")
 			return 0.95 if (a.under_fire_t <= 0.0 or brave > 0.4) else 0.5
 		"cover":
+			if a.has_shield:
+				return 0.0
 			if a.panic_t > 0.0:
 				return 0.99
 			if a.threat == null or not a.armed:
@@ -98,7 +102,16 @@ func _actions() -> Array:
 	var out: Array = []
 	var t = a.threat
 	var td: float = a.flat_dist(a.threat_pos()) if t != null else 99.0
-	if a.armed:
+	if a.armed and a.variant == "marksman":
+		# snipe from where he is, then move to a new vantage point
+		out.append({"name": "snipe", "pre": {"weapon_loaded": true, "target_visible": true, "fresh_spot": true}, "eff": {"target_dead": true}, "cost": 1.5})
+		out.append({"name": "relocate", "pre": {}, "eff": {"fresh_spot": true, "target_visible": true}, "cost": 2.0})
+		out.append({"name": "reload", "pre": {}, "eff": {"weapon_loaded": true}, "cost": 1.0})
+	elif a.armed and a.has_shield:
+		# the shield is his cover: he just keeps pushing in, firing
+		out.append({"name": "attack", "pre": {"weapon_loaded": true, "target_visible": true}, "eff": {"target_dead": true}, "cost": 1.5})
+		out.append({"name": "reload", "pre": {}, "eff": {"weapon_loaded": true}, "cost": 1.0})
+	elif a.armed:
 		var brave: float = a.trt("bravery")
 		out.append({"name": "attack", "pre": {"weapon_loaded": true, "target_visible": true}, "eff": {"target_dead": true}, "cost": 3.0 + (1.0 - brave) * 2.5})
 		out.append({"name": "reload", "pre": {}, "eff": {"weapon_loaded": true}, "cost": 1.0})
@@ -114,7 +127,8 @@ func _actions() -> Array:
 			out.append({"name": "grenade", "pre": {"has_grenade": true}, "eff": {"target_dead": true}, "cost": 2.5})
 	if t != null:
 		var flank: bool = a.squad_order.get("type", "") == "flank"
-		out.append({"name": "flank" if flank else "advance", "pre": {}, "eff": {"target_visible": true}, "cost": 2.0 if flank else 3.5 - float(a.trt("bravery"))})
+		var adv := 1.0 if a.has_shield else 3.5 - float(a.trt("bravery"))
+		out.append({"name": "flank" if flank else "advance", "pre": {}, "eff": {"target_visible": true}, "cost": 2.0 if flank else adv})
 		if td < 2.2:
 			out.append({"name": "melee", "pre": {}, "eff": {"target_dead": true}, "cost": 1.0})
 		elif not a.armed:
@@ -178,6 +192,8 @@ func _replan(g: String, rel: float) -> void:
 
 func _begin(n: String) -> void:
 	a.crouched = false
+	a.aim_t = 0.0
+	reloc = Vector3.INF
 	match n:
 		"goto_cover":
 			G.squad.claim(a, cover.cell)
@@ -210,6 +226,27 @@ func _run(n: String, dt: float) -> Array:
 			if a.threat != null or _ally() != null or (a.alerted and a.disturbance != Vector3.INF):
 				return [-1, Vector3.ZERO]
 			return [0, Vector3.ZERO]
+		"snipe":
+			if t == null or a.mag <= 0 or not a.threat_visible:
+				a.aim_t = 0.0
+				return [-1, Vector3.ZERO]
+			if a.aim_t < 0.0:
+				# after the shot: work the bolt
+				a.aim_t = minf(a.aim_t + dt * 0.8, 0.0) if a.aim_t < -0.05 else 0.001
+				return [1 if a.aim_t >= 0.0 else 0, Vector3.ZERO]
+			if a.aim_t == 0.0:
+				a.aim_t = 0.001
+			a.snipe_tick(t, dt)
+			return [0, Vector3.ZERO]
+		"relocate":
+			if reloc == Vector3.INF:
+				reloc = _vantage_point()
+			a.move_to(reloc)
+			var mv: Vector3 = a.nav_move()
+			if a.nav_arrived or a.nav_failed or act_t > 12.0:
+				a.shots_here = 0
+				return [1, Vector3.ZERO]
+			return [0, mv]
 		"attack":
 			if t == null or a.mag <= 0:
 				return [-1, Vector3.ZERO]
@@ -217,6 +254,12 @@ func _run(n: String, dt: float) -> Array:
 				return [-1 if act_t > 1.0 else 0, Vector3.ZERO]
 			a.face_point(tp)
 			a.try_burst()
+			if a.has_shield:
+				# steady push straight at the target behind the shield
+				var td2 := a.flat_dist(tp)
+				var tod := tp - a.global_position
+				tod.y = 0.0
+				return [0, tod.normalized() * (0.6 if td2 > 4.0 else 0.0)]
 			if act_t > 5.0:
 				return [-1, Vector3.ZERO]
 			var to := tp - a.global_position
@@ -382,6 +425,36 @@ func _run(n: String, dt: float) -> Array:
 				return [0, Vector3.ZERO]
 			return [0, mv]
 	return [-1, Vector3.ZERO]
+
+
+## Marksman: a new spot within reach that sees the target, high up if possible.
+func _vantage_point() -> Vector3:
+	var lv: Level = G.level
+	var best := a.global_position
+	var bs := INF
+	var tp: Vector3 = a.threat_pos() if a.threat != null else a.global_position
+	var keys: Array = lv.nav_cells.keys()
+	keys.shuffle()
+	var tries := 0
+	for c in keys:
+		var cc: Vector2i = c
+		var p := lv.cell_center(cc.x, cc.y)
+		var d := Vector2(p.x - a.global_position.x, p.z - a.global_position.z).length()
+		if d < 4.0 or d > 15.0:
+			continue
+		tries += 1
+		if tries > 50:
+			break
+		for nd in lv.nav_cells[c]:
+			var y := float(nd[1])
+			var spot := p + Vector3(0, y, 0)
+			if not lv._sees(spot + Vector3(0, 1.6, 0), tp):
+				continue
+			var score := d * 0.3 - (6.0 if y > 1.5 else 0.0) + randf() * 2.0
+			if score < bs:
+				bs = score
+				best = spot
+	return best
 
 
 ## Somewhere out of the threat's sight to drag a wounded ally to.

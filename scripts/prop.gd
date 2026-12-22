@@ -10,6 +10,8 @@ const KINDS := {
 		"tex": "crate", "tint": Color(1, 1, 1), "mat": "wood", "breaks": true},
 	"barrel": {"shape": "cyl", "r": 0.4, "h": 1.15, "mass": 30.0, "hp": 14.0,
 		"tex": "barrel", "tint": Color(1, 1, 1), "mat": "metal", "explodes": true},
+	"shield": {"shape": "box", "size": Vector3(0.78, 1.2, 0.07), "mass": 12.0, "hp": -1.0,
+		"tex": "metal", "tint": Color(0.8, 0.82, 0.88), "mat": "metal"},
 	"cardboard": {"shape": "box", "size": Vector3(0.55, 0.42, 0.5), "mass": 3.0, "hp": 6.0,
 		"tex": "cardboard", "tint": Color(1, 1, 1), "mat": "soft", "breaks": true},
 	"block": {"shape": "box", "size": Vector3(0.4, 0.2, 0.2), "mass": 10.0, "hp": -1.0,
@@ -49,6 +51,8 @@ var cur_layer := 0
 var spear_t := 0.0
 ## streak + kill feedback after being launched by the tether
 var trail_t := 0.0
+## thrown by a Brute: it hurts the player on impact
+var hostile_t := 0.0
 var spear_vel := Vector3.ZERO
 var pinned: RigidBody3D
 ## a living enemy skewered on this spear (it follows the spear itself)
@@ -291,6 +295,7 @@ func _physics_process(dt: float) -> void:
 	snd_cd -= dt
 	if kind == "pipe":
 		_spear_update(dt)
+	hostile_t = maxf(0.0, hostile_t - dt)
 	if trail_t > 0.0:
 		trail_t -= dt
 		# (not right in front of your face: the streak starts a few metres out)
@@ -366,6 +371,15 @@ func _on_body_entered(body: Node) -> void:
 		G.fx.sparks(global_position, Vector3.UP, 6)
 		return
 	if spear_t > 0.0 and not held and _spear_hit(body):
+		return
+	if hostile_t > 0.0 and body is Player and last_speed > 6.0:
+		hostile_t = 0.0
+		(body as Player).take_damage(clampf(mass * last_speed * 0.12, 10.0, 38.0), global_position)
+	# a shield trooper's shield stops thrown things from the front
+	if body is Enemy and last_speed > 6.0 and (body as Enemy).shield_blocks(global_position, linear_velocity):
+		G.fx.sparks(global_position, -linear_velocity.normalized(), 8)
+		G.sfx.play("thud_metal", global_position, 0.0, 0.1)
+		linear_velocity = -linear_velocity * 0.3
 		return
 	# impact speed counts whichever side was moving: a crate thrown at a
 	# standing barrel must set it off just like a thrown barrel hitting a wall
@@ -586,6 +600,13 @@ func _spear_hit(body: Node) -> bool:
 		var e: Enemy = body
 		if not e.alive or e.state == "pinned":
 			return true
+		if e.shield_blocks(tip, dir):
+			# glances off the shield
+			G.fx.sparks(tip, -dir, 10)
+			G.sfx.play("thud_metal", tip, 2.0, 0.1)
+			linear_velocity = -spear_vel * 0.25
+			_end_spear()
+			return true
 		# through the head: dead. Anywhere else, if they live through it, they
 		# get carried along and nailed to whatever the spear hits
 		var limb := e.limb_at(tip)
@@ -597,7 +618,10 @@ func _spear_hit(body: Node) -> bool:
 		G.fx.blood(tip, -dir, e.kind == "husk")
 		G.sfx.play("gib", tip, 0.0, 0.1)
 		if e.alive:
-			if pinned_enemy == null and pinned == null:
+			if e.absorb_pin():
+				# too big to nail with one: it goes in, he keeps coming
+				pass
+			elif pinned_enemy == null and pinned == null:
 				add_collision_exception_with(e)
 				pinned_enemy = e
 				e.pin_to(self, tip, limb)

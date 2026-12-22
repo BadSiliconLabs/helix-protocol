@@ -765,6 +765,11 @@ func _fire(w: Dictionary, d: Dictionary) -> void:
 		if r.is_empty():
 			continue
 		var col = r.collider
+		if col is Enemy and (col as Enemy).shield_blocks(r.position, dir):
+			# rings off the riot shield
+			G.fx.sparks(r.position, -dir, 5)
+			G.sfx.play("thud_metal", r.position, -4.0, 0.15)
+			continue
 		if col is Enemy:
 			var en: Enemy = col
 			var was_alive := en.alive
@@ -1248,6 +1253,16 @@ func _tether_grab() -> void:
 	if b != null and (b == held_body or orbit.has(b)):
 		b = null
 	if b == null:
+		# a shield trooper in the beam: tear his shield away
+		var sh := _shield_in_view()
+		if sh != null and (held_count() < orbit_cap or (held_body != null and not orbitable(held_body))):
+			var pr: Prop = sh.rip_shield()
+			if pr:
+				_take(pr, true)
+				G.fx.sparks(pr.global_position, -cam.global_transform.basis.z, 10)
+				G.sfx.play("tether_punt", null, 0.0, 0.05)
+				kick = 1.0
+				return
 		if held_body:
 			_release_held(false)
 		else:
@@ -1268,6 +1283,23 @@ func _tether_grab() -> void:
 	kick = maxf(kick, 0.4)
 	G.fx.sparks(b.global_position, -cam.global_transform.basis.z, 5)
 	G.fx.light(b.global_position, Color(0.45, 1.0, 0.9), 1.5, 3.5, 0.1)
+
+
+func _shield_in_view() -> Enemy:
+	var o := cam.global_position
+	var fwd := -cam.global_transform.basis.z
+	for e in G.enemies:
+		if not is_instance_valid(e) or not e.alive or not e.has_shield:
+			continue
+		var sp: Vector3 = e.shield_node.global_position
+		var to := sp - o
+		var d := to.length()
+		if d > TETHER_GRAB_RANGE or fwd.dot(to / d) < 0.96:
+			continue
+		var q := PhysicsRayQueryParameters3D.create(o, sp, G.L_WORLD)
+		if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+			return e
+	return null
 
 
 func _tether(firing: bool) -> void:

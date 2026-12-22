@@ -31,6 +31,7 @@ const LINES := {
 	"freed": ["I'M OFF! THANKS!", "GOD, THAT HURT.", "BACK IN THE FIGHT!"],
 	"tough": ["IT'S JUST AN ARM!", "I'M STILL IN THIS!", "THAT ALL YOU GOT?!"],
 	"panic": ["HE'S DEAD! HE'S DEAD!", "I'M NOT DYING HERE!", "FALL BACK! FALL BACK!"],
+	"shield_lost": ["MY SHIELD!", "I'M EXPOSED!", "IT TOOK MY SHIELD!"],
 	"self_free": ["RRAAGH! I'M LOOSE!", "GET... THIS... OUT!", "I'M FREE! I'M FREE!"],
 }
 ## always worth hearing, whoever is talking

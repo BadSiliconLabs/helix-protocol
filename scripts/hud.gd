@@ -38,12 +38,13 @@ var inv_panel: Control = null
 var helix_panel: Control = null
 var helix_station = null
 
-const SPAWN_ITEMS := [["WARDEN", "warden"], ["HUSK", "husk"], ["CRATE", "crate"], ["BARREL", "barrel"],
+const SPAWN_ITEMS := [["WARDEN", "warden"], ["HUSK", "husk"], ["BRUTE", "brute"], ["CRAWLER", "crawler"],
+	["SHIELD TROOPER", "shield"], ["MARKSMAN", "marksman"], ["CRATE", "crate"], ["BARREL", "barrel"],
 	["SAWBLADE", "saw"], ["CARDBOARD", "cardboard"], ["CABINET", "cabinet"], ["DESK", "desk"],
 	["CHAIR", "chair"], ["PIPE", "pipe"], ["CINDER BLOCK", "block"], ["PAINT CAN", "can"],
 	["MEDKIT", "health"], ["SUIT CELL", "armor"], ["AMMO", "ammo"], ["GRENADES", "grenade"],
 	["P-9 PISTOL", "pistol"], ["KESTREL SMG", "smg"], ["BREACHER", "shotgun"]]
-const ITEM_ICON := {"warden": "spawn", "husk": "spawn", "crate": "inv", "barrel": "nade", "saw": "saw",
+const ITEM_ICON := {"warden": "spawn", "husk": "spawn", "brute": "spawn", "crawler": "spawn", "shield": "spawn", "marksman": "spawn", "crate": "inv", "barrel": "nade", "saw": "saw",
 	"cardboard": "cardboard", "cabinet": "inv", "desk": "inv", "chair": "inv", "pipe": "pipe", "block": "block",
 	"can": "can", "health": "health", "armor": "suit", "ammo": "reload", "grenade": "nade",
 	"pistol": "pistol", "smg": "smg", "shotgun": "shotgun"}
@@ -438,7 +439,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 2.6", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 2.7", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)
@@ -698,15 +699,15 @@ func _build_spawn_menu() -> void:
 	vb.add_child(Ui.label("TAP TO PRINT WHERE YOU WERE AIMING", Ui.XS, Ui.MUTED))
 	var grid := GridContainer.new()
 	grid.name = "grid"
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
 	vb.add_child(grid)
-	var cw := (vs.x - 80 - 24) / 4.0
+	var cw := (vs.x - 80 - 24) / 5.0
 	for it in SPAWN_ITEMS:
 		var kind: String = it[1]
-		var acc := Ui.RED if kind in ["warden", "husk"] else (Ui.AMBER if kind in ["health", "armor", "ammo", "grenade"] else Ui.TEAL)
-		var b := _card(it[0], ITEM_ICON.get(kind, "spawn"), acc, cw, 50, Ui.SM)
+		var acc := Ui.RED if kind in ["warden", "husk", "brute", "crawler", "shield", "marksman"] else (Ui.AMBER if kind in ["health", "armor", "ammo", "grenade"] else Ui.TEAL)
+		var b := _card(it[0], ITEM_ICON.get(kind, "spawn"), acc, cw, 40, Ui.XS)
 		b.text = it[0]
 		b.pressed.connect(func(): spawn(kind))
 		grid.add_child(b)

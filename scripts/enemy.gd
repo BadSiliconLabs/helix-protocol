@@ -99,21 +99,42 @@ var lunge_cd := 0.0
 var self_free_t := INF
 var cur_layer := 0
 var mats: Array = []
+## "", "brute", "crawler", "shield", "marksman"
+var variant := ""
+## body build scale (brutes are huge, crawlers small)
+var bs := 1.0
+var has_shield := false
+var shield_node: Node3D
+var pins_taken := 0
+var throw_t := 0.0
+var carried: Prop
+var leap_t := 0.0
+var shots_here := 0
+var laser: MeshInstance3D
+var aim_t := 0.0
 var last_hit_head := false
 var hit_flash := 0.0
 
 
+## Variants within the two families. `kind` stays the family ("warden" =
+## human, "husk" = monster), so all the shared behaviour applies; `variant`
+## adds the type's own body and tricks.
+const VARIANTS := {"brute": "husk", "crawler": "husk", "shield": "warden", "marksman": "warden"}
+
+
 func setup(k: String, pos: Vector3) -> void:
-	kind = k
+	variant = k if VARIANTS.has(k) else ""
+	kind = VARIANTS.get(k, k)
+	bs = {"brute": 1.45, "crawler": 0.78}.get(variant, 1.0)
 	position = pos + Vector3(0, 0.05, 0)
 	collision_layer = G.L_ENEMY
 	collision_mask = G.L_WORLD | G.L_PROP | G.L_ENEMY | G.L_PLAYER
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.38
-	cap.height = 1.95
+	cap.radius = 0.38 * maxf(bs, 1.0)
+	cap.height = 1.95 * bs
 	cs.shape = cap
-	cs.position.y = 0.975
+	cs.position.y = 0.975 * bs
 	add_child(cs)
 	cs_body = cs
 	model = Node3D.new()
@@ -126,8 +147,10 @@ func setup(k: String, pos: Vector3) -> void:
 		hp = 70.0
 		speed = 4.6
 		_build_husk()
+	_variant_body()
 	_merge_parts()
 	_roll_traits()
+	_variant_stats()
 	if kind == "warden":
 		_pose_warden(0.0, 0.0)
 	model.rotation.y = randf() * TAU
@@ -162,6 +185,8 @@ var markers := {}
 
 
 func _part(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO, bone := "chest", texn := "armor", bev := 0.02) -> MeshInstance3D:
+	size *= bs
+	pos *= bs
 	var mi := MeshInstance3D.new()
 	mi.mesh = TexGen.bevel_box(size, bev, 5.0)
 	mi.set_meta("tex", texn)
@@ -180,6 +205,8 @@ func _part(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vecto
 
 
 func _glow(parent: Node3D, size: Vector3, pos: Vector3, col: Color, bone := "head") -> void:
+	size *= bs
+	pos *= bs
 	var mi := MeshInstance3D.new()
 	mi.mesh = TexGen.bevel_box(size, 0.004, 5.0)
 	mi.set_meta("glow", col)
@@ -276,7 +303,10 @@ func _pose_warden(dt: float, step: float) -> void:
 	if not lost.has("arm_r"):
 		_ik(arm_r, elbows["r"], gt * Vector3(0, -0.1, -0.14), 1.0)
 	if not lost.has("arm_l"):
-		_ik(arm_l, elbows["l"], gt * Vector3(0, -0.03, -0.5), -1.0)
+		if has_shield and shield_node:
+			_ik(arm_l, elbows["l"], shield_node.position + Vector3(0.12, -0.05, 0.12), -1.0)
+		else:
+			_ik(arm_l, elbows["l"], gt * Vector3(0, -0.03, -0.5), -1.0)
 
 
 ## Two-bone IK in model space: shoulder pivot -> elbow -> hand on target.
@@ -313,14 +343,14 @@ func _limb_basis(dir: Vector3) -> Basis:
 
 func _pivot(pos: Vector3) -> Node3D:
 	var n := Node3D.new()
-	n.position = pos
+	n.position = pos * bs
 	model.add_child(n)
 	return n
 
 
 func _marker(parent: Node3D, jname: String, pos: Vector3) -> void:
 	var n := Node3D.new()
-	n.position = pos
+	n.position = pos * bs
 	parent.add_child(n)
 	markers[jname] = n
 
@@ -437,7 +467,7 @@ func _build_husk() -> void:
 		var leg: Node3D = leg_l if side == "l" else leg_r
 		_part(leg, Vector3(0.18, 0.42, 0.2), Vector3(0, -0.205, 0), rag, Vector3.ZERO, "thigh_" + side, "fabric", 0.03)
 		var knee := Node3D.new()
-		knee.position = Vector3(0, -0.41, 0)
+		knee.position = Vector3(0, -0.41, 0) * bs
 		leg.add_child(knee)
 		knees[side] = knee
 		_part(knee, Vector3(0.13, 0.38, 0.14), Vector3(0, -0.19, 0), skin, Vector3.ZERO, "shin_" + side, "skin", 0.03)
@@ -733,6 +763,8 @@ func _physics_process(dt: float) -> void:
 			_dragged_tick(dt)
 			return
 	_face_req = Vector3.INF
+	_update_laser()
+	leap_t -= dt
 	var move := Vector3.ZERO
 	if alerted:
 		G.level.update_flow(G.player.global_position if G.alive_player() else global_position)
@@ -756,7 +788,8 @@ func _physics_process(dt: float) -> void:
 	if burst > 0 or fire_t < 0.0:
 		_burst_tick(dt)
 	var hv := move.normalized() * spd * minf(move.length(), 1.0) if move.length() > 0.01 else Vector3.ZERO
-	var k := minf(1.0, dt * 8.0)
+	# (in the air after a leap: keep the momentum)
+	var k := minf(1.0, dt * (0.6 if not is_on_floor() else 8.0))
 	velocity.x = lerpf(velocity.x, hv.x, k)
 	velocity.z = lerpf(velocity.z, hv.z, k)
 	velocity.y = maxf(velocity.y - 15.0 * dt, -20.0)
@@ -765,7 +798,13 @@ func _physics_process(dt: float) -> void:
 		var c := get_slide_collision(i)
 		var o := c.get_collider()
 		if o is RigidBody3D:
-			(o as RigidBody3D).apply_central_impulse(-c.get_normal() * 0.8)
+			if variant == "brute" and Vector2(velocity.x, velocity.z).length() > 1.0:
+				# brutes plough through: crates burst, everything flies
+				(o as RigidBody3D).apply_central_impulse(-c.get_normal() * minf((o as RigidBody3D).mass, 60.0) * 4.0 + Vector3(0, 30, 0))
+				if o is Prop and not (o as Prop).held:
+					(o as Prop).take_damage(40.0, c.get_position(), -c.get_normal())
+			else:
+				(o as RigidBody3D).apply_central_impulse(-c.get_normal() * 0.8)
 	_animate(dt)
 
 
@@ -848,6 +887,16 @@ func _monster_think(dt: float) -> Vector3:
 		return _flow_move() if G.alive_player() and not G.ghost and disturbance == Vector3.INF else Vector3.ZERO
 	var tp := target_pos(t)
 	var d := flat_dist(tp)
+	if variant == "brute" and _brute_throw(dt, t):
+		return Vector3.ZERO
+	if variant == "crawler" and threat_visible and leap_t <= 0.0 and d > 2.2 and d < 5.5 and is_on_floor():
+		# pounce
+		leap_t = randf_range(2.0, 3.2)
+		var ld := (tp - global_position)
+		ld.y = 0.0
+		velocity = ld.normalized() * 9.5 + Vector3(0, 4.0, 0)
+		G.sfx.play("husk_alert", global_position + Vector3(0, 0.6, 0), -2.0, 0.2)
+		return Vector3.ZERO
 	fire_t -= dt
 	# stalkers creep up, then rush; the rest just charge
 	speed_mul = (0.5 if d > 6.5 else 1.4) if trt("stalker", false) else 1.0
@@ -860,7 +909,13 @@ func _monster_think(dt: float) -> Vector3:
 	if threat_visible and d < 14.0:
 		var to := tp - global_position
 		to.y = 0.0
-		return to.normalized()
+		var mv := to.normalized()
+		if variant == "crawler" and t == G.player and G.alive_player():
+			# in the player's sights: zig-zag
+			var aimv: Vector3 = -G.player.cam.global_transform.basis.z
+			if aimv.dot((global_position - G.player.cam.global_position).normalized()) > 0.97:
+				mv = (mv + Vector3(-mv.z, 0, mv.x) * sin(time * 7.0) * 1.3).normalized()
+		return mv
 	move_to(mem_pos(t))
 	return nav_move()
 
@@ -882,7 +937,7 @@ func _shielded() -> bool:
 	return true
 
 
-func _shoot_at(t: Node3D) -> void:
+func _shoot_at(t: Node3D, power := 1.0) -> void:
 	var m := muzzle.global_position
 	# never fire from inside a wall
 	if not G.level.walkable(G.level.world_to_cell(m)) or not _sees_point_from(m, target_pos(t)):
@@ -890,6 +945,9 @@ func _shoot_at(t: Node3D) -> void:
 	var tp := target_pos(t)
 	var dist := global_position.distance_to(tp)
 	var chance := clampf(0.8 - dist * 0.035, 0.15, 0.8) * aim_mult * (0.5 if state == "pinned" else 1.0)
+	if variant == "marksman":
+		# deadly at range, clumsy up close
+		chance = clampf(0.45 + dist * 0.02, 0.4, 0.85) * aim_mult
 	if t == G.player:
 		var pv: Vector3 = G.player.velocity
 		if Vector2(pv.x, pv.z).length() > 5.0:
@@ -903,9 +961,10 @@ func _shoot_at(t: Node3D) -> void:
 		return
 	if hit:
 		if t == G.player:
-			G.player.take_damage(randf_range(4.0, 7.0), global_position)
+			G.player.take_damage(randf_range(4.0, 7.0) * power, global_position)
 		elif t is Enemy:
-			t.take_damage(randf_range(6.0, 9.0), tp, (tp - m).normalized())
+			if not t.shield_blocks(tp, (tp - m).normalized()):
+				t.take_damage(randf_range(6.0, 9.0) * power, tp, (tp - m).normalized())
 	else:
 		var off := Vector3(randf_range(-1, 1), randf_range(-0.5, 0.8), randf_range(-1, 1)).normalized() * randf_range(0.7, 1.4)
 		var dir := (tp + off - m).normalized()
@@ -965,7 +1024,11 @@ func _animate(dt: float) -> void:
 		model.rotation.z = sw * (0.06 if husk else 0.025)
 	if kind == "warden":
 		_pose_warden(dt, sw)
-	if husk and wind < 0.0:
+	if husk and crawling and wind < 0.0:
+		# hand over hand along the floor
+		arm_l.rotation.x = 1.55 + sw * 0.7
+		arm_r.rotation.x = 1.55 - sw * 0.7
+	elif husk and wind < 0.0 and carried == null:
 		# arms: swinging when wandering, reaching out when closing on prey
 		var reach := 0.0
 		if threat != null and threat_visible and is_instance_valid(threat):
@@ -1003,8 +1066,8 @@ func saw_hit(pos: Vector3, dir: Vector3, speed: float) -> void:
 	var h := pos.y - global_position.y
 	var lat := (pos - global_position).dot(model.global_transform.basis.x)
 	var side := "r" if lat > 0.0 else "l"
-	var head_y := 1.6 if kind == "warden" else 1.36
-	var leg_y := 0.85 if kind == "warden" else 0.75
+	var head_y := (1.6 if kind == "warden" else 1.36) * bs
+	var leg_y := (0.85 if kind == "warden" else 0.75) * bs
 	var limb := ""
 	if crawling:
 		var options := ["arm_l", "arm_r", "leg_l", "leg_r", "head"].filter(func(x): return not lost.has(x))
@@ -1126,7 +1189,7 @@ func _bleed(dt: float) -> void:
 func take_damage(dmg: float, hit_pos: Vector3, dir: Vector3) -> void:
 	if not alive:
 		return
-	var head_y := 1.62 if kind == "warden" else 1.4
+	var head_y := (1.62 if kind == "warden" else 1.4) * bs
 	last_hit_head = hit_pos.y - global_position.y > head_y
 	if last_hit_head:
 		dmg *= 2.0
@@ -1199,9 +1262,9 @@ func limb_at(pos: Vector3) -> String:
 	var h := pos.y - global_position.y
 	var lat := (pos - global_position).dot(model.global_transform.basis.x)
 	var side := "r" if lat > 0.0 else "l"
-	if h > (1.6 if kind == "warden" else 1.36):
+	if h > (1.6 if kind == "warden" else 1.36) * bs:
 		return "head"
-	if h < (0.85 if kind == "warden" else 0.75):
+	if h < (0.85 if kind == "warden" else 0.75) * bs:
 		return "leg_" + side if not lost.has("leg_" + side) else ""
 	if absf(lat) > 0.14 and h > 1.0:
 		return "arm_" + side if not lost.has("arm_" + side) else ""
@@ -1538,3 +1601,222 @@ func _rip_time() -> float:
 		return lerpf(8.0, 2.5, (st - 0.45) / 0.55)
 	# too weak: stuck until something walks into reach (see _pinned_tick)
 	return INF
+
+
+# -------------------------------------------------------------- variants ----
+
+## Extra body parts for the variants (added before the parts are merged).
+func _variant_body() -> void:
+	match variant:
+		"brute":
+			var hide := Color(0.85, 0.72, 0.66)
+			var bone := Color(0.95, 0.9, 0.78)
+			# hunched shoulder mass, bone spurs, club fists
+			_part(husk_torso, Vector3(0.62, 0.34, 0.42), Vector3(0, 0.55, 0.06), hide, Vector3.ZERO, "chest", "skin", 0.08)
+			for k in 4:
+				_part(husk_torso, Vector3(0.06, 0.16, 0.06), Vector3(-0.15 + k * 0.1, 0.62, 0.24), bone, Vector3(-0.5, 0, 0), "chest", "skin", 0.01)
+			for arm in [arm_l, arm_r]:
+				var ab: String = "arm_l" if arm == arm_l else "arm_r"
+				_part(arm, Vector3(0.2, 0.3, 0.2), Vector3(0, -0.9, 0), hide, Vector3.ZERO, ab, "skin", 0.05)
+				_part(arm, Vector3(0.18, 0.28, 0.18), Vector3(0, -0.3, 0), hide, Vector3.ZERO, ab, "skin", 0.04)
+		"shield":
+			# a riot shield held out in front, with a view slit
+			shield_node = _pivot(Vector3(-0.05, 1.12, -0.52))
+			_part(shield_node, Vector3(0.78, 1.2, 0.07), Vector3.ZERO, Color(0.36, 0.38, 0.42), Vector3(0.05, 0, 0), "shield", "metal", 0.03)
+			_part(shield_node, Vector3(0.82, 0.06, 0.09), Vector3(0, 0.6, 0), Color(0.2, 0.2, 0.22), Vector3(0.05, 0, 0), "shield", "gunmetal", 0.01)
+			_part(shield_node, Vector3(0.82, 0.06, 0.09), Vector3(0, -0.6, 0), Color(0.2, 0.2, 0.22), Vector3(0.05, 0, 0), "shield", "gunmetal", 0.01)
+			_part(shield_node, Vector3(0.7, 0.12, 0.075), Vector3(0, -0.38, -0.005), Color(1, 1, 1), Vector3(0.05, 0, 0), "shield", "hazard", 0.005)
+			_glow(shield_node, Vector3(0.32, 0.05, 0.02), Vector3(0, 0.42, -0.045), Color(0.3, 0.9, 1.0), "shield")
+			has_shield = true
+		"marksman":
+			# long barrel, scope, red visor
+			var dark := Color(0.2, 0.21, 0.23)
+			_part(gun_rig, Vector3(0.03, 0.03, 0.42), Vector3(0, 0.03, -1.05), dark, Vector3.ZERO, "gun", "gunmetal", 0.006)
+			_part(gun_rig, Vector3(0.05, 0.05, 0.24), Vector3(0, 0.16, -0.3), dark, Vector3.ZERO, "gun", "gunmetal", 0.01)
+			_glow(gun_rig, Vector3(0.03, 0.03, 0.01), Vector3(0, 0.16, -0.425), Color(1.0, 0.2, 0.15), "gun")
+			_glow(model, Vector3(0.25, 0.065, 0.035), Vector3(0, 1.86, -0.16), Color(1.0, 0.25, 0.2), "head")
+			muzzle.position = Vector3(0, 0.03, -1.28)
+			laser = MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.012, 0.012, 1.0)
+			laser.mesh = bm
+			var lm := StandardMaterial3D.new()
+			lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			lm.albedo_color = Color(1.0, 0.15, 0.1, 0.8)
+			lm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			lm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			laser.material_override = lm
+			laser.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			laser.top_level = true
+			laser.visible = false
+			add_child(laser)
+
+
+func _variant_stats() -> void:
+	match variant:
+		"brute":
+			hp = 260.0 * randf_range(0.9, 1.15)
+			speed = 3.3
+			melee_mult *= 2.2
+			traits.strength = maxf(float(traits.strength), 0.8)
+			traits.stalker = false
+			traits.swing_cd = 1.1
+		"crawler":
+			hp = 28.0
+			speed = 6.0 * randf_range(0.9, 1.15)
+			melee_mult *= 0.7
+			traits.stalker = false
+			traits.swing_cd = 0.45
+			crawling = true
+			_crawl_pose()
+		"shield":
+			hp = 70.0
+			speed = 2.6
+			traits.bravery = 0.95
+			grenades = 0
+		"marksman":
+			hp = 45.0
+			traits.bravery = 0.5
+			traits.aim = 1.0
+			aim_mult = 1.0
+			mag = 5
+
+
+func _crawl_pose() -> void:
+	model.rotation.x = -1.25
+	model.position.y = 0.12 * bs
+	var cap := cs_body.shape as CapsuleShape3D
+	cap.height = 0.9 * bs
+	cs_body.position.y = 0.45 * bs
+
+
+## Shield troopers: does the shield stop a hit coming along `dir` at `pos`?
+func shield_blocks(pos: Vector3, dir: Vector3) -> bool:
+	if not has_shield or state != "normal" or not alive:
+		return false
+	var fwd := -model.global_transform.basis.z
+	var h := pos.y - global_position.y
+	return fwd.dot(-dir.normalized()) > 0.35 and h > 0.2 and h < 1.85
+
+
+## The tether tears the shield out of his hands: it becomes a prop (held).
+func rip_shield() -> Prop:
+	if not has_shield:
+		return null
+	has_shield = false
+	var at := shield_node.global_position
+	var rot := shield_node.global_transform.basis
+	shield_node.visible = false
+	for p in parts:
+		if p[1] == "shield" and is_instance_valid(p[0]):
+			(p[0] as Node3D).visible = false
+	traits.bravery = 0.35
+	flinch = 0.8
+	say("shield_lost")
+	var pr := Prop.new()
+	get_parent().add_child(pr)
+	pr.setup("shield", at)
+	pr.global_transform = Transform3D(rot, at)
+	return pr
+
+
+## Brutes shrug off the first spear.
+func absorb_pin() -> bool:
+	if variant == "brute" and pins_taken == 0:
+		pins_taken += 1
+		G.sfx.play("husk_alert", global_position + Vector3(0, 2.0, 0), 4.0, 0.0)
+		flinch = 0.4
+		return true
+	return false
+
+
+## Brutes: rip a prop off the floor and hurl it at the target.
+func _brute_throw(dt: float, t: Node3D) -> bool:
+	throw_t -= dt
+	if carried != null:
+		if not is_instance_valid(carried) or carried.dead:
+			carried = null
+			return false
+		var hold := global_position + Vector3(0, 3.0, 0) - model.global_transform.basis.z * 0.3
+		carried.linear_velocity = (hold - carried.global_position) * 8.0
+		carried.angular_velocity = Vector3.ZERO
+		aim_t += dt
+		arm_l.rotation.x = 2.9
+		arm_r.rotation.x = 2.9
+		_face(target_pos(t) - global_position, dt)
+		if aim_t > 0.75:
+			var from := carried.global_position
+			var to := target_pos(t) - from
+			var flat := Vector2(to.x, to.z).length()
+			var tt := clampf(flat / 22.0, 0.35, 1.0)
+			carried.held = false
+			carried.gravity_scale = 1.0
+			carried.linear_velocity = Vector3(to.x / tt, (to.y + 4.9 * tt * tt) / tt, to.z / tt)
+			carried.hostile_t = 2.0
+			carried.trail_t = 0.8
+			remove_collision_exception_with(carried)
+			G.sfx.play("swipe", global_position + Vector3(0, 2.0, 0), 4.0, 0.1)
+			carried = null
+			aim_t = 0.0
+			throw_t = randf_range(5.0, 8.0)
+		return true
+	if throw_t > 0.0 or not threat_visible:
+		return false
+	var d := flat_dist(t.global_position)
+	if d < 5.0 or d > 18.0:
+		return false
+	var best: Prop = null
+	var bd := 3.5
+	for n in get_tree().get_nodes_in_group("props"):
+		var pr := n as Prop
+		if pr == null or pr.dead or pr.held or pr.mass > 45.0 or pr.freeze:
+			continue
+		var pd := global_position.distance_to(pr.global_position)
+		if pd < bd:
+			bd = pd
+			best = pr
+	if best == null:
+		throw_t = 1.5
+		return false
+	carried = best
+	carried.held = true
+	carried.gravity_scale = 0.0
+	carried.sleeping = false
+	add_collision_exception_with(carried)
+	aim_t = 0.0
+	G.sfx.play("husk_alert", global_position + Vector3(0, 2.0, 0), 2.0, 0.1)
+	return true
+
+
+## Marksman: aim with the laser, then one heavy shot.
+func snipe_tick(t: Node3D, dt: float) -> int:
+	face_point(target_pos(t))
+	aim_t += dt
+	if aim_t < 1.3:
+		return 0
+	aim_t = -1.0
+	shots_here += 1
+	mag -= 1
+	_shoot_at(t, 3.2)
+	recoil = 2.0
+	return 1
+
+
+func _update_laser() -> void:
+	if laser == null:
+		return
+	var on := alive and state == "normal" and aim_t > 0.0 and threat != null and is_instance_valid(threat)
+	laser.visible = on
+	if not on:
+		return
+	var a := muzzle.global_position
+	var b := target_pos(threat)
+	var q := PhysicsRayQueryParameters3D.create(a, a + (b - a).normalized() * 80.0, G.L_WORLD | G.L_PROP)
+	var r := get_world_3d().direct_space_state.intersect_ray(q)
+	var end: Vector3 = r.position if not r.is_empty() and a.distance_to(r.position) < a.distance_to(b) else b
+	var dist := a.distance_to(end)
+	if dist < 0.1:
+		laser.visible = false
+		return
+	laser.global_transform = Transform3D(Basis.looking_at((end - a) / dist, Vector3.UP), (a + end) * 0.5)
+	laser.scale = Vector3(1, 1, dist)

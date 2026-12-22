@@ -3,20 +3,23 @@
 Working list, newest requests first. `[x]` done (in the next release unless noted), `[~]` in progress, `[ ]` not started.
 
 ## In progress
-- [~] **New enemy types** (next up)
+- [~] **More levels** (next up)
 
 ## Next
-- [ ] **New enemy types:**
-  - [ ] Monster *Brute*: big and tanky, smashes and throws props, needs more than one spear to pin
-  - [ ] Monster *Crawler*: low and fast, comes in packs, hard to hit
-  - [ ] Human *Shield* trooper: blocks bullets and pipes from the front; the tether can rip the shield away
-  - [ ] Human *Marksman*: laser sight, holds high ground (catwalks), relocates after firing
 - [ ] **More levels** using the vertical system (The Foundry is the first) (each with its own materials and mood)
 - [ ] Debug overlay in ghost mode: each enemy's goal / plan / state / traits above its head
 - [ ] Smart objects: soldiers flip desks for cover, use doors deliberately
 - [ ] Update the older test suites for the v2.4 / v2.5 changes (tether-first loadout, orbit, no aim pull): smoke, desktop, spear, touch, physics, saw, sandbox, lighting
 - [ ] Visual pass on new poses (crouch, writhing, dragging, pinned) in screenshots
 - [ ] Play-test on a device (not possible from here)
+
+## Done (v2.7)
+- [x] **New enemy types** (each also rolls its own personality):
+  - [x] Monster *Brute*: 1.45x size, ~260 HP, ploughs through crates, rips props off the floor and hurls them at you, shrugs off the first spear
+  - [x] Monster *Crawler*: small, low, fast, pounces, zig-zags when you aim at it; comes in packs
+  - [x] Human *Shield* trooper: riot shield stops bullets, pipes and thrown things from the front; pushes in steadily; GRAB with the tether rips the shield away (and you can throw it)
+  - [x] Human *Marksman*: long rifle with a red laser that warns you while it aims, heavy single shots (deadly at range), relocates to high ground after two shots
+  - [x] All in The Foundry and the sandbox spawn menu
 
 ## Done (v2.6)
 - [x] **Vertical levels**: per-area ceiling heights, platforms / catwalks with railings and supports, solid blocks with walkable tops, ramps, 3D navigation (enemies path up ramps and along catwalks), baked light respects decks, extra lamps per height, units placed on structures

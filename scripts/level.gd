@@ -968,7 +968,7 @@ func _parse_structures() -> void:
 		lights.append({"pos": Vector3(p.x, float(lp[2]) - 0.3, p.z), "col": _zone_color(lp[0], lp[1]), "r": 13.5})
 	for u in def.get("units", []):
 		var p := cell_center(u[1], u[2]) + Vector3(0, float(u[3]) + 0.05, 0)
-		if u[0] == "warden" or u[0] == "husk":
+		if u[0] in ["warden", "husk", "brute", "crawler", "shield", "marksman"]:
 			spawns.enemies.append([u[0], p])
 		else:
 			spawns.pickups.append([u[0], p])

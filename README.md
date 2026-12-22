@@ -81,6 +81,10 @@ evac lift.
   limited by it**: a Warden without its gun arm drops the gun and brawls, a one-armed Warden aims
   badly, Husks lose claw damage, and anything missing a leg drops to the floor and crawls.
   Stumps bleed, cut limbs fly off as physics gibs, and blades can also cut limbs off ragdolls.
+- **v2.7: new enemies.** *Brute* (huge, throws props at you, takes two spears to pin),
+  *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
+  front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
+  relocates to high ground).
 - **v2.6:** vertical levels (catwalks, platforms, ramps, climbable containers, two-storey
   buildings, per-area heights) and a new chapter, *The Foundry*; every enemy has its own
   personality (strength, nerve, aim, toughness...); better enemy animation (knees, gait);
