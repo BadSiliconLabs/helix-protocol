@@ -107,10 +107,48 @@ func message(text: String) -> void:
 var subs: Array = []
 
 
-func subtitle(speaker: String, text: String, col: Color) -> void:
-	subs.append([speaker, text, col, 3.2])
-	if subs.size() > 3:
+func subtitle(speaker: String, text: String, col: Color, dur := 3.2) -> void:
+	# long lines wrap onto a second subtitle line
+	var parts: Array = []
+	var rest := text
+	while rest.length() > 58:
+		var cut := rest.substr(0, 58).rfind(" ")
+		if cut < 20:
+			cut = 58
+		parts.append(rest.substr(0, cut))
+		rest = rest.substr(cut).strip_edges()
+	parts.append(rest)
+	for i in parts.size():
+		subs.append([speaker if i == 0 else "", parts[i], col, dur])
+	while subs.size() > 4:
 		subs.pop_front()
+
+
+## A data log: full-screen text page (the game pauses while you read).
+func show_log(title: String, body: String) -> void:
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_screen(title, "", Color(0.0, 0.05, 0.04, 0.92), Ui.TEAL, [["CLOSE", func():
+		close_overlay()
+		get_tree().paused = false
+		if not G.touch_mode:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED]])
+	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
+	var vb: VBoxContainer = overlay.get_node("box")
+	var lb: Label = vb.get_child(1)
+	lb.text = body
+	lb.autowrap_mode = TextServer.AUTOWRAP_WORD
+	lb.custom_minimum_size = Vector2(minf(900.0, root.get_viewport_rect().size.x - 160.0), 0)
+	lb.add_theme_font_size_override("font_size", Ui.XS)
+	lb.add_theme_color_override("font_color", Ui.BONE)
+
+
+func clear_subtitles() -> void:
+	subs.clear()
+
+
+func log_open() -> bool:
+	return overlay != null and get_tree().paused
 
 
 func chapter(t1: String, t2: String) -> void:
@@ -284,10 +322,17 @@ func _paint(c: CanvasItem) -> void:
 	c.draw_style_box(Ui.frame(Ui.TEAL), wr)
 	var w: Dictionary = p.weapons[p.cur]
 	var wname: String = Player.WDEF[p.cur].name
-	var big := "--" if p.cur == "tether" else str(w.mag)
-	var small := "" if p.cur == "tether" else "/ " + str(w.reserve)
+	var no_ammo: bool = int(Player.WDEF[p.cur].mag) < 0
+	var big := "--" if no_ammo else str(w.mag)
+	var small := "" if no_ammo else "/ " + str(w.reserve)
 	var wicon: String = p.cur
-	var big_col := Ui.RED if (int(w.mag) == 0 and p.cur != "tether") else Ui.BONE
+	var big_col := Ui.RED if (int(w.mag) == 0 and not no_ammo) else Ui.BONE
+	if p.cur == "cutter":
+		small = "HOLD FIRE: CUT"
+	elif p.cur == "detonator":
+		big = str(p.marked_count())
+		small = "ARMED   R: ARM  L: FIRE"
+		big_col = Ui.RED if p.marked_count() > 0 else Ui.MUTED
 	if p.held_body != null and is_instance_valid(p.held_body) and (p.hand_carry or p.cur == "tether"):
 		var hb = p.held_body
 		wname = p.item_name(hb) + ("" if p.hand_carry else "   ORBIT %d/%d" % [p.held_count(), p.orbit_cap])
@@ -308,9 +353,10 @@ func _paint(c: CanvasItem) -> void:
 	var slot_w := 54.0
 	var owned := p.owned_weapons()
 	var n_orb := p.orbit_cap if p.tether_owned() else 0
-	var strip_w := 2 * (slot_w + 6.0) + (n_orb * 42.0 + 18.0 if n_orb > 0 else 0.0)
+	var n_slots := clampi(owned.size(), 2, 4)
+	var strip_w := n_slots * (slot_w + 6.0) + (n_orb * 42.0 + 18.0 if n_orb > 0 else 0.0)
 	var sp := Vector2(floorf((vs.x - strip_w) * 0.5), (vit.end.y + 10.0) if touch_mode else (vs.y - 64.0))
-	for i in 2:
+	for i in n_slots:
 		var k: String = owned[i] if i < owned.size() else ""
 		var r := Rect2(sp + Vector2(i * (slot_w + 6.0), 0), Vector2(slot_w, 44))
 		var has: bool = k != ""
@@ -321,7 +367,7 @@ func _paint(c: CanvasItem) -> void:
 			_icon(c, k, r.position + Vector2(5, 9), 3, Color(Ui.TEAL, 1.0 if active else 0.55))
 		_txt(c, r.position + Vector2(4, 15), str(i + 1), Ui.XS, Color(Ui.MUTED, 0.6))
 	if n_orb > 0:
-		var ox := sp.x + 2 * (slot_w + 6.0) + 12.0
+		var ox := sp.x + n_slots * (slot_w + 6.0) + 12.0
 		var things: Array = []
 		if p.held_body and not p.hand_carry:
 			things.append(p.held_body)
@@ -349,6 +395,8 @@ func _paint(c: CanvasItem) -> void:
 				ptxt += "PICK UP " + p.item_name(p.context_target)
 			"putdown":
 				ptxt += "PUT DOWN"
+			"interact":
+				ptxt += p.context_target.interact_label()
 		var tw := ptxt.length() * 18.0 + 40.0
 		var pr := Rect2(Vector2(floorf((vs.x - tw) * 0.5), floorf(vs.y * 0.62)), Vector2(tw, 44))
 		c.draw_style_box(Ui.frame(Ui.BONE, Color(0.02, 0.07, 0.08, 0.85), 0.5, true, 6), pr)
@@ -357,11 +405,13 @@ func _paint(c: CanvasItem) -> void:
 		var shown := mini(msg_text.length(), int(msg_age * 60.0))
 		var mt := msg_text.substr(0, shown) + ("_" if shown < msg_text.length() else "")
 		var ma := clampf(msg_t, 0.0, 1.0)
-		var mw := msg_text.length() * 18.0 + 40.0
+		# long messages use the small font so they fit on a phone
+		var msz := Ui.SM if msg_text.length() <= 44 else Ui.XS
+		var mw := msg_text.length() * (18.0 if msz == Ui.SM else 12.0) + 40.0
 		var mr := Rect2(Vector2(floorf((vs.x - mw) * 0.5), floorf(vs.y * (0.56 if touch_mode else 0.7))), Vector2(mw, 42))
 		c.draw_rect(mr, Color(0.02, 0.07, 0.08, 0.7 * ma))
 		c.draw_rect(Rect2(mr.position, Vector2(4, mr.size.y)), Color(Ui.TEAL, ma))
-		_txt(c, mr.position + Vector2(20, 31), mt, Ui.SM, Color(Ui.TEAL, ma))
+		_txt(c, mr.position + Vector2(20, 31 if msz == Ui.SM else 27), mt, msz, Color(Ui.TEAL, ma))
 	# --- chapter title (typed in, holds, fades)
 	if title_a != "" and title_t < 6.5:
 		var ta := clampf(6.5 - title_t, 0.0, 1.0)
@@ -385,17 +435,101 @@ func _paint(c: CanvasItem) -> void:
 		if float(sb[3]) <= 0.0:
 			continue
 		var sa := clampf(float(sb[3]), 0.0, 1.0)
-		var line := "%s:  %s" % [sb[0], sb[1]]
+		var line: String = ("%s:  %s" % [sb[0], sb[1]]) if str(sb[0]) != "" else str(sb[1])
 		var lw := line.length() * 12.0 + 24.0
 		var lr := Rect2(Vector2(floorf((vs.x - lw) * 0.5), sy - 22.0), Vector2(lw, 28))
 		c.draw_rect(lr, Color(0.03, 0.02, 0.02, 0.6 * sa))
 		_txt(c, lr.position + Vector2(12, 21), line, Ui.XS, Color(sb[2], sa))
 		sy -= 32.0
 	subs = subs.filter(func(x): return float(x[3]) > 0.0)
+	_paint_story(c, vs, vit, touch_mode, screens_open)
+	if not screens_open:
+		_paint_charges(c, p)
 	if G.ghost:
 		_txt(c, Vector2(vs.x * 0.5, 54), "GHOST MODE", Ui.XS, Color(Ui.VIOLET, 0.8), HORIZONTAL_ALIGNMENT_CENTER, 0)
 	if G.settings.fps:
 		_txt(c, Vector2(vs.x * 0.5, 30), "%d FPS" % Engine.get_frames_per_second(), Ui.XS, Ui.MUTED, HORIZONTAL_ALIGNMENT_CENTER, 0)
+
+
+## Remote detonator: a marker on every armed charge, a ring on the one you point at.
+func _paint_charges(c: CanvasItem, p: Player) -> void:
+	if p.cur != "detonator":
+		return
+	var sc := hud_scale()
+	var aimed := p.aimed_charge()
+	for n in get_tree().get_nodes_in_group("charges"):
+		var pr: Prop = n
+		if pr.dead or (not pr.armed and pr != aimed):
+			continue
+		if p.cam.is_position_behind(pr.global_position):
+			continue
+		var sp := p.cam.unproject_position(pr.global_position) / sc
+		if pr.armed:
+			var pts := PackedVector2Array([sp + Vector2(0, -12), sp + Vector2(12, 0), sp + Vector2(0, 12), sp + Vector2(-12, 0), sp + Vector2(0, -12)])
+			c.draw_polyline(pts, Ui.RED, 3.0)
+		if pr == aimed:
+			c.draw_arc(sp, 20.0, 0.0, TAU, 20, Ui.BONE if not pr.armed else Ui.AMBER, 2.0)
+
+
+## Story levels: quest log (top left) and the countdown (top centre).
+func _paint_story(c: CanvasItem, vs: Vector2, vit: Rect2, touch_mode: bool, screens_open: bool) -> void:
+	var st: Story = G.story
+	if st == null or screens_open:
+		return
+	var lines: Array = st.quest_lines()
+	if not lines.is_empty():
+		var qp := Vector2(16, (vit.end.y + 64.0) if touch_mode else 16.0)
+		var qw := 470.0
+		# wrap each objective to the panel width
+		var rows: Array = []
+		for q in lines:
+			var done: bool = q.done
+			var pre := "[X] " if done else ("> " if q.kind == "main" else "+ ")
+			var words: PackedStringArray = (pre + str(q.text)).split(" ")
+			var cur := ""
+			for wd in words:
+				if (cur + " " + wd).length() > 36 and cur != "":
+					rows.append([cur, q])
+					cur = "   " + wd
+				else:
+					cur = wd if cur == "" else cur + " " + wd
+			rows.append([cur, q])
+		var qh := 30.0 + rows.size() * 24.0
+		c.draw_rect(Rect2(qp, Vector2(qw, qh)), Color(0.02, 0.06, 0.07, 0.55))
+		c.draw_rect(Rect2(qp, Vector2(3, qh)), Color(Ui.AMBER, 0.9))
+		_txt(c, qp + Vector2(14, 20), "OBJECTIVES", Ui.XS, Color(Ui.AMBER, 0.9))
+		var y := qp.y + 44.0
+		for row in rows:
+			var q: Dictionary = row[1]
+			var done: bool = q.done
+			var a := clampf(5.0 - float(q.t), 0.0, 1.0) if done else 1.0
+			var col := Ui.MUTED if done else (Ui.BONE if q.kind == "main" else Ui.TEAL)
+			_txt(c, Vector2(qp.x + 14, y), str(row[0]), Ui.XS, Color(col, a))
+			y += 24.0
+	# where to go: a marker on the current objective, with the distance
+	if st.mark != Vector3.INF and G.alive_player():
+		var p: Player = G.player
+		var sc := hud_scale()
+		var d := p.global_position.distance_to(st.mark)
+		if d > 3.0:
+			var sp: Vector2
+			var behind := p.cam.is_position_behind(st.mark)
+			sp = p.cam.unproject_position(st.mark) / sc
+			if behind:
+				sp = Vector2(vs.x - sp.x, vs.y - 40.0)
+			sp = sp.clamp(Vector2(40, 90), vs - Vector2(40, 130))
+			var pts := PackedVector2Array([sp + Vector2(0, -10), sp + Vector2(8, 0), sp + Vector2(0, 10), sp + Vector2(-8, 0), sp + Vector2(0, -10)])
+			c.draw_polyline(pts, Color(Ui.AMBER, 0.85), 2.0)
+			_txt(c, sp + Vector2(-30, 28), "%d M" % int(d), Ui.XS, Color(Ui.AMBER, 0.85), HORIZONTAL_ALIGNMENT_CENTER, 60)
+	if st.countdown >= 0.0:
+		var secs := int(ceilf(st.countdown))
+		var tt := "%s  %d:%02d" % [st.countdown_label, secs / 60, secs % 60]
+		var tw := tt.length() * 24.0 + 40.0
+		var r := Rect2(Vector2(floorf((vs.x - tw) * 0.5), 74), Vector2(tw, 50))
+		c.draw_rect(r, Color(0.08, 0.04, 0.0, 0.7))
+		c.draw_rect(r, Color(Ui.AMBER, 0.8), false, 2.0)
+		var blink := secs <= 10 and int(Time.get_ticks_msec() / 300) % 2 == 0
+		_txt(c, r.position + Vector2(20, 36), tt, Ui.SM, Ui.RED if blink else Ui.AMBER)
 
 
 ## One chip per active mutation above the weapon panel: key, icon, name and

@@ -25,6 +25,8 @@ var touch_mode := false
 var god := false
 ## spectator levels: you watch (ghost mode), monsters and soldiers fight everywhere
 var spectator := false
+## story levels: the script / quest runner (null elsewhere)
+var story = null
 ## debug: fly through walls, unseen and untouchable, still able to use your
 ## weapons and the tether (for watching the enemies interact)
 var ghost := false:

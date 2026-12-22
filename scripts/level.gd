@@ -756,6 +756,19 @@ func _build_nav() -> void:
 							nav.connect_points(pa[0], pb[0])
 
 
+## Close / reopen a cell for navigation (rubble, cracked walls, locked doors).
+func set_blocked(c: Vector2i, b: bool) -> void:
+	for nd in nav_cells.get(c, []):
+		nav.set_point_disabled(int(nd[0]), b)
+
+
+func door_at(c: Vector2i) -> Door:
+	for d in doors:
+		if is_instance_valid(d) and world_to_cell(d.global_position) == c:
+			return d
+	return null
+
+
 func walkable(c: Vector2i) -> bool:
 	return in_bounds(c.x, c.y) and not is_solid(c.x, c.y)
 
@@ -969,7 +982,7 @@ func _parse_structures() -> void:
 	for u in def.get("units", []):
 		var p := cell_center(u[1], u[2]) + Vector3(0, float(u[3]) + 0.05, 0)
 		if u[0] in ["warden", "husk", "brute", "crawler", "shield", "marksman"]:
-			spawns.enemies.append([u[0], p])
+			spawns.enemies.append([u[0], p, str(u[4]) if u.size() > 4 else ""])
 		else:
 			spawns.pickups.append([u[0], p])
 

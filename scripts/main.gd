@@ -212,6 +212,7 @@ func _load_world(actors: bool, level_id := "ch1") -> void:
 			var en := Enemy.new()
 			world.add_child(en)
 			en.setup(e[0], e[1])
+			en.tag = e[2]
 		total_enemies = lvl.spawns.enemies.size()
 		var pl := Player.new()
 		world.add_child(pl)
@@ -223,6 +224,10 @@ func _load_world(actors: bool, level_id := "ch1") -> void:
 		G.ghost = G.spectator
 		if G.spectator:
 			world.add_child(ArenaDirector.new())
+		if level_def.has("story"):
+			var st := Story.new()
+			world.add_child(st)
+			st.setup(level_def.story)
 		hud = Hud.new()
 		hud.process_mode = Node.PROCESS_MODE_PAUSABLE
 		add_child(hud)
@@ -360,9 +365,11 @@ func explode(pos: Vector3, radius: float, dmg: float) -> void:
 		if prop:
 			var amt := dmg * (1.0 - d / radius)
 			# delayed so barrels chain-react in sequence
+			var pid := prop.get_instance_id()
 			get_tree().create_timer(randf_range(0.12, 0.3), false).timeout.connect(func():
-				if is_instance_valid(prop) and not prop.dead:
-					prop.take_damage(amt, prop.global_position, dir))
+				var pr2 = instance_from_id(pid)
+				if pr2 != null and is_instance_valid(pr2) and not pr2.dead:
+					pr2.take_damage(amt, pr2.global_position, dir))
 
 
 # ----------------------------------------------------------- game flow ----
@@ -415,6 +422,16 @@ func _save_checkpoint(pos: Vector3, yaw: float) -> void:
 	checkpoint.yaw = yaw
 	# Second Heart regrows at every checkpoint
 	p.second_heart_used = false
+
+
+## Story levels: save right here (the story's own checkpoints).
+func story_checkpoint() -> void:
+	if state != "play" or not G.alive_player():
+		return
+	_save_checkpoint(G.player.global_position, G.player.yaw)
+	G.sfx.play("checkpoint", null, -6.0, 0.0)
+	if hud:
+		hud.message("CHECKPOINT")
 
 
 func check_checkpoint(c: Vector2i) -> void:

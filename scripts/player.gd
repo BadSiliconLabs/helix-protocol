@@ -12,8 +12,18 @@ const WDEF := {
 		"spread": 0.085, "pellets": 9, "reload": 2.1, "kick": 0.08, "snd": "shotgun"},
 	"tether": {"name": "KINETIC TETHER", "dmg": 0.0, "rate": 0.55, "mag": -1, "max": 0,
 		"spread": 0.0, "pellets": 0, "reload": 0.0, "kick": 0.05, "snd": "tether_punt"},
+	# special tools for special jobs (story levels): they take the secondary slot
+	"cutter": {"name": "ARC CUTTER", "dmg": 0.0, "rate": 0.1, "mag": -1, "max": 0,
+		"spread": 0.0, "pellets": 0, "reload": 0.0, "kick": 0.0, "snd": "saw_cut"},
+	"detonator": {"name": "REMOTE DETONATOR", "dmg": 0.0, "rate": 0.4, "mag": -1, "max": 0,
+		"spread": 0.0, "pellets": 0, "reload": 0.0, "kick": 0.0, "snd": "click"},
 }
-const ORDER := ["pistol", "smg", "shotgun", "tether"]
+const ORDER := ["pistol", "smg", "shotgun", "tether", "cutter", "detonator"]
+const TOOLS := ["cutter", "detonator"]
+const CUTTER_RANGE := 2.8
+## the detonator marks the charge closest to where you point, within this cone
+const MARK_RANGE := 40.0
+const MARK_DOT := 0.93
 const TETHER_GRAB_RANGE := 12.0
 const TETHER_PUNT_RANGE := 7.0
 const TETHER_MAX_MASS := 90.0
@@ -47,7 +57,12 @@ var weapons := {}
 var cur := "pistol"
 ## the one gun you carry besides the tether ("" = none)
 var secondary := "pistol"
+var cut_fx_t := 0.0
+var cut_snd_t := 0.0
+var cut_dmg_t := 0.0
 const GUNS := ["pistol", "smg", "shotgun"]
+## what can go in the one secondary slot: a gun, or a special tool
+const SECONDARIES := ["pistol", "smg", "shotgun", "cutter", "detonator"]
 var fire_cd := 0.0
 var reloading := 0.0
 var switch_t := 0.0
@@ -103,9 +118,9 @@ const CHARGE_TIME := 0.7
 const BARRAGE_CD := 6.0
 const REPULSE_CD := 8.0
 ## small physics objects that fit in the inventory
-const STORABLE := {"can": "PAINT CAN", "block": "CINDER BLOCK", "pipe": "PIPE", "cardboard": "BOX", "saw": "SAWBLADE"}
+const STORABLE := {"can": "PAINT CAN", "block": "CINDER BLOCK", "pipe": "PIPE", "cardboard": "BOX", "saw": "SAWBLADE", "cell": "POWER CELL", "charge": "BREACH CHARGE"}
 const WEAPON_KINDS := ["pistol", "smg", "shotgun", "tether"]
-const SHORT := {"pistol": "P-9", "smg": "SMG", "shotgun": "BREACHER", "tether": "TETHER"}
+const SHORT := {"pistol": "P-9", "smg": "SMG", "shotgun": "BREACHER", "tether": "TETHER", "cutter": "CUTTER", "detonator": "REMOTE"}
 const LANCE_CD := 8.0
 const SLOW_CD := 25.0
 const SLOW_SECS := 7.0
@@ -402,6 +417,33 @@ func _build_vm() -> void:
 	_vm_grip_hand(g, Vector3.ZERO, 1.0)
 	_vm_grip_hand(g, Vector3(-0.062, 0.062, -0.155), -1.0, 0.15)
 	muzzles["tether"] = Vector3(0, 0.087, -0.27)
+	# ---- Arc Cutter: orange torch body, gas bottle, glowing nozzle
+	g = Node3D.new()
+	vm.add_child(g)
+	vm_guns["cutter"] = g
+	g.rotation = Vector3(-0.03, 0.06, 0)
+	var orange := Color(0.92, 0.5, 0.15)
+	_vp(g, Vector3(0.05, 0.12, 0.07), Vector3(0, -0.07, 0.05), poly, Vector3(0.25, 0, 0), false, "fabric")
+	_vp(g, Vector3(0.08, 0.09, 0.24), Vector3(0, 0.02, -0.06), orange, Vector3.ZERO, false, "armor")
+	_vp(g, Vector3(0.06, 0.06, 0.16), Vector3(0, 0.1, 0.02), Color(0.3, 0.55, 0.35), Vector3.ZERO, false, "armor")
+	_vp(g, Vector3(0.03, 0.03, 0.18), Vector3(0, 0.03, -0.26), dark)
+	_vp(g, Vector3(0.04, 0.04, 0.03), Vector3(0, 0.03, -0.35), black)
+	_vp(g, Vector3(0.022, 0.022, 0.02), Vector3(0, 0.03, -0.37), Color(1.2, 0.7, 0.3), Vector3.ZERO, true)
+	_vp(g, Vector3(0.09, 0.012, 0.012), Vector3(0, 0.07, -0.1), Color(1.0, 0.75, 0.2), Vector3.ZERO, true)
+	_vm_grip_hand(g, Vector3.ZERO, 1.0)
+	muzzles["cutter"] = Vector3(0, 0.03, -0.38)
+	# ---- Remote detonator: a chunky handset with an antenna and a red button
+	g = Node3D.new()
+	vm.add_child(g)
+	vm_guns["detonator"] = g
+	g.rotation = Vector3(0.25, 0.2, 0)
+	_vp(g, Vector3(0.07, 0.15, 0.05), Vector3(0, 0.04, -0.02), Color(0.32, 0.34, 0.3), Vector3.ZERO, false, "armor")
+	_vp(g, Vector3(0.05, 0.05, 0.01), Vector3(0, 0.07, -0.05), Color(0.1, 0.12, 0.1))
+	_vp(g, Vector3(0.03, 0.02, 0.03), Vector3(0, 0.12, -0.035), Color(1.2, 0.15, 0.1), Vector3.ZERO, true)
+	_vp(g, Vector3(0.01, 0.14, 0.01), Vector3(0.025, 0.18, -0.01), black)
+	_vp(g, Vector3(0.016, 0.016, 0.016), Vector3(0.025, 0.25, -0.01), Color(1.0, 0.8, 0.2), Vector3.ZERO, true)
+	_vm_grip_hand(g, Vector3(0, -0.04, 0.02), 1.0, 0.1)
+	muzzles["detonator"] = Vector3(0, 0.12, -0.04)
 	# muzzle points were given in each gun's grip space
 	for k in muzzles:
 		muzzles[k] = (vm_guns[k] as Node3D).transform * (muzzles[k] as Vector3)
@@ -655,6 +697,7 @@ func _weapons(dt: float) -> void:
 		_select("tether")
 	if Input.is_action_just_pressed("slot2") and secondary != "":
 		_select(secondary)
+
 	if wheel_dir != 0:
 		# the wheel cycles the orbit while the tether's power is in your hands
 		# (and there's something to cycle); otherwise it switches weapons
@@ -710,6 +753,20 @@ func _weapons(dt: float) -> void:
 		if Input.is_action_just_pressed("grab"):
 			want_reload = true
 		_tether(firing)
+		return
+	if cur == "cutter":
+		want_reload = false
+		_cutter(firing, dt)
+		return
+	if cur == "detonator":
+		var mark := want_reload or Input.is_action_just_pressed("grab")
+		want_reload = false
+		if mark:
+			_toggle_mark()
+		if firing and fire_cd <= 0.0:
+			fire_cd = 0.5
+			fire_latch = true
+			_detonate()
 		return
 	var w: Dictionary = weapons[cur]
 	var d: Dictionary = WDEF[cur]
@@ -795,6 +852,130 @@ func _fire(w: Dictionary, d: Dictionary) -> void:
 		var port := vm.transform * ((vm_guns[cur] as Node3D).transform * Vector3(0.03, 0.09, -0.04))
 		G.fx.shell(cam.global_transform * _vm_view(port),
 			cb.x * randf_range(1.6, 2.4) + cb.y * randf_range(1.2, 2.0) + velocity * 0.8)
+
+
+## Arc Cutter: a short hot beam. Cuts welds, burns whatever is in front.
+func _cutter(firing: bool, dt: float) -> void:
+	if not firing:
+		return
+	cut_fx_t -= dt
+	cut_snd_t -= dt
+	cut_dmg_t -= dt
+	var o := cam.global_position
+	var fwd := -cam.global_transform.basis.z
+	var q := PhysicsRayQueryParameters3D.create(o, o + fwd * CUTTER_RANGE, G.L_WORLD | G.L_ENEMY | G.L_PROP | G.L_DEBRIS)
+	q.exclude = [get_rid()]
+	var r := get_world_3d().direct_space_state.intersect_ray(q)
+	var end: Vector3 = r.position if not r.is_empty() else o + fwd * CUTTER_RANGE
+	var mz: Vector3 = cam.global_transform * _vm_view(vm.transform * (muzzles["cutter"] as Vector3))
+	G.fx.tracer(mz, end)
+	if cut_snd_t <= 0.0:
+		cut_snd_t = 0.16
+		G.sfx.play("saw_cut", end, -10.0, 0.15)
+	kick = 0.15
+	if r.is_empty():
+		return
+	var col = r.collider
+	if cut_fx_t <= 0.0:
+		cut_fx_t = 0.05
+		G.fx.sparks(end, r.normal, 3)
+	if col is Weld:
+		(col as Weld).cut(dt)
+	elif cut_dmg_t <= 0.0:
+		cut_dmg_t = 0.1
+		if col is Enemy:
+			(col as Enemy).take_damage(7.0, end, fwd)
+		elif col != null and col.has_method("take_damage"):
+			col.take_damage(4.0, end, fwd)
+
+
+## Remote detonator: the breach charge closest to where you point (in front
+## of you, within MARK_RANGE), or null.
+func aimed_charge() -> Prop:
+	var o := cam.global_position
+	var fwd := -cam.global_transform.basis.z
+	var best: Prop = null
+	var bd := MARK_DOT
+	for n in get_tree().get_nodes_in_group("charges"):
+		var pr := n as Prop
+		if pr == null or pr.dead or pr.held:
+			continue
+		var to := pr.global_position - o
+		var dist := to.length()
+		if dist > MARK_RANGE or dist < 0.2:
+			continue
+		var dot := fwd.dot(to / dist)
+		if dot > bd:
+			bd = dot
+			best = pr
+	return best
+
+
+## Right click: mark the charge you point at for detonation (again: disarm it).
+func _toggle_mark() -> void:
+	var c := aimed_charge()
+	if c == null:
+		G.sfx.play("tether_dry", null, -8.0, 0.0)
+		if G.hud:
+			G.hud.message("NO CHARGE THERE - POINT AT ONE")
+		return
+	c.armed = not c.armed
+	G.sfx.play("click" if c.armed else "switch", null, -2.0, 0.0)
+	var n := marked_count()
+	if G.hud:
+		G.hud.message(("CHARGE ARMED" if c.armed else "CHARGE DISARMED") + "  (%d ARMED)" % n)
+
+
+func marked_count() -> int:
+	var n := 0
+	for c in get_tree().get_nodes_in_group("charges"):
+		if c.armed and not c.dead:
+			n += 1
+	return n
+
+
+## Left click: every armed charge goes off.
+func _detonate() -> void:
+	var list: Array = []
+	for c in get_tree().get_nodes_in_group("charges"):
+		if c.armed and not c.dead:
+			list.append(c)
+	G.sfx.play("click", null, 0.0, 0.0)
+	if list.is_empty():
+		if G.hud:
+			G.hud.message("NOTHING ARMED - RIGHT CLICK A CHARGE TO ARM IT")
+		return
+	# a ripple of blasts, not one bang
+	for i in list.size():
+		var cid: int = (list[i] as Prop).get_instance_id()
+		get_tree().create_timer(0.08 * i, false).timeout.connect(func():
+			var c = instance_from_id(cid)
+			if c != null and is_instance_valid(c) and not c.dead:
+				c.detonate())
+
+
+## Story rewards / tools.
+func give_item(what: String) -> void:
+	var parts := what.split(":")
+	var k := parts[0]
+	var n := int(parts[1]) if parts.size() > 1 else 0
+	match k:
+		"cutter", "detonator", "pistol", "smg", "shotgun":
+			# one secondary slot: whatever you carried drops at your feet
+			if secondary != k:
+				swap_gun(k)
+		"genes":
+			genes += maxi(n, 1)
+			_picked("+%d GENE SAMPLES" % maxi(n, 1), "armor")
+		"heal":
+			health = 100.0
+			armor = max_armor
+			_picked("FULLY PATCHED UP", "armor")
+		"armor":
+			armor = max_armor
+			_picked("SUIT FULLY CHARGED", "armor")
+		_:
+			try_pickup(k)
 
 
 func _throw() -> void:
@@ -1608,15 +1789,26 @@ func try_pickup(kind: String) -> bool:
 		"gene":
 			genes += 1
 			_picked("+1 GENE SAMPLE  (%d)" % genes, "armor")
+		"medcase":
+			if G.story:
+				G.story.items["medcase"] = int(G.story.items.get("medcase", 0)) + 1
+				G.story.check_t = 0.0
+				_picked("MEDICAL SUPPLIES  (%d)" % int(G.story.items.medcase), "armor")
+			else:
+				health = minf(100.0, health + 25.0)
+				_picked("+25 HEALTH", "pickup")
+
 		"grenade":
 			if grenades >= MAX_GRENADES:
 				return false
 			grenades = mini(MAX_GRENADES, grenades + 2)
 			_picked("+2 GRENADES", "pickup")
-		"pistol", "smg", "shotgun", "tether":
+		"pistol", "smg", "shotgun", "tether", "cutter", "detonator":
 			var w: Dictionary = weapons[kind]
 			var d: Dictionary = WDEF[kind]
 			if kind == "tether":
+				return false
+			if kind == secondary and TOOLS.has(kind):
 				return false
 			if kind == secondary:
 				if w.reserve >= d.max:
@@ -1648,7 +1840,7 @@ func swap_gun(kind: String) -> void:
 	if was_out or cur != "tether":
 		cur = ""
 		_select(kind)
-	_picked("SWAPPED %s FOR %s" % [WDEF[old].name if old != "" else "NOTHING", WDEF[kind].name], "switch")
+	_picked("TOOK THE " + WDEF[kind].name + (("  (DROPPED " + SHORT[old] + ")") if old != "" else ""), "switch")
 
 
 func _give_weapon(kind: String) -> void:
@@ -1666,7 +1858,21 @@ func _context() -> void:
 	context = ""
 	context_target = null
 	var me := global_position
+	var look := -cam.global_transform.basis.z
+	var best_d := 2.6
+	for it in get_tree().get_nodes_in_group("interact"):
+		if not it.can_interact():
+			continue
+		var ip: Vector3 = (it as Node3D).global_position + Vector3(0, 1.0, 0)
+		var dv := ip - cam.global_position
+		var dd := Vector2(dv.x, dv.z).length()
+		if dd < best_d and absf(dv.y) < 2.0 and look.dot(dv.normalized()) > 0.55:
+			best_d = dd
+			context = "interact"
+			context_target = it
 	for st in get_tree().get_nodes_in_group("helix_station"):
+		if context != "":
+			break
 		var sp: Vector3 = st.global_position
 		if Vector2(sp.x - me.x, sp.z - me.z).length() < 2.4:
 			context = "helix"
@@ -1674,7 +1880,7 @@ func _context() -> void:
 			break
 	if context == "":
 		for pk in get_tree().get_nodes_in_group("pickups"):
-			if not GUNS.has(pk.kind) or pk.kind == secondary or pk.delay > 0.0:
+			if not SECONDARIES.has(pk.kind) or pk.kind == secondary or pk.delay > 0.0:
 				continue
 			var pp: Vector3 = pk.global_position
 			if Vector2(pp.x - me.x, pp.z - me.z).length() < 1.5 and absf(pp.y - me.y) < 1.6:
@@ -1697,6 +1903,9 @@ func _context() -> void:
 					context_target = sp
 	var use := want_use or Input.is_action_just_pressed("use")
 	want_use = false
+	if use and context == "" and G.story and G.story.busy:
+		G.story.skip_line()
+		return
 	if not use or context == "":
 		return
 	var what := context
@@ -1705,6 +1914,9 @@ func _context() -> void:
 	context = ""
 	context_target = null
 	match what:
+		"interact":
+			if is_instance_valid(target):
+				target.interact()
 		"helix":
 			if G.hud:
 				G.hud.open_helix(target)
@@ -1758,12 +1970,14 @@ func capture_state() -> Dictionary:
 			held.append((b as Prop).kind + (b as Prop).store_tag())
 	return {"health": health, "armor": armor, "weapons": weapons.duplicate(true), "cur": cur,
 		"grenades": grenades, "orbit": held, "genes": genes, "secondary": secondary,
+
 		"mutations": mutations.duplicate()}
 
 
 func restore_state(s: Dictionary) -> void:
 	weapons = (s.weapons as Dictionary).duplicate(true)
 	secondary = str(s.get("secondary", "pistol"))
+
 	mutations = (s.mutations as Dictionary).duplicate()
 	genes = s.genes
 	grenades = s.grenades

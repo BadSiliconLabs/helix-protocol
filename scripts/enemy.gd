@@ -110,6 +110,8 @@ var has_shield := false
 var shield_node: Node3D
 var pins_taken := 0
 var throw_t := 0.0
+## story levels: which scripted group this one belongs to
+var tag := ""
 ## walking into something and not moving: kick it aside / step around it
 var stuck_t := 0.0
 var sidestep_t := 0.0

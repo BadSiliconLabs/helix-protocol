@@ -53,6 +53,20 @@ func setup(k: String, pos: Vector3) -> void:
 			_p(Vector3(0.08, 0.1, 0.5), Vector3.ZERO, Color(0.15, 0.15, 0.16))
 			_p(Vector3(0.05, 0.2, 0.07), Vector3(0, -0.12, 0.02), Color(0.12, 0.12, 0.12))
 			_g(Vector3(0.09, 0.02, 0.2), Vector3(0, 0.06, -0.05), Color(0.3, 1.0, 0.8))
+		"medcase":
+			_p(Vector3(0.46, 0.3, 0.2), Vector3.ZERO, Color(0.92, 0.92, 0.9))
+			_g(Vector3(0.22, 0.06, 0.21), Vector3(0, 0, 0), Color(1.0, 0.25, 0.2))
+			_g(Vector3(0.06, 0.2, 0.21), Vector3(0, 0, 0), Color(1.0, 0.25, 0.2))
+			_p(Vector3(0.16, 0.05, 0.04), Vector3(0, 0.17, 0), Color(0.3, 0.3, 0.3))
+		"detonator":
+			_p(Vector3(0.12, 0.26, 0.08), Vector3.ZERO, Color(0.32, 0.34, 0.3))
+			_g(Vector3(0.06, 0.04, 0.05), Vector3(0, 0.08, -0.03), Color(1.0, 0.15, 0.1))
+			_p(Vector3(0.02, 0.22, 0.02), Vector3(0.04, 0.22, 0), Color(0.1, 0.1, 0.1))
+		"cutter":
+			_p(Vector3(0.1, 0.12, 0.34), Vector3.ZERO, Color(0.85, 0.5, 0.15))
+			_p(Vector3(0.05, 0.05, 0.18), Vector3(0, 0, -0.24), Color(0.3, 0.3, 0.32))
+			_g(Vector3(0.04, 0.04, 0.04), Vector3(0, 0, -0.34), Color(1.0, 0.6, 0.2))
+			_p(Vector3(0.05, 0.12, 0.06), Vector3(0, -0.1, 0.08), Color(0.2, 0.2, 0.22))
 		"shotgun":
 			_p(Vector3(0.07, 0.07, 0.8), Vector3(0, 0.02, -0.1), Color(0.16, 0.16, 0.17))
 			_p(Vector3(0.08, 0.1, 0.3), Vector3(0, -0.02, 0.3), Color(0.38, 0.24, 0.13))

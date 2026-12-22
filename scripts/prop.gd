@@ -20,6 +20,10 @@ const KINDS := {
 		"tex": "paintcan", "tint": Color(1, 1, 1), "mat": "metal"},
 	"pipe": {"shape": "box", "size": Vector3(0.1, 0.1, 1.8), "mass": 7.0, "hp": -1.0,
 		"tex": "gunmetal", "tint": Color(0.75, 0.7, 0.62), "mat": "metal"},
+	"charge": {"shape": "box", "size": Vector3(0.38, 0.26, 0.14), "mass": 4.0, "hp": -1.0,
+		"tex": "fabric", "tint": Color(0.5, 0.48, 0.3), "mat": "soft"},
+	"cell": {"shape": "box", "size": Vector3(0.34, 0.62, 0.34), "mass": 12.0, "hp": -1.0,
+		"tex": "metal", "tint": Color(0.75, 0.78, 0.82), "mat": "metal"},
 	"cabinet": {"shape": "box", "size": Vector3(0.5, 1.3, 0.6), "mass": 55.0, "hp": -1.0,
 		"tex": "cabinet", "tint": Color(1, 1, 1), "mat": "metal"},
 	"saw": {"shape": "saw", "r": 0.36, "h": 0.05, "mass": 6.0, "hp": -1.0,
@@ -54,6 +58,12 @@ var trail_t := 0.0
 ## thrown by a Brute: it hurts the player on impact
 var hostile_t := 0.0
 var spear_vel := Vector3.ZERO
+var spawn_pos := Vector3.ZERO
+## breach charges: armed by the remote detonator; where the first ones lay
+var armed := false
+var lamp: MeshInstance3D
+var lamp_t := 0.0
+static var charge_homes: Array = []
 ## flying point-first on its own (blast, fall, a Brute's throw), not tether-launched
 var natural := false
 ## any pipe this fast, travelling end first, is a spear
@@ -206,6 +216,32 @@ func setup(k: String, pos: Vector3) -> void:
 			add_child(pm_i)
 			bottom = c.y - lo.y
 			radius = (hi - lo).length() * 0.5
+	if k == "charge":
+		add_to_group("charges")
+		lamp = MeshInstance3D.new()
+		lamp.mesh = TexGen.bevel_box(Vector3(0.07, 0.05, 0.05), 0.005, 4.0)
+		lamp.material_override = TexGen.glow_mat(Color(0.3, 1.0, 0.4))
+		lamp.position = Vector3(0.12, 0.15, 0)
+		add_child(lamp)
+		var strap := MeshInstance3D.new()
+		strap.mesh = TexGen.bevel_box(Vector3(0.4, 0.05, 0.16), 0.005, 4.0)
+		strap.material_override = TexGen.lit_mat("gunmetal", Color(0.15, 0.15, 0.15))
+		add_child(strap)
+	if k == "cell":
+		# a power cell: glowing core bands, terminals on top
+		var gm := TexGen.glow_mat(Color(0.35, 1.0, 0.7))
+		for gy in [-0.16, 0.0, 0.16]:
+			var band := MeshInstance3D.new()
+			band.mesh = TexGen.bevel_box(Vector3(0.36, 0.04, 0.36), 0.005, 4.0)
+			band.material_override = gm
+			band.position.y = gy
+			add_child(band)
+		for tx in [-0.08, 0.08]:
+			var term := MeshInstance3D.new()
+			term.mesh = TexGen.bevel_box(Vector3(0.06, 0.06, 0.06), 0.01, 4.0)
+			term.material_override = TexGen.lit_mat("gunmetal", Color(0.8, 0.6, 0.3))
+			term.position = Vector3(tx, 0.34, 0)
+			add_child(term)
 	if k == "cabinet":
 		# drawer handles
 		var hm := TexGen.lit_mat("gunmetal", Color(0.75, 0.76, 0.78))
@@ -216,6 +252,7 @@ func setup(k: String, pos: Vector3) -> void:
 			hd.position = Vector3(0, dy, -0.31)
 			add_child(hd)
 	position = pos + Vector3(randf_range(-0.35, 0.35), bottom + 0.02, randf_range(-0.35, 0.35))
+	spawn_pos = position
 	rotation.y = randf() * TAU if k != "crate" else randf_range(-0.4, 0.4)
 	if is_saw and randf() < 0.4:
 		# some blades lean against things / stand on edge
@@ -299,6 +336,8 @@ func _physics_process(dt: float) -> void:
 	snd_cd -= dt
 	if kind == "pipe":
 		_spear_update(dt)
+	elif kind == "charge":
+		_charge_lamp(dt)
 	hostile_t = maxf(0.0, hostile_t - dt)
 	if trail_t > 0.0:
 		trail_t -= dt
@@ -322,7 +361,12 @@ func _physics_process(dt: float) -> void:
 		lt = 0.3
 		_relight()
 	if global_position.y < -5.0:
-		queue_free()
+		if kind == "cell":
+			# a quest item: comes back where it was first found
+			global_position = spawn_pos + Vector3(0, 0.5, 0)
+			linear_velocity = Vector3.ZERO
+		else:
+			queue_free()
 
 
 ## A fast blade slices through any enemy (or ragdoll limb) it passes.
@@ -376,6 +420,13 @@ func _on_body_entered(body: Node) -> void:
 		return
 	if spear_t > 0.0 and not held and _spear_hit(body):
 		return
+	# a thrown breach charge sticks to whatever it hits hard enough
+	if kind == "charge" and not held and last_speed > 5.0 and body is StaticBody3D and not (body is Door):
+		set_deferred("freeze", true)
+		linear_velocity = Vector3.ZERO
+		angular_velocity = Vector3.ZERO
+		G.sfx.play("thud_soft", global_position, 2.0, 0.1)
+		return
 	if hostile_t > 0.0 and body is Player and last_speed > 6.0:
 		hostile_t = 0.0
 		(body as Player).take_damage(clampf(mass * last_speed * 0.12, 10.0, 38.0), global_position)
@@ -421,6 +472,40 @@ func _on_body_entered(body: Node) -> void:
 		if def.get("breaks", false) or def.get("explodes", false):
 			var push := linear_velocity if last_speed >= other_speed else (body as RigidBody3D).linear_velocity
 			take_damage(impact * 2.5, global_position, push.normalized())
+
+
+func _charge_lamp(dt: float) -> void:
+	lamp_t += dt
+	if armed:
+		lamp.material_override = TexGen.glow_mat(Color(1.0, 0.15, 0.1))
+		lamp.visible = fmod(lamp_t, 0.5) < 0.3
+	else:
+		lamp.material_override = TexGen.glow_mat(Color(0.3, 1.0, 0.4))
+		lamp.visible = true
+
+
+## Breach charge: boom. Cracked walls close by give way.
+func detonate() -> void:
+	if dead:
+		return
+	dead = true
+	var p := global_position
+	remove_from_group("charges")
+	G.main.explode(p, 4.5, 85.0)
+	for bw in get_tree().get_nodes_in_group("breakwalls"):
+		if is_instance_valid(bw) and Vector2(bw.global_position.x - p.x, bw.global_position.z - p.z).length() < 3.4:
+			bw.breach()
+	# never run out while a cracked wall still stands: spares turn up where the first ones were
+	var walls := get_tree().get_nodes_in_group("breakwalls").filter(func(b): return is_instance_valid(b) and b.kind == "cracked" and not b.is_queued_for_deletion())
+	if not walls.is_empty() and get_tree().get_nodes_in_group("charges").is_empty():
+		for h in charge_homes:
+			var np := Prop.new()
+			G.main.world.add_child(np)
+			np.setup("charge", h)
+			np.global_position = h + Vector3(0, 0.3, 0)
+		if G.hud and not charge_homes.is_empty():
+			G.hud.message("MORE CHARGES WHERE YOU FOUND THE FIRST ONES")
+	queue_free()
 
 
 func take_damage(dmg: float, pos: Vector3, dir: Vector3) -> void:

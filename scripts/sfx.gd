@@ -490,3 +490,5 @@ func _gen() -> void:
 	streams["slowmo_in"] = _wav(_sweep(600.0, 90.0, 0.6, 0.45, false))
 	streams["slowmo_out"] = _wav(_sweep(90.0, 600.0, 0.4, 0.35, false))
 	streams["ambient"] = _drone()
+	streams["alarm"] = _wav(_beep([880.0, 620.0, 880.0, 620.0, 880.0, 620.0], 0.2))
+	streams["rumble"] = _wav(_shot(2.2, 380.0, 55.0, 28.0, 1.0, 1.2, 1.0))
