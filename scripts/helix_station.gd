@@ -18,6 +18,7 @@ func setup(pos: Vector3, is_free: bool) -> void:
 	collision_layer = G.L_WORLD
 	collision_mask = 0
 	add_to_group("helix_station")
+	add_to_group("fixtures")
 	amb = G.level.sample_light(pos) * 1.4 + Color(0.15, 0.15, 0.15)
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
@@ -64,7 +65,7 @@ func setup(pos: Vector3, is_free: bool) -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = (strands[k] as SurfaceTool).commit()
 		mi.material_override = TexGen.glow_mat(cols[k])
-		mi.visibility_range_end = 35.0
+		mi.visibility_range_end = 80.0
 		helix.add_child(mi)
 	var label := Label3D.new()
 	label.font = Ui.font()
@@ -97,7 +98,7 @@ func _box(size: Vector3, pos: Vector3, col: Color) -> void:
 	mi.mesh = TexGen.bevel_box(size, 0.03, 2.0)
 	mi.material_override = TexGen.lit_mat("metal", col, amb)
 	mi.position = pos
-	mi.visibility_range_end = 45.0
+	mi.visibility_range_end = 90.0
 	add_child(mi)
 
 

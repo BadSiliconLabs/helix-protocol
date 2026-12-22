@@ -77,6 +77,9 @@ var pin_limb := ""
 var rip_t := 0.0
 var pin_loose_t := 0.0
 var pin_settled := false
+## more spears through other limbs: [spear, limb]
+var extra_pins: Array = []
+var settle_t := 0.0
 # humans: wounded
 var conscious := true
 var faint_t := 0.0
@@ -193,7 +196,7 @@ func _part(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vecto
 	mi.set_meta("col", col)
 	# draw distance: small details first (lots of parts = lots of draw calls on phones)
 	var vol := size.x * size.y * size.z
-	mi.visibility_range_end = 34.0 if vol > 0.004 else 16.0
+	mi.visibility_range_end = 80.0 if vol > 0.004 else 40.0
 	# only the big pieces cast shadows (each caster is a draw per shadowed lamp)
 	if vol < 0.012:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -211,7 +214,7 @@ func _glow(parent: Node3D, size: Vector3, pos: Vector3, col: Color, bone := "hea
 	mi.mesh = TexGen.bevel_box(size, 0.004, 5.0)
 	mi.set_meta("glow", col)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.visibility_range_end = 30.0
+	mi.visibility_range_end = 70.0
 	mi.position = pos
 	parent.add_child(mi)
 	parts.append([mi, bone, null])
@@ -252,13 +255,13 @@ func _merge_parts() -> void:
 			gm.vertex_color_use_as_albedo = true
 			out.material_override = gm
 			out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			out.visibility_range_end = 30.0
+			out.visibility_range_end = 70.0
 		else:
 			var m := TexGen.lit_mat(str(first.get_meta("tex")), Color.WHITE)
 			m.set_shader_parameter("vshade", 1.0)
 			out.material_override = m
 			mats.append([m, Color.WHITE])
-			out.visibility_range_end = 34.0
+			out.visibility_range_end = 90.0
 			if vol < 0.012:
 				out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(out)
@@ -667,11 +670,15 @@ func _sense() -> void:
 	var cands: Array = []
 	if G.alive_player() and not G.ghost:
 		cands.append(G.player)
+	# monsters and humans only start fighting each other near the player
+	# (so you see it happen, instead of walking into rooms full of corpses);
+	# a fight that has started carries on
+	var bubble := G.player != null and is_instance_valid(G.player) and global_position.distance_to(G.player.global_position) < 32.0
 	for e in G.enemies:
 		if e == self or not is_instance_valid(e) or not e.alive:
 			continue
 		# monsters go for humans; humans shoot monsters
-		if e.kind != kind and global_position.distance_to(e.global_position) < 30.0:
+		if e.kind != kind and global_position.distance_to(e.global_position) < 30.0 and (bubble or mem.has(e)):
 			cands.append(e)
 	var best: Node3D = null
 	var bscore := INF
@@ -730,6 +737,9 @@ func _physics_process(dt: float) -> void:
 		return
 	time += dt
 	if not G.alive_player() or G.ai_off:
+		if state == "pinned":
+			_pin_follow(dt)
+			return
 		velocity = Vector3(0, velocity.y - 15.0 * dt, 0)
 		if state == "normal":
 			move_and_slide()
@@ -1101,6 +1111,8 @@ func saw_hit(pos: Vector3, dir: Vector3, speed: float) -> void:
 
 func sever(limb: String, dir: Vector3, speed: float) -> void:
 	lost[limb] = true
+	if state == "pinned":
+		_release_limb_pin(limb)
 	var bones: Array = (BONES_OF[limb] as Array).duplicate()
 	if limb == "arm_r" and kind == "warden":
 		bones.append("gun")
@@ -1278,6 +1290,7 @@ func pin_to(spear: Prop, at: Vector3, limb: String) -> void:
 	state = "pinned"
 	pin_loose_t = 0.0
 	pin_settled = false
+	settle_t = 0.0
 	pin_spear = spear
 	pin_limb = limb
 	pin_local = spear.global_transform.affine_inverse() * global_position
@@ -1310,6 +1323,14 @@ func pin_to(spear: Prop, at: Vector3, limb: String) -> void:
 func unpin(by_helper := false) -> void:
 	if state != "pinned":
 		return
+	for ep in extra_pins:
+		var sp = ep[0]
+		if is_instance_valid(sp):
+			sp.remove_collision_exception_with(self)
+			if by_helper:
+				sp.freeze = false
+				sp.sleeping = false
+	extra_pins.clear()
 	if is_instance_valid(pin_spear):
 		pin_spear.pinned_enemy = null
 		pin_spear.remove_collision_exception_with(self)
@@ -1320,8 +1341,9 @@ func unpin(by_helper := false) -> void:
 			pin_spear.linear_velocity = Vector3(randf_range(-1, 1), 1.5, randf_range(-1, 1))
 	pin_spear = null
 	collision_mask = G.L_WORLD | G.L_PROP | G.L_ENEMY
-	# back on the floor
-	global_position.y = maxf(0.0, global_position.y - 0.0)
+	global_position.y = maxf(0.0, global_position.y)
+	_unstick()
+	_find_free_spot()
 	if kind == "warden":
 		if by_helper and conscious:
 			state = "normal"
@@ -1334,17 +1356,30 @@ func unpin(by_helper := false) -> void:
 		state = "normal"
 
 
-func _pinned_tick(dt: float) -> void:
+## Ride the spear (physics only: runs even with the AI switched off).
+## Returns false if we came off it.
+func _pin_follow(dt: float) -> bool:
 	# the spear came loose: grabbed, or it stopped without sticking in anything
 	# (give it a moment: sticking into a wall is applied a frame later)
 	var loose := is_instance_valid(pin_spear) and not pin_spear.freeze and pin_spear.spear_t <= 0.0 and pin_spear.linear_velocity.length() < 1.5
 	pin_loose_t = pin_loose_t + dt if loose else 0.0
 	if not is_instance_valid(pin_spear) or pin_spear.held or pin_loose_t > 0.25:
 		unpin(false)
-		return
-	if pin_spear.freeze and not pin_settled:
-		_settle_on_wall()
+		return false
 	global_position = pin_spear.global_transform * pin_local
+	global_position.y = maxf(global_position.y, 0.0)
+	# once the spear has stuck, settle against the surface for a few frames
+	# (the spear's own last nudge into the wall lands a frame later)
+	if pin_spear.freeze:
+		settle_t += dt
+		if settle_t < 0.3:
+			_settle_on_wall()
+	return true
+
+
+func _pinned_tick(dt: float) -> void:
+	if not _pin_follow(dt):
+		return
 	velocity = Vector3.ZERO
 	var t = threat
 	if kind == "husk":
@@ -1440,9 +1475,116 @@ func _settle_on_wall() -> void:
 		# nailed to the floor: just keep them above it
 		global_position.y = maxf(global_position.y, 0.0)
 	else:
-		var want := wall - flat.normalized() * 0.42
+		# hang off the wall along its surface normal (not the spear's angle)
+		var nrm: Vector3 = r.normal
+		nrm.y = 0.0
+		if nrm.length() < 0.3:
+			nrm = -flat
+		var want := wall + nrm.normalized() * 0.46
 		global_position = Vector3(want.x, global_position.y, want.z)
+	global_position.y = maxf(global_position.y, 0.0)
+	_unstick()
 	pin_local = pin_spear.global_transform.affine_inverse() * global_position
+
+
+## Another spear through a limb of an already pinned body.
+func add_pin(spear: Prop, limb: String) -> void:
+	extra_pins.append([spear, limb])
+	spear.add_collision_exception_with(self)
+	if kind == "husk":
+		# a spear through the body: no tearing loose any more
+		if limb == "":
+			rip_t = INF
+	else:
+		say("pinned")
+
+
+## A limb holding a spear was cut off: that spear lets go. With nothing
+## else holding the body, it drops free.
+func _release_limb_pin(limb: String) -> void:
+	for ep in extra_pins.duplicate():
+		if ep[1] == limb:
+			extra_pins.erase(ep)
+			if is_instance_valid(ep[0]):
+				ep[0].remove_collision_exception_with(self)
+	if limb != pin_limb:
+		return
+	# the main spear was through that limb: hand over to another, or drop
+	var nxt = null
+	for ep in extra_pins:
+		if is_instance_valid(ep[0]):
+			nxt = ep
+			break
+	if nxt == null:
+		unpin(false)
+		return
+	extra_pins.erase(nxt)
+	if is_instance_valid(pin_spear):
+		pin_spear.pinned_enemy = null
+		pin_spear.remove_collision_exception_with(self)
+	pin_spear = nxt[0]
+	pin_limb = nxt[1]
+	pin_spear.pinned_enemy = self
+	pin_local = pin_spear.global_transform.affine_inverse() * global_position
+
+
+## Push the body out of any wall it overlaps (the physics engine's own
+## depenetration), and if its centre is still inside a wall cell, move it to
+## the nearest open cell.
+func _unstick() -> void:
+	# walls take priority: overlapping a console or a sequencer is acceptable,
+	# being squeezed into a wall by one is not
+	var fixtures := get_tree().get_nodes_in_group("fixtures")
+	for f in fixtures:
+		add_collision_exception_with(f)
+	var m := collision_mask
+	collision_mask = G.L_WORLD
+	for i in 6:
+		move_and_collide(Vector3.ZERO, false, 0.02, true)
+	collision_mask = m
+	for f in fixtures:
+		remove_collision_exception_with(f)
+	var c: Vector2i = G.level.world_to_cell(global_position)
+	if not G.level.walkable(c):
+		var n: Vector2i = G.level._nearest_walkable(c)
+		var p: Vector3 = G.level.cell_center(n.x, n.y)
+		# step out toward the open cell, keeping close to the wall
+		var out := Vector3(p.x - global_position.x, 0, p.z - global_position.z)
+		global_position += out.normalized() * minf(out.length(), maxf(0.5, out.length() - 0.8))
+		collision_mask = G.L_WORLD
+		for i in 4:
+			move_and_collide(Vector3.ZERO, false, 0.02, true)
+		collision_mask = m
+
+
+func _overlaps_at(p: Vector3) -> bool:
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.36 * maxf(bs, 1.0)
+	cap.height = 1.7 * bs
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap
+	q.transform = Transform3D(Basis(), p + Vector3(0, 0.15 + cap.height * 0.5, 0))
+	q.collision_mask = G.L_WORLD
+	q.exclude = [get_rid()]
+	return not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+
+## Coming off a spear wedged between a wall and something solid: step to
+## the nearest spot where the body actually fits.
+func _find_free_spot() -> void:
+	var here := global_position
+	if not _overlaps_at(here):
+		return
+	for r in [0.5, 0.9, 1.3, 1.8, 2.4]:
+		for k in 12:
+			var a := TAU * k / 12.0
+			var p: Vector3 = here + Vector3(cos(a), 0, sin(a)) * float(r)
+			if not G.level.walkable(G.level.world_to_cell(p)) or _overlaps_at(p):
+				continue
+			if not G.level._sees(here + Vector3(0, 0.6, 0), p + Vector3(0, 0.6, 0)):
+				continue
+			global_position = p
+			return
 
 
 ## A pinned monster tears the pinned limb off and is free (lunging at
@@ -1453,9 +1595,12 @@ func _tear_free(dir: Vector3, prey) -> void:
 	G.fx.blood(global_position + Vector3(0, 1.0, 0), dir, true)
 	G.sfx.play("husk_alert", global_position + Vector3(0, 1.4, 0), 4.0, 0.0)
 	model.position = Vector3.ZERO
-	unpin(false)
 	if hp <= 0.0:
 		_die(dir, 30.0)
+		return
+	if state == "pinned":
+		# another spear still holds it: work on that one next
+		rip_t = _rip_time() if pin_limb != "" else INF
 		return
 	if prey != null and is_instance_valid(prey):
 		velocity = Vector3(dir.x, 0, dir.z) * 8.0 + Vector3(0, 3.0, 0)
@@ -1535,6 +1680,7 @@ func end_drag() -> void:
 	state = "downed"
 	dragger = null
 	collision_mask = G.L_WORLD | G.L_PROP | G.L_ENEMY
+	_unstick()
 	# safe behind cover, they last a lot longer
 	bleedout_t += 30.0
 
@@ -1546,7 +1692,10 @@ func _dragged_tick(dt: float) -> void:
 	var back := dragger.model.global_transform.basis.z
 	back.y = 0.0
 	var want := dragger.global_position + back.normalized() * 0.9
-	global_position = global_position.lerp(Vector3(want.x, global_position.y, want.z), minf(1.0, dt * 8.0))
+	var nxt := global_position.lerp(Vector3(want.x, global_position.y, want.z), minf(1.0, dt * 8.0))
+	# (the dragger turning by a wall must not shove the body into it)
+	if G.level.walkable(G.level.world_to_cell(nxt)) and G.level._sees(dragger.global_position + Vector3(0, 0.5, 0), nxt + Vector3(0, 0.5, 0)):
+		global_position = nxt
 	model.rotation.y = dragger.model.rotation.y
 	bleedout_t -= dt * 0.5
 	if bleedout_t <= 0.0:

@@ -198,7 +198,7 @@ func setup(k: String, pos: Vector3) -> void:
 			var pm_i := MeshInstance3D.new()
 			pm_i.mesh = st.commit()
 			pm_i.material_override = mat
-			pm_i.visibility_range_end = 40.0
+			pm_i.visibility_range_end = 80.0
 			add_child(pm_i)
 			bottom = c.y - lo.y
 			radius = (hi - lo).length() * 0.5
@@ -245,7 +245,7 @@ func _add_box(s: Vector3, off: Vector3) -> void:
 		mi.mesh = TexGen.bevel_box(s, minf(0.035, minf(s.x, minf(s.y, s.z)) * 0.25), 2.0)
 	mi.material_override = mat
 	mi.position = off
-	mi.visibility_range_end = 40.0
+	mi.visibility_range_end = 80.0
 	add_child(mi)
 
 
@@ -598,7 +598,22 @@ func _spear_hit(body: Node) -> bool:
 	var tip := global_position + dir * 0.9
 	if body is Enemy:
 		var e: Enemy = body
-		if not e.alive or e.state == "pinned":
+		if not e.alive:
+			return true
+		if e.state == "pinned":
+			# already on a spear: this one hurts, and pins another limb
+			if pinned_enemy == e or e.extra_pins.any(func(ep): return ep[0] == self):
+				return true
+			var lb := e.limb_at(tip)
+			var was2 := e.alive
+			e.take_damage(999.0 if lb == "head" else 25.0, tip, dir)
+			G.fx.blood(tip, -dir, e.kind == "husk")
+			G.sfx.play("gib", tip, 0.0, 0.1)
+			if e.alive:
+				e.add_pin(self, lb)
+			elif was2:
+				_kill_juice(0.09)
+			linear_velocity = spear_vel * 0.85
 			return true
 		if e.shield_blocks(tip, dir):
 			# glances off the shield

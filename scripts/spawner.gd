@@ -16,6 +16,7 @@ var amb := Color(0.6, 0.6, 0.6)
 
 func setup(t: String, cell_center: Vector3, dir: Vector2i) -> void:
 	thing = t
+	add_to_group("fixtures")
 	facing = Vector3(dir.x, 0, dir.y).normalized()
 	collision_layer = G.L_WORLD
 	collision_mask = 0

@@ -101,7 +101,7 @@ func _setup_env() -> void:
 	env.background_color = Color(0.05, 0.055, 0.06)
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.13, 0.14, 0.15)
-	env.fog_density = 0.018
+	env.fog_density = 0.011
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	# bloom on glowing things (lamps, visors, helix, beams)
 	env.glow_enabled = true
@@ -648,7 +648,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 2.7", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 2.7.1", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()

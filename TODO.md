@@ -13,6 +13,13 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Visual pass on new poses (crouch, writhing, dragging, pinned) in screenshots
 - [ ] Play-test on a device (not possible from here)
 
+## Done (v2.7.1)
+- [x] Fix: pinned enemies getting stuck inside walls: bodies settle against the wall surface (its normal, re-settled for 0.3 s after the spear sticks), the physics engine pushes them out of overlaps, walls take priority over fixtures, a freed body steps to the nearest spot where it fits, dragged bodies never enter walls, pinned bodies never go under the floor; stress test with 12 angles / corners / floor (tests/pin_stress)
+- [x] Pinned enemies take damage from other spears and thrown things; a second spear pins another limb; sawing off a pinned limb releases that spear (and frees the body if nothing else holds it); monsters must tear each pinned limb loose; a spear through the body stops them (tests/multipin)
+- [x] Fix: "ENEMY AI OFF" froze pinned bodies in mid-air
+- [x] Draw distance about doubled for enemies, props, pickups and stations; lighter fog
+- [x] Monsters and humans only start fighting each other within ~32 m of the player, so rooms aren't full of corpses when you arrive (started fights continue)
+
 ## Done (v2.7)
 - [x] **New enemy types** (each also rolls its own personality):
   - [x] Monster *Brute*: 1.45x size, ~260 HP, ploughs through crates, rips props off the floor and hurls them at you, shrugs off the first spear
