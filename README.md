@@ -85,6 +85,11 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v2.8:** new chapter, *The Containment Ring*: five areas, each built for one enemy type:
+  an observation atrium with sniper galleries (marksmen), a killhouse of half-walls and pillars
+  that squads flank around, crawlspace tunnels (crawler packs), an open-air scrap pit full of heavy
+  junk where a fire team on the containers meets brutes and crawlers, and a feeding hall of brick
+  pillars to pin things to.
 - **v2.6:** vertical levels (catwalks, platforms, ramps, climbable containers, two-storey
   buildings, per-area heights) and a new chapter, *The Foundry*; every enemy has its own
   personality (strength, nerve, aim, toughness...); better enemy animation (knees, gait);
@@ -175,6 +180,8 @@ your genome is listed underneath.
 Pick a level from **PLAY** on the main menu:
 
 - **Chapter 1: Containment Breach**: the campaign level described above.
+- **Chapter 2: The Foundry**: catwalks, container stacks and a two-storey office block.
+- **Chapter 3: The Containment Ring**: one arena per enemy type (see v2.8 above).
 - **Sandbox: Test Chamber**: a lit hall with pillars that opens onto an outdoor yard. You start with
   every weapon, max grenades, the Kinetic Tether and sawblades lying around. Along the hall wall are
   **spawner consoles** (Warden, Husk, Crate, Barrel, Sawblade, Cardboard, Cabinet, Desk): **shoot

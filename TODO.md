@@ -2,16 +2,23 @@
 
 Working list, newest requests first. `[x]` done (in the next release unless noted), `[~]` in progress, `[ ]` not started.
 
-## In progress
-- [~] **More levels** (next up)
-
 ## Next
-- [ ] **More levels** using the vertical system (The Foundry is the first) (each with its own materials and mood)
+- [ ] **More levels** (each with its own materials and mood)
 - [ ] Debug overlay in ghost mode: each enemy's goal / plan / state / traits above its head
 - [ ] Smart objects: soldiers flip desks for cover, use doors deliberately
 - [ ] Update the older test suites for the v2.4 / v2.5 changes (tether-first loadout, orbit, no aim pull): smoke, desktop, spear, touch, physics, saw, sandbox, lighting
 - [ ] Visual pass on new poses (crouch, writhing, dragging, pinned) in screenshots
 - [ ] Play-test on a device (not possible from here)
+
+## Done (v2.8)
+- [x] **Chapter 3: "The Containment Ring"**: places that let each enemy type show what it can do
+  - [x] Observation atrium (9 m tall): a sniper gallery along the wall and a sniper tower, low cover below. *Marksmen*
+  - [x] Killhouse: half-walls and pillars in loops so squads can flank, and a shield trooper pushes up the middle. *Wardens, Shield*
+  - [x] Crawlspace tunnels (2.6 m ceiling, dead ends, green light): a crawler pack and a husk waiting. *Crawlers*
+  - [x] Scrap pit (open air): heavy junk for brutes to throw, containers and a climbable stack with a fire team on top, crawlers in the junk; humans and monsters fight each other here. *Brutes, infighting*
+  - [x] Feeding hall (red, brick pillars, a gantry): walls everywhere to pin things to. *Pinning*
+  - [x] Two routes through (killhouse + pit, or the tunnels), 3 checkpoints, 2 sequencers, 5 gene samples
+  - [x] Tests: tests/ring_shots (nav to every perch + screenshots), tests/ring_live (AI running in each area)
 
 ## Done (v2.7.1)
 - [x] Fix: pinned enemies getting stuck inside walls: bodies settle against the wall surface (its normal, re-settled for 0.3 s after the spear sticks), the physics engine pushes them out of overlaps, walls take priority over fixtures, a freed body steps to the nearest spot where it fits, dragged bodies never enter walls, pinned bodies never go under the floor; stress test with 12 angles / corners / floor (tests/pin_stress)
