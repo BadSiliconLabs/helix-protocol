@@ -51,6 +51,8 @@ var spear_t := 0.0
 var trail_t := 0.0
 var spear_vel := Vector3.ZERO
 var pinned: RigidBody3D
+## a living enemy skewered on this spear (it follows the spear itself)
+var pinned_enemy: Enemy
 var pin_rel := Transform3D()
 # paint cans
 const PAINTS := [Color(0.85, 0.12, 0.1), Color(0.12, 0.35, 0.9), Color(0.95, 0.78, 0.1),
@@ -581,16 +583,32 @@ func _spear_hit(body: Node) -> bool:
 	var tip := global_position + dir * 0.9
 	if body is Enemy:
 		var e: Enemy = body
-		if not e.alive:
+		if not e.alive or e.state == "pinned":
 			return true
+		# through the head: dead. Anywhere else, if they live through it, they
+		# get carried along and nailed to whatever the spear hits
+		var limb := e.limb_at(tip)
+		var dmg := 999.0 if limb == "head" else (40.0 if e.kind == "warden" else 35.0)
+		if pinned_enemy != null or pinned != null:
+			dmg = 60.0
 		var was := e.alive
-		e.take_damage(200.0, tip, dir)
+		e.take_damage(dmg, tip, dir)
 		G.fx.blood(tip, -dir, e.kind == "husk")
-		if was and not e.alive:
-			_kill_juice(0.09)
 		G.sfx.play("gib", tip, 0.0, 0.1)
-		if not e.alive and e.ragdoll and pinned == null:
-			_pin_ragdoll(e.ragdoll, tip)
+		if e.alive:
+			if pinned_enemy == null and pinned == null:
+				add_collision_exception_with(e)
+				pinned_enemy = e
+				e.pin_to(self, tip, limb)
+				for o in G.enemies:
+					if is_instance_valid(o) and o != e and o.alive and o.kind == "warden" and o.global_position.distance_to(e.global_position) < 15.0:
+						o.say("spear")
+						break
+		else:
+			if was:
+				_kill_juice(0.09)
+			if e.ragdoll and pinned == null and pinned_enemy == null:
+				_pin_ragdoll(e.ragdoll, tip)
 		# run straight through, carrying the body
 		linear_velocity = spear_vel * 0.85
 		return true

@@ -162,6 +162,9 @@ func _load_world(actors: bool, level_id := "ch1") -> void:
 	var fx := Fx.new()
 	world.add_child(fx)
 	G.fx = fx
+	var sq := Squad.new()
+	world.add_child(sq)
+	G.squad = sq
 
 	sky = MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -275,7 +278,7 @@ func spawn_thing(kind: String, pos: Vector3, yaw := 0.0) -> void:
 			world.add_child(en)
 			en.setup(kind, pos)
 			en.model.rotation.y = yaw
-		"health", "armor", "ammo", "grenade":
+		"health", "armor", "ammo", "grenade", "pistol", "smg", "shotgun":
 			spawn_pickup(kind, pos)
 		_:
 			if not Prop.KINDS.has(kind):
@@ -303,8 +306,12 @@ func clear_all() -> void:
 ## Wake up enemies within earshot.
 func noise(pos: Vector3, radius: float) -> void:
 	for e in G.enemies:
-		if is_instance_valid(e) and e.alive and not e.alerted and e.global_position.distance_to(pos) < radius:
-			e.alert()
+		if is_instance_valid(e) and e.alive and e.global_position.distance_to(pos) < radius:
+			# they know roughly where it came from: worth a look
+			if e.threat == null:
+				e.disturbance = Vector3(pos.x, 0.0, pos.z)
+			if not e.alerted:
+				e.alert()
 
 
 func explode(pos: Vector3, radius: float, dmg: float) -> void:
@@ -635,7 +642,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 2.4", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 2.5", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()

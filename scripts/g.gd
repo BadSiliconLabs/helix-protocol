@@ -16,6 +16,8 @@ var player = null
 var fx = null
 var sfx = null
 var hud = null
+## the human enemies' squad coordinator (Squad), one per loaded world
+var squad = null
 var enemies: Array = []
 var kills := 0
 var touch_mode := false

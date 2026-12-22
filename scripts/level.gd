@@ -95,6 +95,7 @@ func build(d: Dictionary = Levels.DEFS["ch1"]) -> void:
 	_build_lamps()
 	_bake_dyn()
 	_build_doors()
+	_build_nav()
 	lighting = Lighting.new()
 	add_child(lighting)
 	lighting.setup(self)
@@ -148,7 +149,8 @@ func _parse() -> void:
 				"n":
 					spawns.pickups.append(["grenade", p])
 				"K":
-					spawns.pickups.append(["tether", p])
+					# the tether is always yours now: its old spot holds grenades
+					spawns.pickups.append(["grenade", p])
 				"G":
 					spawns.pickups.append(["smg", p])
 				"S":
@@ -666,6 +668,95 @@ func update_flow(target: Vector3) -> void:
 			if flow[i] > cd + 1:
 				flow[i] = cd + 1
 				q.append(Vector2i(nx, nz))
+
+
+# ---------------------------------------------------------- navigation ----
+
+var nav: AStarGrid2D
+
+
+func _build_nav() -> void:
+	nav = AStarGrid2D.new()
+	nav.region = Rect2i(0, 0, w, h)
+	nav.cell_size = Vector2(CELL, CELL)
+	nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	nav.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	nav.update()
+	for z in h:
+		for x in w:
+			if is_solid(x, z):
+				nav.set_point_solid(Vector2i(x, z), true)
+
+
+func walkable(c: Vector2i) -> bool:
+	return in_bounds(c.x, c.y) and not is_solid(c.x, c.y)
+
+
+## Path between two world points as cell-centre waypoints (empty: no path).
+func find_path(from: Vector3, to: Vector3) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var a := _nearest_walkable(world_to_cell(from))
+	var b := _nearest_walkable(world_to_cell(to))
+	if not walkable(a) or not walkable(b):
+		return out
+	for c in nav.get_id_path(a, b):
+		out.append(cell_center(c.x, c.y))
+	if out.size() > 0:
+		out[out.size() - 1] = Vector3(to.x, 0.0, to.z)
+	return out
+
+
+## (things pinned to a wall stand in a wall cell: use the cell next to it)
+func _nearest_walkable(c: Vector2i) -> Vector2i:
+	if walkable(c):
+		return c
+	for d in DIRS8:
+		var n := Vector2i(c.x + d.x, c.y + d.y)
+		if walkable(n):
+			return n
+	return c
+
+
+func _sees(a: Vector3, b: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(a, b, G.L_WORLD | G.L_PROP)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+## A cover spot near `from` against a threat at `threat`: crouched there you
+## can't be seen; standing up (half cover) or stepping to `peek` you can shoot.
+## Returns {} when there's nothing usable. `claimed` holds taken cells.
+func find_cover(from: Vector3, threat: Vector3, radius_cells: int, claimed: Dictionary) -> Dictionary:
+	var fc := world_to_cell(from)
+	var eye := threat + Vector3(0, 1.5, 0)
+	var cands: Array = []
+	for dz in range(-radius_cells, radius_cells + 1):
+		for dx in range(-radius_cells, radius_cells + 1):
+			var c := Vector2i(fc.x + dx, fc.y + dz)
+			if not walkable(c) or claimed.has(c) or ch(c.x, c.y) == "D":
+				continue
+			var p := cell_center(c.x, c.y)
+			var td := Vector2(p.x - threat.x, p.z - threat.z).length()
+			if td < 4.0 or td > 24.0:
+				continue
+			cands.append([Vector2(dx, dz).length() + absf(td - 11.0) * 0.15, c, p])
+	cands.sort_custom(func(a, b): return a[0] < b[0])
+	var tries := 0
+	for cd in cands:
+		tries += 1
+		if tries > 36:
+			break
+		var p: Vector3 = cd[2]
+		if _sees(eye, p + Vector3(0, 0.9, 0)):
+			continue
+		if _sees(eye, p + Vector3(0, 1.6, 0)):
+			return {"cell": cd[1], "pos": p, "peek": p, "half": true}
+		for d in DIRS:
+			var pc := Vector2i(cd[1].x + d.x, cd[1].y + d.y)
+			if walkable(pc):
+				var pp := cell_center(pc.x, pc.y)
+				if _sees(eye, pp + Vector3(0, 1.5, 0)):
+					return {"cell": cd[1], "pos": p, "peek": pp, "half": false}
+	return {}
 
 
 ## Direction to step along the flow field, or ZERO when already in target cell.

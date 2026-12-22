@@ -81,6 +81,18 @@ evac lift.
   limited by it**: a Warden without its gun arm drops the gun and brawls, a one-armed Warden aims
   badly, Husks lose claw damage, and anything missing a leg drops to the floor and crawls.
   Stumps bleed, cut limbs fly off as physics gibs, and blades can also cut limbs off ragdolls.
+- **Loadout (v2.5):** the Kinetic Tether is your main weapon, always with you (key 1), plus ONE
+  gun (key 2): the P-9, Kestrel or Breacher. Stand on another gun and press E to swap.
+- **Two kinds of enemy:**
+  - *Monsters* (Husks) attack anything, you or the soldiers. Cut their limbs off and they keep
+    coming. Spear one and it stays alive, pinned in place and still clawing; pinned by an arm or
+    a leg, it tears that limb off to get free.
+  - *Humans* (Wardens) run an F.E.A.R.-style planner (GOAP: goals, actions with costs, an A*
+    planner that replans when the plan breaks) plus a squad coordinator. They take cover and
+    shoot from it, advance, flank, throw grenades at your last known position, reload, search
+    when they lose you, and fight the monsters too. Lose a limb and they go down screaming,
+    then pass out. Spear one to a wall and he keeps firing until he faints; a teammate comes to
+    pull the pipe out, or drags a downed man to cover. Their radio chatter is subtitled.
 - **The Kinetic Tether is the star (v2.4):** it holds several objects at once. The one in
   front fires on FIRE; the others orbit behind and beside you as real physics objects (that
   orbit *is* your object inventory). GRAB adds what you aim at, E pulls small things in even
@@ -192,7 +204,7 @@ another one is mostly drawing a new map.
 | Space / Shift / Ctrl | Jump / sprint / crouch (hold) |
 | R | Reload |
 | Mouse wheel | Cycle the tether's orbit (or weapons when there's nothing to cycle) |
-| Q / 1 - 4 | Next weapon / pick a weapon |
+| Q / 1 / 2 | Switch weapon / Kinetic Tether / your gun |
 | Tab (or I) | Inventory |
 | E | Sequence / swap / pick up / store |
 | G | Throw a grenade |

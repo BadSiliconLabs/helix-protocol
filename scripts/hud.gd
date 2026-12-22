@@ -41,10 +41,12 @@ var helix_station = null
 const SPAWN_ITEMS := [["WARDEN", "warden"], ["HUSK", "husk"], ["CRATE", "crate"], ["BARREL", "barrel"],
 	["SAWBLADE", "saw"], ["CARDBOARD", "cardboard"], ["CABINET", "cabinet"], ["DESK", "desk"],
 	["CHAIR", "chair"], ["PIPE", "pipe"], ["CINDER BLOCK", "block"], ["PAINT CAN", "can"],
-	["MEDKIT", "health"], ["SUIT CELL", "armor"], ["AMMO", "ammo"], ["GRENADES", "grenade"]]
+	["MEDKIT", "health"], ["SUIT CELL", "armor"], ["AMMO", "ammo"], ["GRENADES", "grenade"],
+	["P-9 PISTOL", "pistol"], ["KESTREL SMG", "smg"], ["BREACHER", "shotgun"]]
 const ITEM_ICON := {"warden": "spawn", "husk": "spawn", "crate": "inv", "barrel": "nade", "saw": "saw",
 	"cardboard": "cardboard", "cabinet": "inv", "desk": "inv", "chair": "inv", "pipe": "pipe", "block": "block",
-	"can": "can", "health": "health", "armor": "suit", "ammo": "reload", "grenade": "nade"}
+	"can": "can", "health": "health", "armor": "suit", "ammo": "reload", "grenade": "nade",
+	"pistol": "pistol", "smg": "smg", "shotgun": "shotgun"}
 
 
 class Painter extends Control:
@@ -98,6 +100,16 @@ func message(text: String) -> void:
 	msg_text = text
 	msg_t = 2.8
 	msg_age = 0.0
+
+
+## Radio chatter from the enemy squad, shown as subtitles.
+var subs: Array = []
+
+
+func subtitle(speaker: String, text: String, col: Color) -> void:
+	subs.append([speaker, text, col, 3.2])
+	if subs.size() > 3:
+		subs.pop_front()
 
 
 func chapter(t1: String, t2: String) -> void:
@@ -295,12 +307,12 @@ func _paint(c: CanvasItem) -> void:
 	var slot_w := 54.0
 	var owned := p.owned_weapons()
 	var n_orb := p.orbit_cap if p.tether_owned() else 0
-	var strip_w := Player.ORDER.size() * (slot_w + 6.0) + (n_orb * 42.0 + 18.0 if n_orb > 0 else 0.0)
+	var strip_w := 2 * (slot_w + 6.0) + (n_orb * 42.0 + 18.0 if n_orb > 0 else 0.0)
 	var sp := Vector2(floorf((vs.x - strip_w) * 0.5), (vit.end.y + 10.0) if touch_mode else (vs.y - 64.0))
-	for i in Player.ORDER.size():
-		var k: String = Player.ORDER[i]
+	for i in 2:
+		var k: String = owned[i] if i < owned.size() else ""
 		var r := Rect2(sp + Vector2(i * (slot_w + 6.0), 0), Vector2(slot_w, 44))
-		var has: bool = owned.has(k)
+		var has: bool = k != ""
 		var active := has and k == p.cur and not p.hand_carry
 		c.draw_rect(r, Color(0.02, 0.07, 0.08, 0.75 if has else 0.35))
 		c.draw_rect(r, Color(Ui.TEAL, 0.9 if active else (0.35 if has else 0.12)), false, 3.0 if active else 2.0)
@@ -308,7 +320,7 @@ func _paint(c: CanvasItem) -> void:
 			_icon(c, k, r.position + Vector2(5, 9), 3, Color(Ui.TEAL, 1.0 if active else 0.55))
 		_txt(c, r.position + Vector2(4, 15), str(i + 1), Ui.XS, Color(Ui.MUTED, 0.6))
 	if n_orb > 0:
-		var ox := sp.x + Player.ORDER.size() * (slot_w + 6.0) + 12.0
+		var ox := sp.x + 2 * (slot_w + 6.0) + 12.0
 		var things: Array = []
 		if p.held_body and not p.hand_carry:
 			things.append(p.held_body)
@@ -330,6 +342,8 @@ func _paint(c: CanvasItem) -> void:
 				ptxt += "SEQUENCE DNA"
 			"orbit":
 				ptxt += "PULL INTO ORBIT: " + p.item_name(p.context_target)
+			"swap":
+				ptxt += "SWAP %s FOR %s" % [Player.WDEF[p.secondary].name if p.secondary != "" else "-", Player.WDEF[p.context_target.kind].name]
 			"pickup":
 				ptxt += "PICK UP " + p.item_name(p.context_target)
 			"putdown":
@@ -362,6 +376,21 @@ func _paint(c: CanvasItem) -> void:
 		var tw := vs.x if touch_mode else -1.0
 		_txt(c, Vector2(tx, ty), shown_a, Ui.XL, Color(Ui.BONE, ta), tal, tw)
 		_txt(c, Vector2(tx + (0.0 if touch_mode else 4.0), ty + 44), title_b.substr(0, n2), Ui.SM, Color(Ui.TEAL, ta), tal, tw)
+	# --- enemy radio subtitles
+	var sy := vs.y - (170.0 if touch_mode else 120.0)
+	for i in range(subs.size() - 1, -1, -1):
+		var sb: Array = subs[i]
+		sb[3] = float(sb[3]) - get_process_delta_time()
+		if float(sb[3]) <= 0.0:
+			continue
+		var sa := clampf(float(sb[3]), 0.0, 1.0)
+		var line := "%s:  %s" % [sb[0], sb[1]]
+		var lw := line.length() * 12.0 + 24.0
+		var lr := Rect2(Vector2(floorf((vs.x - lw) * 0.5), sy - 22.0), Vector2(lw, 28))
+		c.draw_rect(lr, Color(0.03, 0.02, 0.02, 0.6 * sa))
+		_txt(c, lr.position + Vector2(12, 21), line, Ui.XS, Color(sb[2], sa))
+		sy -= 32.0
+	subs = subs.filter(func(x): return float(x[3]) > 0.0)
 	if G.settings.fps:
 		_txt(c, Vector2(vs.x * 0.5, 30), "%d FPS" % Engine.get_frames_per_second(), Ui.XS, Ui.MUTED, HORIZONTAL_ALIGNMENT_CENTER, 0)
 
@@ -407,7 +436,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 2.4", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 2.5", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)
@@ -694,7 +723,7 @@ func _build_spawn_menu() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	vb.add_child(row)
-	for act in [["GIVE ALL WEAPONS", Ui.TEAL, func():
+	for act in [["REFILL AMMO", Ui.TEAL, func():
 			if G.alive_player():
 				G.player.give_all()
 				message("ALL WEAPONS")],
@@ -761,12 +790,13 @@ func _build_inventory() -> void:
 	grid.add_theme_constant_override("v_separation", 10)
 	vb.add_child(grid)
 	var cw := (_pw() - 30) / 4.0
-	for i in Player.ORDER.size():
-		var k: String = Player.ORDER[i]
-		var has: bool = p.weapons[k].owned
-		var b := _card("%d  %s%s" % [i + 1, Player.SHORT[k], "\nIN HAND" if k == p.cur else ""] if has else "%d  ---" % (i + 1),
+	var lo := p.owned_weapons()
+	for i in 2:
+		var k: String = lo[i] if i < lo.size() else ""
+		var has: bool = k != ""
+		var b := _card("%d  %s%s" % [i + 1, Player.SHORT[k], "\nIN HAND" if k == p.cur else ("\nMAIN" if k == "tether" else "")] if has else "%d  ---" % (i + 1),
 			k if has else "", Ui.TEAL if has else Ui.MUTED, cw, 64, Ui.SM)
-		b.name = "weapon_%s" % k
+		b.name = "weapon_%d" % i
 		b.disabled = not has
 		b.pressed.connect(func():
 			p._select(k)

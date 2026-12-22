@@ -65,7 +65,7 @@ func _layout() -> void:
 				n += 1
 		# context button: sequence at a Helix station / swap weapons
 		if pl.context != "":
-			buttons["use"] = [Vector2(s.x * 0.5, s.y - 150), 58.0 * k, {"helix": "SEQUENCE", "orbit": "ORBIT", "pickup": "PICK UP", "putdown": "PUT DOWN"}.get(pl.context, "USE")]
+			buttons["use"] = [Vector2(s.x * 0.5, s.y - 150), 58.0 * k, {"helix": "SEQUENCE", "orbit": "ORBIT", "pickup": "PICK UP", "putdown": "PUT DOWN", "swap": "SWAP"}.get(pl.context, "USE")]
 
 
 func _reload_label(pl: Player) -> String:
@@ -219,7 +219,7 @@ const ICON_OF := {"fire": "fire", "fire_l": "fire", "jump": "jump", "reload": "r
 	"nade": "nade", "restart": "restart", "pause": "pause", "inv": "inv", "spawn": "spawn", "light": "flashlight",
 	"ab_graft": "graft", "ab_lance": "lance", "ab_slow": "slow", "ab_barrage": "barrage", "ab_repulse": "repulse",
 	"orbit": "orbit"}
-const USE_ICON := {"helix": "helix", "orbit": "grabber", "pickup": "hand", "putdown": "store"}
+const USE_ICON := {"helix": "helix", "orbit": "grabber", "pickup": "hand", "putdown": "store", "swap": "swap"}
 
 
 func _draw() -> void:

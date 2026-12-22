@@ -45,6 +45,9 @@ var alive := true
 var frozen := false
 var weapons := {}
 var cur := "pistol"
+## the one gun you carry besides the tether ("" = none)
+var secondary := "pistol"
+const GUNS := ["pistol", "smg", "shotgun"]
 var fire_cd := 0.0
 var reloading := 0.0
 var switch_t := 0.0
@@ -195,7 +198,9 @@ func setup(pos: Vector3, facing: float) -> void:
 	muzzle_light.visible = false
 	cam.add_child(muzzle_light)
 	for k in ORDER:
-		weapons[k] = {"owned": k == "pistol", "mag": 15 if k == "pistol" else 0, "reserve": 45 if k == "pistol" else 0}
+		weapons[k] = {"owned": k == "pistol" or k == "tether", "mag": 15 if k == "pistol" else 0, "reserve": 45 if k == "pistol" else 0}
+	# the Kinetic Tether is your main weapon: you start with it in hand
+	cur = "tether"
 	_build_vm()
 	_show_weapon()
 
@@ -616,9 +621,10 @@ func _weapons(dt: float) -> void:
 		elif throw_cd <= 0.0:
 			_throw()
 			return
-	for i in ORDER.size():
-		if Input.is_action_just_pressed("slot%d" % (i + 1)):
-			_select(ORDER[i])
+	if Input.is_action_just_pressed("slot1"):
+		_select("tether")
+	if Input.is_action_just_pressed("slot2") and secondary != "":
+		_select(secondary)
 	if wheel_dir != 0:
 		# the wheel cycles the orbit while the tether's power is in your hands
 		# (and there's something to cycle); otherwise it switches weapons
@@ -786,9 +792,9 @@ func _start_reload() -> void:
 		G.sfx.play("reload", null, -4.0, 0.02)
 
 
-## The owned weapons, in bar order (keys 1-4).
+## Your loadout, in bar order: the tether (key 1) and one gun (key 2).
 func owned_weapons() -> Array:
-	return ORDER.filter(func(k): return weapons[k].owned)
+	return ["tether"] + ([secondary] if secondary != "" else [])
 
 
 func _cycle_weapon(dir := 1) -> void:
@@ -1077,7 +1083,7 @@ func _storable_in_view() -> Prop:
 
 
 func _select(k: String) -> void:
-	if not weapons[k].owned or k == cur:
+	if not (k == "tether" or k == secondary) or k == cur:
 		return
 	# leaving the tether (no graft): the object in front joins the orbit, or
 	# is set down if it's too heavy to orbit
@@ -1467,7 +1473,11 @@ func _update_beam(dt: float) -> void:
 ## Sandbox loadout: every weapon, full ammo, max grenades.
 func give_all() -> void:
 	_apply_stats()
-	for k in ORDER:
+	if secondary == "" or secondary == "pistol":
+		if secondary != "":
+			weapons[secondary].owned = false
+		secondary = "smg"
+	for k in ["tether", secondary]:
 		var w: Dictionary = weapons[k]
 		w.owned = true
 		w.mag = max(0, int(WDEF[k].mag))
@@ -1525,10 +1535,10 @@ func try_pickup(kind: String) -> bool:
 			_picked("+25 SUIT CHARGE", "armor")
 		"ammo":
 			var got := false
-			for k in ORDER:
-				var w: Dictionary = weapons[k]
-				if w.owned and w.reserve < WDEF[k].max:
-					w.reserve = mini(int(WDEF[k].max), int(w.reserve) + int(AMMO_GIVE[k]))
+			if secondary != "":
+				var w: Dictionary = weapons[secondary]
+				if w.reserve < WDEF[secondary].max:
+					w.reserve = mini(int(WDEF[secondary].max), int(w.reserve) + int(AMMO_GIVE[secondary]))
 					got = true
 			if not got:
 				return false
@@ -1544,18 +1554,39 @@ func try_pickup(kind: String) -> bool:
 		"pistol", "smg", "shotgun", "tether":
 			var w: Dictionary = weapons[kind]
 			var d: Dictionary = WDEF[kind]
-			if w.owned:
-				if kind == "tether" or w.reserve >= d.max:
+			if kind == "tether":
+				return false
+			if kind == secondary:
+				if w.reserve >= d.max:
 					return false
 				w.reserve = mini(int(d.max), int(w.reserve) + int(d.mag))
 				_picked("AMMUNITION", "pickup")
-			else:
+			elif secondary == "":
+				secondary = kind
 				_give_weapon(kind)
 				_picked(d.name, "switch")
-				_select(kind)
-				if kind == "tether" and G.hud:
-					G.hud.message("KINETIC TETHER  -  GRAB to hold (up to %d), FIRE to launch" % orbit_cap)
+			else:
+				# one gun at a time: E swaps it for the one you carry
+				return false
 	return true
+
+
+## Trade the gun you carry for the one on the floor (the tether stays).
+func swap_gun(kind: String) -> void:
+	var old := secondary
+	var was_out := cur == old
+	if old != "":
+		weapons[old].owned = false
+		var fwd := -global_transform.basis.z
+		var pk = G.main.spawn_pickup(old, global_position + Vector3(fwd.x, 0, fwd.z).normalized() * 1.1)
+		if pk:
+			pk.delay = 1.5
+	secondary = kind
+	_give_weapon(kind)
+	if was_out or cur != "tether":
+		cur = ""
+		_select(kind)
+	_picked("SWAPPED %s FOR %s" % [WDEF[old].name if old != "" else "NOTHING", WDEF[kind].name], "switch")
 
 
 func _give_weapon(kind: String) -> void:
@@ -1579,6 +1610,15 @@ func _context() -> void:
 			context = "helix"
 			context_target = st
 			break
+	if context == "":
+		for pk in get_tree().get_nodes_in_group("pickups"):
+			if not GUNS.has(pk.kind) or pk.kind == secondary or pk.delay > 0.0:
+				continue
+			var pp: Vector3 = pk.global_position
+			if Vector2(pp.x - me.x, pp.z - me.z).length() < 1.5 and absf(pp.y - me.y) < 1.6:
+				context = "swap"
+				context_target = pk
+				break
 	if context == "":
 		if hand_carry and held_body:
 			context = "putdown"
@@ -1614,6 +1654,10 @@ func _context() -> void:
 				_take(target, false)
 		"putdown":
 			_release_held(false)
+		"swap":
+			if is_instance_valid(target):
+				swap_gun(target.kind)
+				target.queue_free()
 
 
 # ------------------------------------------------------------- the Helix ----
@@ -1651,12 +1695,13 @@ func capture_state() -> Dictionary:
 		if is_instance_valid(b) and b is Prop:
 			held.append((b as Prop).kind + (b as Prop).store_tag())
 	return {"health": health, "armor": armor, "weapons": weapons.duplicate(true), "cur": cur,
-		"grenades": grenades, "orbit": held, "genes": genes,
+		"grenades": grenades, "orbit": held, "genes": genes, "secondary": secondary,
 		"mutations": mutations.duplicate()}
 
 
 func restore_state(s: Dictionary) -> void:
 	weapons = (s.weapons as Dictionary).duplicate(true)
+	secondary = str(s.get("secondary", "pistol"))
 	mutations = (s.mutations as Dictionary).duplicate()
 	genes = s.genes
 	grenades = s.grenades

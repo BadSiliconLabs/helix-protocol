@@ -39,6 +39,45 @@ var recoil := 0.0
 var aim_pitch := 0.0
 ## the corpse, once dead (so a spear can pin it)
 var ragdoll: Ragdoll
+# --- AI (humans: HumanBrain + Squad; monsters: _monster_think)
+const MAG := 24
+## normal | pinned (alive on a spear) | downed (human, out of the fight) | dragged
+var state := "normal"
+var brain: HumanBrain
+var id := 0
+var time := 0.0
+## working memory: what we're fighting and where we last saw things
+var threat: Node3D = null
+var threat_visible := false
+## Node3D -> {"pos": Vector3, "t": seconds}
+var mem := {}
+var disturbance := Vector3.INF
+var under_fire_t := 0.0
+var squad_order := {}
+var mag := MAG
+var grenades := 1
+var crouched := false
+var reload_pose := -1.0
+# navigation (A* over the level grid)
+var nav_path := PackedVector3Array()
+var nav_i := 0
+var nav_goal := Vector3.INF
+var nav_arrived := true
+var nav_failed := false
+var nav_repath_t := 0.0
+# pinned alive on a spear
+var pin_spear: Prop
+var pin_local := Vector3.ZERO
+var pin_limb := ""
+var rip_t := 0.0
+var pin_loose_t := 0.0
+# humans: wounded
+var conscious := true
+var faint_t := 0.0
+var bleedout_t := 0.0
+var scream_t := 0.0
+var dragger: Enemy = null
+var sense_t := 0.0
 var cur_layer := 0
 var mats: Array = []
 var last_hit_head := false
@@ -73,6 +112,10 @@ func setup(k: String, pos: Vector3) -> void:
 		_pose_warden(0.0, 0.0)
 	model.rotation.y = randf() * TAU
 	fire_t = randf_range(0.8, 1.6)
+	if kind == "warden":
+		brain = HumanBrain.new(self)
+	if G.squad:
+		id = G.squad.register(self)
 	G.enemies.append(self)
 	_relight()
 
@@ -191,11 +234,11 @@ func _pose_warden(dt: float, step: float) -> void:
 				arm.rotation = Vector3(0.9, 0, -0.15 if side == "l" else 0.15)
 			(elbows[side] as Node3D).rotation = Vector3(1.1, 0, 0)
 		return
-	var want := 1.0 if alerted else 0.0
+	var want := (0.25 if reload_pose >= 0.0 else 1.0) if alerted else 0.0
 	aim_k = move_toward(aim_k, want, dt * 3.0) if dt > 0.0 else want
 	recoil = move_toward(recoil, 0.0, dt * 9.0)
-	if alerted and G.alive_player():
-		var pp: Vector3 = G.player.global_position + Vector3(0, 1.3, 0)
+	if alerted and threat != null and is_instance_valid(threat):
+		var pp: Vector3 = target_pos(threat)
 		var gp := gun_rig.global_position
 		var flat := Vector2(pp.x - gp.x, pp.z - gp.z).length()
 		var tp := clampf(atan2(pp.y - gp.y, flat), -0.7, 0.7)
@@ -206,6 +249,9 @@ func _pose_warden(dt: float, step: float) -> void:
 	var aim_rot := Vector3(aim_pitch, 0.03, 0)
 	gun_rig.position = low_pos.lerp(aim_pos, aim_k) + Vector3(0, absf(step) * 0.015, 0.05 * recoil)
 	gun_rig.rotation = low_rot.lerp(aim_rot, aim_k) + Vector3(0.12 * recoil, 0, 0)
+	if reload_pose >= 0.0:
+		# reload / working on something: rifle canted, hands busy
+		gun_rig.rotation += Vector3(0.2, 0, 0.7 * sin(minf(reload_pose / 1.8, 1.0) * PI))
 	var gt := gun_rig.transform
 	if not lost.has("arm_r"):
 		_ik(arm_r, elbows["r"], gt * Vector3(0, -0.1, -0.14), 1.0)
@@ -422,18 +468,62 @@ func _relight() -> void:
 
 # ------------------------------------------------------------------ AI ----
 
-func _los() -> bool:
-	var a := global_position + Vector3(0, 1.6, 0)
-	var b: Vector3 = G.player.global_position + Vector3(0, 1.5, 0)
-	var q := PhysicsRayQueryParameters3D.create(a, b, G.L_WORLD | G.L_PROP)
+func _eye() -> Vector3:
+	return global_position + Vector3(0, 0.6 if crawling or state == "downed" else (1.1 if crouched else 1.6), 0)
+
+
+func _sees_point(p: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(_eye(), p, G.L_WORLD | G.L_PROP)
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+func _los() -> bool:
+	return G.alive_player() and _sees_point(G.player.global_position + Vector3(0, 1.5, 0))
+
+
+func flat_dist(p: Vector3) -> float:
+	return Vector2(p.x - global_position.x, p.z - global_position.z).length()
+
+
+static func target_pos(t: Node3D) -> Vector3:
+	if t is Enemy:
+		return t.global_position + Vector3(0, 0.5 if (t.crawling or t.state == "downed") else 1.2, 0)
+	return t.global_position + Vector3(0, 1.3, 0)
+
+
+func threat_pos() -> Vector3:
+	return target_pos(threat) if threat != null and is_instance_valid(threat) else global_position
+
+
+func mem_pos(t) -> Vector3:
+	if t != null and mem.has(t):
+		return mem[t].pos
+	return threat_pos()
+
+
+func threat_seen_t() -> float:
+	return float(mem[threat].t) if threat != null and mem.has(threat) else -99.0
+
+
+func lose_threat() -> void:
+	if threat != null and mem.has(threat):
+		disturbance = mem[threat].pos
+		mem.erase(threat)
+	threat = null
+	threat_visible = false
+	say("lost")
+
+
+func say(key: String) -> void:
+	if kind == "warden" and G.squad:
+		G.squad.say(self, key)
 
 
 func alert() -> void:
 	if alerted or not alive:
 		return
 	alerted = true
-	if G.alive_player():
+	if G.alive_player() and threat == null:
 		last_known = G.player.global_position
 	G.sfx.play("radio" if kind == "warden" else "husk_alert", global_position + Vector3(0, 1.5, 0))
 	G.main.noise(global_position, 9.0)
@@ -444,6 +534,13 @@ func _face(dir: Vector3, dt: float) -> void:
 		return
 	var target := atan2(-dir.x, -dir.z)
 	model.rotation.y = lerp_angle(model.rotation.y, target, minf(1.0, dt * 9.0))
+
+
+var _face_req := Vector3.INF
+
+
+func face_point(p: Vector3) -> void:
+	_face_req = p
 
 
 func _flow_move() -> Vector3:
@@ -457,6 +554,103 @@ func _flow_move() -> Vector3:
 	return Vector3.ZERO
 
 
+# ------------------------------------------------------------ navigation ----
+
+## Head for p along an A* path over the level grid (repaths as p moves).
+func move_to(p: Vector3) -> void:
+	p.y = 0.0
+	nav_repath_t -= get_physics_process_delta_time()
+	if nav_goal != Vector3.INF and nav_goal.distance_to(p) < 1.0 and (nav_repath_t > 0.0 or nav_arrived):
+		return
+	nav_goal = p
+	nav_repath_t = 0.8
+	nav_path = G.level.find_path(global_position, p)
+	nav_i = 0
+	nav_arrived = flat_dist(p) < 0.5
+	nav_failed = nav_path.is_empty() and not nav_arrived and flat_dist(p) > 2.0
+
+
+func nav_move() -> Vector3:
+	if nav_goal == Vector3.INF or nav_arrived:
+		return Vector3.ZERO
+	if nav_path.is_empty():
+		var d := nav_goal - global_position
+		d.y = 0.0
+		if d.length() < 0.5:
+			nav_arrived = true
+			return Vector3.ZERO
+		return d.normalized()
+	while nav_i < nav_path.size() - 1 and flat_dist(nav_path[nav_i]) < 0.7:
+		nav_i += 1
+	var wp: Vector3 = nav_path[nav_i]
+	var to := wp - global_position
+	to.y = 0.0
+	if nav_i == nav_path.size() - 1 and to.length() < 0.5:
+		nav_arrived = true
+		return Vector3.ZERO
+	return to.normalized()
+
+
+# --------------------------------------------------------------- senses ----
+
+## Sensors -> working memory: who can we see, who do we go after.
+func _sense() -> void:
+	var cands: Array = []
+	if G.alive_player():
+		cands.append(G.player)
+	for e in G.enemies:
+		if e == self or not is_instance_valid(e) or not e.alive:
+			continue
+		# monsters go for humans; humans shoot monsters
+		if e.kind != kind and global_position.distance_to(e.global_position) < 30.0:
+			cands.append(e)
+	var best: Node3D = null
+	var bscore := INF
+	for c in cands:
+		var cp := target_pos(c)
+		var d := global_position.distance_to(cp)
+		if d > 40.0:
+			continue
+		var vis := _sees_point(cp)
+		if vis and not alerted:
+			var fwd := -model.global_transform.basis.z
+			var dirc := (cp - global_position).normalized()
+			var pher: bool = c == G.player and G.player.has_mut("pheromone")
+			if d < (2.5 if pher else 6.0) or (d < (12.0 if pher else 26.0) and fwd.dot(dirc) > 0.2):
+				alert()
+				if kind == "warden":
+					say("creature" if c is Enemy else "contact")
+		if vis and alerted:
+			if not mem.has(c) and kind == "warden" and alerted:
+				say("creature" if c is Enemy else "contact")
+			mem[c] = {"pos": cp, "t": time}
+			# humans prefer the player unless a creature is right on them
+			var score := d + (0.0 if c == G.player else (12.0 if kind == "warden" and d > 7.0 else 0.0))
+			if c is Enemy and c.state == "downed":
+				score += 6.0
+			if score < bscore:
+				bscore = score
+				best = c
+	# forget stale memories
+	for k in mem.keys():
+		if not is_instance_valid(k) or (k is Enemy and not k.alive) or (k == G.player and not G.alive_player()) or time - float(mem[k].t) > 14.0:
+			mem.erase(k)
+	if best != null:
+		threat = best
+		threat_visible = true
+	else:
+		threat_visible = false
+		if threat == null or not mem.has(threat):
+			threat = null
+			var newest := -1.0
+			for k in mem:
+				if float(mem[k].t) > newest:
+					newest = mem[k].t
+					threat = k
+	if threat != null and threat == G.player:
+		last_known = mem_pos(threat)
+
+
 func _physics_process(dt: float) -> void:
 	if hit_flash > 0.0:
 		hit_flash -= dt
@@ -464,9 +658,11 @@ func _physics_process(dt: float) -> void:
 			_relight()
 	if not alive:
 		return
+	time += dt
 	if not G.alive_player() or G.ai_off:
 		velocity = Vector3(0, velocity.y - 15.0 * dt, 0)
-		move_and_slide()
+		if state == "normal":
+			move_and_slide()
 		if kind == "warden":
 			_pose_warden(dt, 0.0)
 		return
@@ -475,32 +671,35 @@ func _physics_process(dt: float) -> void:
 		light_t = 0.25
 		_relight()
 	flinch = maxf(0.0, flinch - dt)
+	under_fire_t = maxf(0.0, under_fire_t - dt)
 	_bleed(dt)
-	var pp: Vector3 = G.player.global_position
-	var to_p := pp - global_position
-	to_p.y = 0.0
-	var dist := to_p.length()
-	var dir_p := to_p / maxf(dist, 0.001)
-	los_t -= dt
-	if los_t <= 0.0:
-		los_t = randf_range(0.18, 0.3)
-		sees = dist < 38.0 and _los()
-		if sees:
-			last_known = pp
-			if not alerted:
-				var fwd := -model.global_transform.basis.z
-				var pher: bool = G.player.has_mut("pheromone")
-				if dist < (2.5 if pher else 6.0) or (dist < (12.0 if pher else 26.0) and fwd.dot(dir_p) > 0.2):
-					alert()
+	sense_t -= dt
+	if sense_t <= 0.0:
+		sense_t = randf_range(0.18, 0.3)
+		_sense()
+	sees = threat_visible and threat == G.player
+	match state:
+		"pinned":
+			_pinned_tick(dt)
+			return
+		"downed":
+			_downed_tick(dt)
+			return
+		"dragged":
+			_dragged_tick(dt)
+			return
+	_face_req = Vector3.INF
 	var move := Vector3.ZERO
 	if alerted:
-		G.level.update_flow(pp)
+		G.level.update_flow(G.player.global_position if G.alive_player() else global_position)
 		if kind == "warden":
-			move = _warden_think(dt, dist, dir_p)
+			move = brain.update(dt)
 		else:
-			move = _husk_think(dt, dist, dir_p)
-		if sees:
-			_face(dir_p, dt)
+			move = _monster_think(dt)
+		if _face_req != Vector3.INF:
+			_face(_face_req - global_position, dt)
+		elif threat_visible and threat != null:
+			_face(threat_pos() - global_position, dt)
 		else:
 			_face(move, dt)
 	else:
@@ -508,8 +707,11 @@ func _physics_process(dt: float) -> void:
 		if idle_t <= 0.0:
 			idle_t = randf_range(2.0, 5.0)
 			model.rotation.y += randf_range(-0.8, 0.8)
-	var spd := speed * (0.35 if flinch > 0.0 else 1.0)
-	var hv := move.normalized() * spd if move.length() > 0.01 else Vector3.ZERO
+		# hearing: humans investigate noises (G.main.noise alerts us directly)
+	var spd := speed * (0.35 if flinch > 0.0 else 1.0) * (0.55 if crouched else 1.0)
+	if burst > 0 or fire_t < 0.0:
+		_burst_tick(dt)
+	var hv := move.normalized() * spd * minf(move.length(), 1.0) if move.length() > 0.01 else Vector3.ZERO
 	var k := minf(1.0, dt * 8.0)
 	velocity.x = lerpf(velocity.x, hv.x, k)
 	velocity.z = lerpf(velocity.z, hv.z, k)
@@ -523,67 +725,98 @@ func _physics_process(dt: float) -> void:
 	_animate(dt)
 
 
-func _warden_think(dt: float, dist: float, dir_p: Vector3) -> Vector3:
-	if not armed:
-		# gun arm is gone: close in and brawl
-		return _husk_think(dt, dist, dir_p)
-	var move := Vector3.ZERO
-	if sees:
-		var side := Vector3(-dir_p.z, 0, dir_p.x) * strafe
-		if dist > 14.0:
-			move = dir_p
-		elif dist < 6.0:
-			move = -dir_p * 0.8 + side * 0.5
-		else:
-			move = side * 0.7
-		strafe_t -= dt
-		if strafe_t <= 0.0:
-			strafe = -strafe
-			strafe_t = randf_range(1.0, 2.5)
-		fire_t -= dt
-		if fire_t <= 0.0 and burst == 0:
-			burst = 3
-			burst_t = 0.2
-			fire_t = randf_range(1.6, 2.8)
-	else:
-		move = _flow_move()
-	if burst > 0:
-		move *= 0.3
-		burst_t -= dt
-		if burst_t <= 0.0:
-			burst_t = 0.11
-			burst -= 1
-			if sees:
-				_shoot(dist)
-	return move
+# --------------------------------------------------------------- combat ----
+
+## Start a 3-shot burst at the threat when the gun is ready.
+func try_burst() -> void:
+	fire_t -= get_physics_process_delta_time()
+	if fire_t <= 0.0 and burst == 0 and mag > 0 and armed:
+		burst = 3
+		burst_t = 0.15
+		fire_t = randf_range(1.4, 2.6)
 
 
-func _husk_think(dt: float, dist: float, dir_p: Vector3) -> Vector3:
-	var move := Vector3.ZERO
-	if sees and dist < 16.0:
-		move = dir_p
-	else:
-		move = _flow_move()
-	fire_t -= dt
-	if wind < 0.0 and dist < 1.9 and fire_t <= 0.0 and sees:
+func _burst_tick(dt: float) -> void:
+	if burst <= 0:
+		return
+	burst_t -= dt
+	if burst_t <= 0.0:
+		burst_t = 0.11
+		burst -= 1
+		if threat != null and is_instance_valid(threat) and threat_visible and mag > 0:
+			mag -= 1
+			_shoot_at(threat)
+
+
+## Melee swipe / rifle-butt: wind up, then hit if still in reach.
+## Returns 1 when the swing is over, 0 while winding up.
+func melee_tick(t: Node3D, dt: float) -> int:
+	if wind < 0.0:
 		wind = 0.45
 		G.sfx.play("swipe", global_position + Vector3(0, 1.2, 0))
-	if wind >= 0.0:
-		move = Vector3.ZERO if dist < 1.3 else dir_p * 0.4
-		wind -= dt
+	wind -= dt
+	if kind == "husk" or not armed:
 		arm_r.rotation.x = lerpf(0.5, 2.6, clampf(1.0 - wind / 0.45, 0.0, 1.0))
-		if wind < 0.0:
-			arm_r.rotation.x = 0.5
-			fire_t = 0.6
-			if dist < 2.4 and sees:
-				G.player.take_damage(randf_range(11.0, 15.0) * melee_mult, global_position)
-				if G.alive_player() and G.player.has_mut("toxic"):
-					# Toxic Blood: biting the player poisons the attacker
-					G.fx.blood(global_position + Vector3(0, 1.2, 0), -dir_p, true)
-					take_damage(30.0, global_position + Vector3(0, 1.0, 0), -dir_p)
-	elif dist < 1.2:
-		move = Vector3.ZERO
-	return move
+	if wind > 0.0:
+		return 0
+	wind = -1.0
+	if kind == "husk" or not armed:
+		arm_r.rotation.x = 0.5
+	if is_instance_valid(t) and global_position.distance_to(t.global_position) < 2.4:
+		var dmg := randf_range(11.0, 15.0) * melee_mult
+		if t == G.player:
+			G.player.take_damage(dmg, global_position)
+			if G.alive_player() and G.player.has_mut("toxic"):
+				# Toxic Blood: biting the player poisons the attacker
+				G.fx.blood(global_position + Vector3(0, 1.2, 0), Vector3.UP, true)
+				take_damage(30.0, global_position + Vector3(0, 1.0, 0), Vector3.UP)
+		elif t is Enemy:
+			var dir := (t.global_position - global_position).normalized()
+			t.take_damage(dmg * (1.6 if kind == "husk" else 1.0), target_pos(t), dir)
+	return 1
+
+
+func throw_grenade(at: Vector3) -> void:
+	if grenades <= 0:
+		return
+	grenades -= 1
+	var g := Grenade.new()
+	get_parent().add_child(g)
+	var from := global_position + Vector3(0, 1.7, 0)
+	var to := at - from
+	var flat := Vector2(to.x, to.z).length()
+	var t := clampf(flat / 11.0, 0.5, 1.4)
+	var vel := Vector3(to.x / t, (to.y + 4.9 * t * t) / t, to.z / t)
+	g.setup(from, vel)
+
+
+# ------------------------------------------------------------- monsters ----
+
+## Monsters: go for the nearest thing they can see, player or human, and
+## tear into it. They keep coming however much of them is left.
+func _monster_think(dt: float) -> Vector3:
+	var t = threat
+	if wind >= 0.0 and t != null and is_instance_valid(t):
+		melee_tick(t, dt)
+		return Vector3.ZERO
+	if t == null or not is_instance_valid(t):
+		fire_t -= dt
+		return _flow_move() if G.alive_player() and disturbance == Vector3.INF else Vector3.ZERO
+	var tp := target_pos(t)
+	var d := flat_dist(tp)
+	fire_t -= dt
+	if d < 1.9 and fire_t <= 0.0 and threat_visible:
+		fire_t = 0.6
+		melee_tick(t, dt)
+		return Vector3.ZERO
+	if d < 1.2:
+		return Vector3.ZERO
+	if threat_visible and d < 14.0:
+		var to := tp - global_position
+		to.y = 0.0
+		return to.normalized()
+	move_to(mem_pos(t))
+	return nav_move()
 
 
 ## Kinetic Shield: an orbiting object swats the shot out of the air.
@@ -603,25 +836,30 @@ func _shielded() -> bool:
 	return true
 
 
-func _shoot(dist: float) -> void:
+func _shoot_at(t: Node3D) -> void:
 	var m := muzzle.global_position
-	var pp: Vector3 = G.player.global_position + Vector3(0, 1.25, 0)
-	var chance := clampf(0.8 - dist * 0.035, 0.15, 0.8) * aim_mult
-	var pv: Vector3 = G.player.velocity
-	if Vector2(pv.x, pv.z).length() > 5.0:
-		chance *= 0.7
+	var tp := target_pos(t)
+	var dist := global_position.distance_to(tp)
+	var chance := clampf(0.8 - dist * 0.035, 0.15, 0.8) * aim_mult * (0.5 if state == "pinned" else 1.0)
+	if t == G.player:
+		var pv: Vector3 = G.player.velocity
+		if Vector2(pv.x, pv.z).length() > 5.0:
+			chance *= 0.7
 	G.sfx.play("eshot", m, -1.0)
 	G.fx.muzzle(m)
 	recoil = 1.0
-	var target := pp
+	var target := tp
 	var hit := randf() < chance
-	if hit and _shielded():
+	if hit and t == G.player and _shielded():
 		return
 	if hit:
-		G.player.take_damage(randf_range(4.0, 7.0), global_position)
+		if t == G.player:
+			G.player.take_damage(randf_range(4.0, 7.0), global_position)
+		elif t is Enemy:
+			t.take_damage(randf_range(6.0, 9.0), tp, (tp - m).normalized())
 	else:
 		var off := Vector3(randf_range(-1, 1), randf_range(-0.5, 0.8), randf_range(-1, 1)).normalized() * randf_range(0.7, 1.4)
-		var dir := (pp + off - m).normalized()
+		var dir := (tp + off - m).normalized()
 		var q := PhysicsRayQueryParameters3D.create(m, m + dir * 60.0, G.L_WORLD | G.L_PROP)
 		var r := get_world_3d().direct_space_state.intersect_ray(q)
 		if r.is_empty():
@@ -643,6 +881,12 @@ func _animate(dt: float) -> void:
 	var s := sin(phase) * minf(hs / 3.0, 1.0)
 	leg_l.rotation.x = s * 0.6
 	leg_r.rotation.x = -s * 0.6
+	if kind == "warden" and not crawling:
+		# crouch behind cover
+		model.position.y = lerpf(model.position.y, -0.36 if crouched else 0.0, minf(1.0, dt * 8.0))
+		if crouched:
+			leg_l.rotation.x = 1.2
+			leg_r.rotation.x = 0.9
 	if kind == "warden":
 		_pose_warden(dt, s)
 	if kind == "husk" and wind < 0.0:
@@ -693,6 +937,9 @@ func saw_hit(pos: Vector3, dir: Vector3, speed: float) -> void:
 	else:
 		flinch = 0.7
 		G.sfx.play("warden_pain" if kind == "warden" else "husk_pain", global_position + Vector3(0, 1.2, 0))
+		# humans go down screaming; monsters just keep coming
+		if kind == "warden" and state != "pinned":
+			go_down()
 
 
 func sever(limb: String, dir: Vector3, speed: float) -> void:
@@ -797,12 +1044,16 @@ func take_damage(dmg: float, hit_pos: Vector3, dir: Vector3) -> void:
 	G.fx.blood(hit_pos, -dir, kind == "husk")
 	if G.alive_player():
 		last_known = G.player.global_position
+	under_fire_t = 2.5
 	if not alerted:
 		alert()
 	if hp <= 0.0:
 		_die(dir, dmg)
-	elif randf() < 0.35:
+		return
+	if randf() < 0.35:
 		G.sfx.play("warden_pain" if kind == "warden" else "husk_pain", global_position + Vector3(0, 1.5, 0))
+	if kind == "warden" and state == "normal" and hp < 14.0 and randf() < 0.5:
+		go_down()
 
 
 func _die(dir: Vector3, dmg: float) -> void:
@@ -815,10 +1066,23 @@ func _die(dir: Vector3, dmg: float) -> void:
 	# hand the model over to a rigid-body corpse that the killing blow knocks over
 	hit_flash = 0.0
 	_relight()
+	var was_pinned := state == "pinned" and is_instance_valid(pin_spear)
+	if dragger and is_instance_valid(dragger):
+		dragger.squad_order = {}
+	state = "normal"
 	var rd := Ragdoll.new()
 	get_parent().add_child(rd)
 	rd.build(self, dir, clampf(dmg * 0.07, 2.0, 5.0))
 	ragdoll = rd
+	if was_pinned and pin_spear.pinned == null:
+		# dead on the spear: the body stays skewered
+		pin_spear.pinned_enemy = null
+		pin_spear._pin_ragdoll(rd, global_position + Vector3(0, 1.2, 0))
+	if kind == "warden":
+		for e in G.enemies:
+			if is_instance_valid(e) and e != self and e.alive and e.kind == "warden" and e.global_position.distance_to(global_position) < 18.0:
+				e.say("man_down")
+				break
 	set_physics_process(false)
 	# gene samples: husks are already half-mutated and carry more
 	for i in (2 if kind == "husk" else 1):
@@ -826,3 +1090,214 @@ func _die(dir: Vector3, dmg: float) -> void:
 		G.main.spawn_pickup("gene", Vector3(gp.x, 0.0, gp.z))
 	if kind == "warden" and randf() < 0.6:
 		G.main.spawn_pickup("ammo", Vector3(global_position.x, 0.0, global_position.z) - away.normalized() * 0.6)
+
+
+# --------------------------------------------------------- wounded states ----
+
+## Which part a hit at world point `pos` lands on ("" = torso).
+func limb_at(pos: Vector3) -> String:
+	var h := pos.y - global_position.y
+	var lat := (pos - global_position).dot(model.global_transform.basis.x)
+	var side := "r" if lat > 0.0 else "l"
+	if h > (1.6 if kind == "warden" else 1.36):
+		return "head"
+	if h < (0.85 if kind == "warden" else 0.75):
+		return "leg_" + side if not lost.has("leg_" + side) else ""
+	if absf(lat) > 0.14 and h > 1.0:
+		return "arm_" + side if not lost.has("arm_" + side) else ""
+	return ""
+
+
+## Skewered alive by a spear (it carries us until it hits something).
+func pin_to(spear: Prop, at: Vector3, limb: String) -> void:
+	if state == "dragged" and dragger and is_instance_valid(dragger):
+		dragger.squad_order = {}
+	state = "pinned"
+	pin_loose_t = 0.0
+	pin_spear = spear
+	pin_limb = limb
+	pin_local = spear.global_transform.affine_inverse() * global_position
+	collision_mask = 0
+	velocity = Vector3.ZERO
+	nav_path = PackedVector3Array()
+	crouched = false
+	burst = 0
+	if not alerted:
+		alert()
+	if kind == "husk":
+		# pinned by an arm or leg, it will tear itself free
+		rip_t = randf_range(3.0, 7.0) if limb != "" else INF
+		G.sfx.play("husk_alert", global_position + Vector3(0, 1.4, 0), 2.0, 0.1)
+	else:
+		conscious = true
+		faint_t = randf_range(9.0, 15.0)
+		bleedout_t = 45.0
+		say("pinned")
+
+
+## Off the spear: pulled free by a teammate, torn loose, or the spear gave way.
+func unpin(by_helper := false) -> void:
+	if state != "pinned":
+		return
+	if is_instance_valid(pin_spear):
+		pin_spear.pinned_enemy = null
+		pin_spear.remove_collision_exception_with(self)
+		if by_helper:
+			# the pipe is yanked out and dropped
+			pin_spear.freeze = false
+			pin_spear.sleeping = false
+			pin_spear.linear_velocity = Vector3(randf_range(-1, 1), 1.5, randf_range(-1, 1))
+	pin_spear = null
+	collision_mask = G.L_WORLD | G.L_PROP | G.L_ENEMY
+	# back on the floor
+	global_position.y = maxf(0.0, global_position.y - 0.0)
+	if kind == "warden":
+		if by_helper and conscious:
+			state = "normal"
+			hp = maxf(hp, 20.0)
+			say("freed")
+		else:
+			state = "normal"
+			go_down()
+	else:
+		state = "normal"
+
+
+func _pinned_tick(dt: float) -> void:
+	# the spear came loose: grabbed, or it stopped without sticking in anything
+	# (give it a moment: sticking into a wall is applied a frame later)
+	var loose := is_instance_valid(pin_spear) and not pin_spear.freeze and pin_spear.spear_t <= 0.0 and pin_spear.linear_velocity.length() < 1.5
+	pin_loose_t = pin_loose_t + dt if loose else 0.0
+	if not is_instance_valid(pin_spear) or pin_spear.held or pin_loose_t > 0.25:
+		unpin(false)
+		return
+	global_position = pin_spear.global_transform * pin_local
+	velocity = Vector3.ZERO
+	var t = threat
+	if kind == "husk":
+		# still dangerous: claws at anything in reach, and tears itself loose
+		arm_l.rotation.x = 0.8 + sin(time * 13.0) * 0.9
+		if wind < 0.0:
+			arm_r.rotation.x = 0.8 + cos(time * 11.0) * 0.9
+		if t != null and is_instance_valid(t):
+			_face(target_pos(t) - global_position, dt)
+			fire_t -= dt
+			if (wind >= 0.0 or (fire_t <= 0.0 and global_position.distance_to(t.global_position) < 2.0)):
+				fire_t = 0.7
+				melee_tick(t, dt)
+		rip_t -= dt
+		if rip_t <= 0.0 and pin_limb != "" and not lost.has(pin_limb):
+			var dir := Vector3(randf_range(-1, 1), 0.5, randf_range(-1, 1)).normalized()
+			sever(pin_limb, dir, 2.0)
+			hp -= 10.0
+			G.fx.blood(global_position + Vector3(0, 1.0, 0), dir, true)
+			G.sfx.play("husk_alert", global_position + Vector3(0, 1.4, 0), 4.0, 0.0)
+			unpin(false)
+			if hp <= 0.0:
+				_die(dir, 30.0)
+		return
+	# humans: fire support from the wall, then pass out, then bleed out
+	if conscious:
+		faint_t -= dt
+		if armed and pin_limb != "arm_r" and t != null and threat_visible:
+			_face(threat_pos() - global_position, dt)
+			try_burst()
+			_burst_tick(dt)
+			if randf() < dt * 0.15:
+				say("pinned_fire")
+		elif randf() < dt * 0.2:
+			say("pinned")
+		_pose_warden(dt, 0.0)
+		if faint_t <= 0.0:
+			conscious = false
+			say("passout")
+	else:
+		model.rotation.x = lerpf(model.rotation.x, 0.35, dt * 2.0)
+		arm_l.rotation = arm_l.rotation.lerp(Vector3(0.1, 0, -0.2), dt * 3.0)
+		arm_r.rotation = arm_r.rotation.lerp(Vector3(0.1, 0, 0.2), dt * 3.0)
+	bleedout_t -= dt
+	if bleedout_t <= 0.0:
+		_die(Vector3.DOWN, 10.0)
+
+
+## Humans only: out of the fight. Screaming first, then unconscious; they
+## bleed out unless... well, they bleed out anyway, but slower if dragged
+## to cover.
+func go_down() -> void:
+	if state == "downed" or kind != "warden":
+		return
+	state = "downed"
+	conscious = true
+	scream_t = randf_range(3.0, 5.0)
+	bleedout_t = randf_range(35.0, 50.0)
+	crouched = false
+	burst = 0
+	nav_path = PackedVector3Array()
+	velocity = Vector3.ZERO
+	if gun_light:
+		gun_light.get_parent().visible = false
+	say("scream")
+	# lie on the floor
+	model.rotation.x = 1.45
+	model.position.y = 0.2
+	var cap := cs_body.shape as CapsuleShape3D
+	cap.height = 0.9
+	cs_body.position.y = 0.45
+
+
+func _downed_tick(dt: float) -> void:
+	velocity.x = 0.0
+	velocity.z = 0.0
+	velocity.y = maxf(velocity.y - 15.0 * dt, -20.0)
+	move_and_slide()
+	if conscious:
+		scream_t -= dt
+		# writhing
+		arm_l.rotation.x = 0.4 + sin(time * 9.0) * 0.7
+		arm_r.rotation.x = 0.4 + cos(time * 7.0) * 0.7
+		leg_l.rotation.x = sin(time * 6.0) * 0.4
+		if randf() < dt * 0.8:
+			say("scream")
+			G.sfx.play("warden_pain", global_position + Vector3(0, 0.5, 0), -2.0, 0.2)
+		if scream_t <= 0.0:
+			conscious = false
+			say("passout")
+	else:
+		arm_l.rotation = arm_l.rotation.lerp(Vector3(0.0, 0, -0.5), dt * 2.0)
+		arm_r.rotation = arm_r.rotation.lerp(Vector3(0.0, 0, 0.5), dt * 2.0)
+	bleedout_t -= dt
+	if bleedout_t <= 0.0:
+		_die(Vector3.DOWN, 10.0)
+
+
+## A teammate drags us by the collar to safety.
+func start_drag(by: Enemy) -> void:
+	if state != "downed":
+		return
+	state = "dragged"
+	dragger = by
+	collision_mask = 0
+
+
+func end_drag() -> void:
+	if state != "dragged":
+		return
+	state = "downed"
+	dragger = null
+	collision_mask = G.L_WORLD | G.L_PROP | G.L_ENEMY
+	# safe behind cover, they last a lot longer
+	bleedout_t += 30.0
+
+
+func _dragged_tick(dt: float) -> void:
+	if dragger == null or not is_instance_valid(dragger) or not dragger.alive or dragger.state != "normal":
+		end_drag()
+		return
+	var back := dragger.model.global_transform.basis.z
+	back.y = 0.0
+	var want := dragger.global_position + back.normalized() * 0.9
+	global_position = global_position.lerp(Vector3(want.x, global_position.y, want.z), minf(1.0, dt * 8.0))
+	model.rotation.y = dragger.model.rotation.y
+	bleedout_t -= dt * 0.5
+	if bleedout_t <= 0.0:
+		_die(Vector3.DOWN, 10.0)
