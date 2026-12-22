@@ -293,7 +293,8 @@ func _physics_process(dt: float) -> void:
 		_spear_update(dt)
 	if trail_t > 0.0:
 		trail_t -= dt
-		if linear_velocity.length() > 9.0 and not held:
+		# (not right in front of your face: the streak starts a few metres out)
+		if linear_velocity.length() > 9.0 and not held and not (G.alive_player() and G.player.cam.global_position.distance_to(global_position) < 3.5):
 			G.fx.trail(global_position)
 	if not leaks.is_empty() and paint > 0.0:
 		_leak(dt)

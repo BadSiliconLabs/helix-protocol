@@ -1,0 +1,32 @@
+# Helix Protocol: TODO
+
+Working list, newest requests first. `[x]` done (in the next release unless noted), `[~]` in progress, `[ ]` not started.
+
+## In progress
+- [~] **New enemy types** (next up)
+
+## Next
+- [ ] **New enemy types:**
+  - [ ] Monster *Brute*: big and tanky, smashes and throws props, needs more than one spear to pin
+  - [ ] Monster *Crawler*: low and fast, comes in packs, hard to hit
+  - [ ] Human *Shield* trooper: blocks bullets and pipes from the front; the tether can rip the shield away
+  - [ ] Human *Marksman*: laser sight, holds high ground (catwalks), relocates after firing
+- [ ] **More levels** using the vertical system (The Foundry is the first) (each with its own materials and mood)
+- [ ] Debug overlay in ghost mode: each enemy's goal / plan / state / traits above its head
+- [ ] Smart objects: soldiers flip desks for cover, use doors deliberately
+- [ ] Update the older test suites for the v2.4 / v2.5 changes (tether-first loadout, orbit, no aim pull): smoke, desktop, spear, touch, physics, saw, sandbox, lighting
+- [ ] Visual pass on new poses (crouch, writhing, dragging, pinned) in screenshots
+- [ ] Play-test on a device (not possible from here)
+
+## Done (v2.6)
+- [x] **Vertical levels**: per-area ceiling heights, platforms / catwalks with railings and supports, solid blocks with walkable tops, ramps, 3D navigation (enemies path up ramps and along catwalks), baked light respects decks, extra lamps per height, units placed on structures
+- [x] New materials: brick, rusted corrugated metal, steel grating, wooden planks, hazard stripes
+- [x] **New level: "The Foundry"** (chapter 2): tall foundry hall with catwalks and a furnace, container yard with a climbable container stack and a watchtower, two-storey brick office block with an upper floor, freight lift
+- [x] Per-individual personalities (monsters: strength, stalker, hunger, claws, speed, health, skin, silent; humans: bravery, aim, reflexes, toughness, chattiness, grenades)
+  - weak monsters stay pinned until prey comes into lunge range; strong ones tear free; the strongest work off a body pin
+  - tough humans fight on after losing a limb, keep firing longer when pinned, some pull the pipe out themselves; cowards hug cover, panic when a friend dies, rarely rescue under fire; brave ones flank and rescue
+- [x] Fix: a pinned Warden could end up inside the wall and shoot through it
+- [x] Fix: the launch trail no longer starts in front of the camera
+- [x] Mobile aim assist: no more pulling; optional, off-by-default slowdown only ("AIM SLOWDOWN")
+- [x] Debug ghost mode (F2, pause menu, sandbox menu): fly, invisible, intangible, can still shoot and use the tether
+- [x] Better enemy animation: knees, real gait (lifting leg bends), bob and lean, turning shuffle, husk lurch / reach / head twitch, hit jerk, kneeling crouch, downed pose

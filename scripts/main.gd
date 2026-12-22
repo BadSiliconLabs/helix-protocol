@@ -79,6 +79,7 @@ func _setup_input() -> void:
 	_add_action("spawn_menu", [KEY_B])
 	_add_action("inventory", [KEY_TAB, KEY_I])
 	_add_action("flashlight", [KEY_L])
+	_add_action("ghost", [KEY_F2])
 	_add_action("fire", [], MOUSE_BUTTON_LEFT)
 	_add_action("crouch", [KEY_CTRL])
 	_add_action("next_weapon", [KEY_Q])
@@ -305,6 +306,9 @@ func clear_all() -> void:
 
 ## Wake up enemies within earshot.
 func noise(pos: Vector3, radius: float) -> void:
+	# a ghost's own noises go unheard
+	if G.ghost and G.alive_player() and G.player.global_position.distance_to(pos) < 3.0:
+		return
 	for e in G.enemies:
 		if is_instance_valid(e) and e.alive and e.global_position.distance_to(pos) < radius:
 			# they know roughly where it came from: worth a look
@@ -507,6 +511,8 @@ func _notification(what: int) -> void:
 
 ## Inventory is caught before the GUI: Tab would otherwise just move button focus.
 func _input(e: InputEvent) -> void:
+	if state == "play" and e.is_action_pressed("ghost") and not e.is_echo():
+		G.ghost = not G.ghost
 	if state == "play" and hud and e.is_action_pressed("inventory") and not e.is_echo():
 		hud.toggle_inventory()
 		get_viewport().set_input_as_handled()
@@ -642,7 +648,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 2.5", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 2.6", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()
@@ -699,6 +705,10 @@ func _build_pause() -> void:
 	pause_layer.add_child(pause_box)
 	_button(pause_box, "RESUME", toggle_pause)
 	_button(pause_box, "OPTIONS", func(): _open_options("pause"))
+	var gb := _button(pause_box, "GHOST MODE (DEBUG): OFF", func(): pass, Ui.VIOLET)
+	gb.pressed.connect(func():
+		G.ghost = not G.ghost
+		gb.text = "GHOST MODE (DEBUG): " + ("ON" if G.ghost else "OFF"))
 	_button(pause_box, "RESTART LEVEL", func(): start_game(), Ui.AMBER)
 	_button(pause_box, "MAIN MENU", to_menu, Ui.RED)
 
@@ -756,7 +766,7 @@ func _build_options() -> void:
 	_slider("RENDER SCALE", "res", 0.4, 1.0, 0.05, func(v): get_viewport().scaling_3d_scale = v)
 	_slider("VOLUME", "vol", 0.0, 1.0, 0.05, func(v): G.sfx.set_volume(v))
 	_slider("MUSIC", "music", 0.0, 1.0, 0.05, func(v): G.sfx.set_music_volume(v))
-	_slider("AIM ASSIST (TOUCH)", "assist", 0.0, 1.0, 0.1, func(_v): pass)
+	_slider("AIM SLOWDOWN (TOUCH)", "aim_slow", 0.0, 1.0, 0.1, func(_v): pass)
 	_slider("HUD SIZE", "hud", 0.5, 1.0, 0.05, func(_v): pass)
 	_slider("BUTTON SIZE", "ui", 0.7, 1.4, 0.05, func(_v):
 		if hud and hud.touch:

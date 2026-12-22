@@ -10,7 +10,7 @@ extends RefCounted
 ##   stations:    [cell, ...]  Helix Sequencers ("free_helix" makes them free + offer everything)
 ##   genes:       [cell, ...]  gene samples lying around
 
-const ORDER := ["ch1", "sandbox"]
+const ORDER := ["ch1", "ch2", "sandbox"]
 
 const DEFS := {
 	"ch1": {
@@ -79,6 +79,104 @@ const DEFS := {
 			[37, 16, 46, 24, Color(1.0, 0.3, 0.24)],
 		],
 		"genes": [Vector2i(6, 9), Vector2i(16, 2), Vector2i(25, 27), Vector2i(24, 10), Vector2i(45, 18), Vector2i(2, 18), Vector2i(30, 3)],
+		"free_helix": false,
+	},
+	"ch2": {
+		"title": "THE FOUNDRY",
+		"subtitle": "CHAPTER 2  -  MOLTEN GROUND",
+		"menu_name": "CHAPTER 2:  THE FOUNDRY",
+		"blurb": "Catwalks, container stacks and a two-storey office block. Reach the freight lift.",
+		"objective": "OBJECTIVE: REACH THE FREIGHT LIFT",
+		"start_yaw": 0.0,
+		"sandbox": false,
+		"map": [
+			"RRRRRRRRRRRRRRRRRRRRR###########################",
+			"R....................#,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"R....................#,,*,,,,,,,,,,,,,,,,,,,,n,#",
+			"R....................#,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"R.........h..........#,,,,,,,,,,,,,,w,,,,,,,,,,#",
+			"R....................#,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"R...........S........D,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"R....................D,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"R.....L.......L......#,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"R....................#,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"R....................#,,,,,,,,w,,,,,,,,,,,,,,,,#",
+			"R...P...........h....#,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"R.+...L.......L......#,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"R..................a.#,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"RRRRRRRRRRDRRRRRRRRRR#,,,,,,,,,,,,,,,,,,,,,,w,,#",
+			"BBBBBBBBBBDBBBBBBBBBBB,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"B....................B,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"B..................a.B,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"B....................B,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"B....................B,,,,,,,,,,,,,,,,,h,,,,,,,#",
+			"B...L.......L........B,,,,,,h,,,,,,,,,,,,,,,,+,#",
+			"B....................B,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"B....................D,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"B....................D,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"B.......h.........L..B,,,,,,,,,,,,w,,,,,,,,,,,,#",
+			"B....................B,,,,,,,,,,,,,,,,,,,,,,,,,#",
+			"B....................B,,,,,,,,,,,,,,,,,,MMMDMMMM",
+			"B...L.......L........B,,,,,,,,,,,,,,,,,,M......M",
+			"B...............w....B,,,,,,,,,,,,,,,,,,M..L...M",
+			"B.+..................B,,,,,,,,G,,,,,,,,,M..XXX.M",
+			"B....................B,,,,,,,,,,,,,,,,,,M..XXX.M",
+			"BBBBBBBBBBBBBBBBBBBBBB##################MMMMMMMM",
+		],
+		"h_out": 10.0,
+		# the foundry hall and the office block are tall; catwalks and an upper floor inside
+		"tall": [[1, 1, 20, 13, 8.0], [1, 16, 20, 30, 7.0]],
+		"floors": [[1, 1, 20, 13, "concrete"], [1, 16, 20, 30, "planks"]],
+		"structures": [
+			# foundry hall: catwalks along the north and east walls, ramp up
+			{"t": "platform", "r": [2, 1, 19, 2], "h": 4.0, "tex": "grate"},
+			{"t": "platform", "r": [18, 3, 19, 12], "h": 4.0, "tex": "grate"},
+			{"t": "ramp", "r": [2, 3, 3, 9], "up": "n", "h0": 0.0, "h1": 4.0, "tex": "grate"},
+			{"t": "block", "r": [8, 6, 11, 8], "h": 3.0, "tex": "rust"},
+			{"t": "block", "r": [4, 5, 5, 6], "h": 1.4, "tex": "metal"},
+			# the yard: containers (one climbable), a watchtower
+			{"t": "block", "r": [25, 3, 26, 6], "h": 2.6, "tex": "rust"},
+			{"t": "block", "r": [27, 3, 28, 4], "h": 5.2, "tex": "rust"},
+			{"t": "ramp", "r": [25, 7, 26, 10], "up": "n", "h0": 0.0, "h1": 2.6, "tex": "planks"},
+			{"t": "platform", "r": [38, 8, 40, 10], "h": 4.0, "tex": "grate"},
+			{"t": "ramp", "r": [41, 8, 41, 13], "up": "n", "h0": 0.0, "h1": 4.0, "tex": "grate"},
+			{"t": "block", "r": [30, 18, 33, 19], "h": 2.6, "tex": "rust"},
+			{"t": "ramp", "r": [34, 18, 37, 19], "up": "w", "h0": 0.0, "h1": 2.6, "tex": "planks"},
+			{"t": "block", "r": [36, 22, 37, 25], "h": 2.6, "tex": "rust"},
+			{"t": "block", "r": [25, 24, 27, 25], "h": 2.6, "tex": "rust"},
+			{"t": "block", "r": [44, 6, 45, 7], "h": 1.2, "tex": "crate"},
+			# office block: upper floor, landing, ramp up from the atrium
+			{"t": "platform", "r": [1, 16, 13, 30], "h": 3.5, "tex": "planks"},
+			{"t": "platform", "r": [14, 16, 16, 17], "h": 3.5, "tex": "planks"},
+			{"t": "ramp", "r": [15, 18, 16, 25], "up": "n", "h0": 0.0, "h1": 3.5, "tex": "planks"},
+		],
+		"lamps": [[4, 20, 7.0], [10, 26, 7.0], [7, 2, 8.0], [15, 2, 8.0]],
+		"units": [
+			["warden", 8, 1, 4.0], ["warden", 18, 7, 4.0], ["husk", 14, 2, 4.0],
+			["warden", 39, 9, 4.0], ["warden", 26, 4, 2.6], ["warden", 31, 18, 2.6],
+			["warden", 6, 22, 3.5], ["warden", 10, 28, 3.5], ["husk", 3, 25, 3.5],
+			["armor", 3, 17, 3.5], ["ammo", 12, 29, 3.5], ["health", 19, 10, 4.0], ["grenade", 40, 10, 4.0],
+		],
+		"clutter": [
+			[1, 1, 20, 13, [["crate", 4], ["barrel", 3], ["pipe", 6], ["saw", 4], ["block", 3]]],
+			[22, 1, 46, 14, [["pipe", 6], ["block", 6], ["can", 4], ["barrel", 3], ["cardboard", 3]]],
+			[22, 15, 46, 30, [["pipe", 5], ["saw", 3], ["block", 4], ["crate", 3]]],
+			[1, 16, 20, 30, [["desk", 4], ["chair", 5], ["cabinet", 3], ["can", 3], ["cardboard", 3]]],
+		],
+		"extra": [["pipe", Vector2i(5, 9)], ["pipe", Vector2i(6, 9)], ["saw", Vector2i(3, 12)]],
+		"checkpoints": [
+			[1, [Vector2i(22, 6), Vector2i(22, 7)], Vector2i(23, 7), -PI * 0.5],
+			[2, [Vector2i(10, 16)], Vector2i(10, 17), PI],
+			[3, [Vector2i(43, 27)], Vector2i(43, 28), PI],
+		],
+		"spawners": [],
+		"stations": [Vector2i(17, 5), Vector2i(23, 29)],
+		"light_zones": [
+			[1, 1, 20, 13, Color(1.0, 0.62, 0.32)],
+			[1, 16, 20, 30, Color(0.95, 0.85, 0.7)],
+			[41, 27, 46, 30, Color(1.0, 0.3, 0.24)],
+		],
+		"genes": [Vector2i(9, 12), Vector2i(33, 2), Vector2i(4, 29), Vector2i(44, 24)],
 		"free_helix": false,
 	},
 	"sandbox": {

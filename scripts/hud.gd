@@ -391,6 +391,8 @@ func _paint(c: CanvasItem) -> void:
 		_txt(c, lr.position + Vector2(12, 21), line, Ui.XS, Color(sb[2], sa))
 		sy -= 32.0
 	subs = subs.filter(func(x): return float(x[3]) > 0.0)
+	if G.ghost:
+		_txt(c, Vector2(vs.x * 0.5, 54), "GHOST MODE", Ui.XS, Color(Ui.VIOLET, 0.8), HORIZONTAL_ALIGNMENT_CENTER, 0)
 	if G.settings.fps:
 		_txt(c, Vector2(vs.x * 0.5, 30), "%d FPS" % Engine.get_frames_per_second(), Ui.XS, Ui.MUTED, HORIZONTAL_ALIGNMENT_CENTER, 0)
 
@@ -436,7 +438,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 2.5", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 2.6", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)
@@ -711,7 +713,7 @@ func _build_spawn_menu() -> void:
 	var tg := HBoxContainer.new()
 	tg.add_theme_constant_override("separation", 30)
 	vb.add_child(tg)
-	for opt in [["GOD MODE", "god"], ["INFINITE AMMO", "inf_ammo"], ["ENEMY AI OFF", "ai_off"]]:
+	for opt in [["GOD MODE", "god"], ["INFINITE AMMO", "inf_ammo"], ["ENEMY AI OFF", "ai_off"], ["GHOST MODE (F2)", "ghost"]]:
 		var c := CheckButton.new()
 		c.text = opt[0]
 		c.name = "toggle_" + str(opt[1])

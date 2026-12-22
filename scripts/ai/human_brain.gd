@@ -65,16 +65,24 @@ func facts() -> Dictionary:
 func _relevance(g: String) -> float:
 	match g:
 		"help":
-			return 0.95 if _ally() != null else 0.0
+			if _ally() == null:
+				return 0.0
+			# cowards won't run out under fire to save anyone
+			var brave: float = a.trt("bravery")
+			return 0.95 if (a.under_fire_t <= 0.0 or brave > 0.4) else 0.5
 		"cover":
+			if a.panic_t > 0.0:
+				return 0.99
 			if a.threat == null or not a.armed:
 				return 0.0
 			var f := facts()
 			if f.in_cover:
 				return 0.0
+			var br: float = a.trt("bravery")
 			if a.under_fire_t > 0.0:
-				return 0.88
-			return 0.75 if a.hp < 28.0 else 0.0
+				# the brave keep pushing (kill is 0.8), the timid dive for cover
+				return lerpf(0.95, 0.7, br)
+			return 0.75 if a.hp < lerpf(40.0, 20.0, br) else 0.0
 		"kill":
 			if a.threat == null:
 				return 0.0
@@ -91,7 +99,8 @@ func _actions() -> Array:
 	var t = a.threat
 	var td: float = a.flat_dist(a.threat_pos()) if t != null else 99.0
 	if a.armed:
-		out.append({"name": "attack", "pre": {"weapon_loaded": true, "target_visible": true}, "eff": {"target_dead": true}, "cost": 4.0})
+		var brave: float = a.trt("bravery")
+		out.append({"name": "attack", "pre": {"weapon_loaded": true, "target_visible": true}, "eff": {"target_dead": true}, "cost": 3.0 + (1.0 - brave) * 2.5})
 		out.append({"name": "reload", "pre": {}, "eff": {"weapon_loaded": true}, "cost": 1.0})
 		if t != null:
 			if cover.is_empty() or a.flat_dist(cover.pos) > 0.9:
@@ -105,7 +114,7 @@ func _actions() -> Array:
 			out.append({"name": "grenade", "pre": {"has_grenade": true}, "eff": {"target_dead": true}, "cost": 2.5})
 	if t != null:
 		var flank: bool = a.squad_order.get("type", "") == "flank"
-		out.append({"name": "flank" if flank else "advance", "pre": {}, "eff": {"target_visible": true}, "cost": 2.0 if flank else 3.0})
+		out.append({"name": "flank" if flank else "advance", "pre": {}, "eff": {"target_visible": true}, "cost": 2.0 if flank else 3.5 - float(a.trt("bravery"))})
 		if td < 2.2:
 			out.append({"name": "melee", "pre": {}, "eff": {"target_dead": true}, "cost": 1.0})
 		elif not a.armed:

@@ -67,7 +67,7 @@ func setup(lvl: Level) -> void:
 			e.pulse = red
 			if level.dynamic:
 				var sl := SpotLight3D.new()
-				sl.position = Vector3(p.x, Level.H_IN - 0.2, p.z)
+				sl.position = Vector3(p.x, p.y + 0.1, p.z)
 				sl.rotation.x = -PI * 0.5
 				sl.light_color = col
 				sl.spot_range = 13.0
@@ -198,7 +198,8 @@ func _make_beacons() -> void:
 		c += p
 	c /= xs.size()
 	var root := Node3D.new()
-	root.position = Vector3(c.x, Level.H_IN - 0.25, c.z)
+	var cc := level.world_to_cell(c)
+	root.position = Vector3(c.x, level.ceil_h(cc.x, cc.y) - 0.25, c.z)
 	add_child(root)
 	var housing := MeshInstance3D.new()
 	housing.mesh = TexGen.cylinder(0.14, 0.2, 10)

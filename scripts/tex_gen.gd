@@ -51,9 +51,9 @@ static func fbm(u: float, v: float, base: int, s: int, octaves := 4) -> float:
 ## v2 textures: 128 px, height-map embossed, cached to user:// after the
 ## first launch (generation is too slow to repeat on every phone start).
 const T2 := 128
-const TEX_VERSION := 4
+const TEX_VERSION := 5
 const V2 := ["concrete", "metal", "tile", "floor", "ceiling", "ground", "crate", "barrel", "door",
-	"armor", "fabric", "skin", "gunmetal", "desk"]
+	"armor", "fabric", "skin", "gunmetal", "desk", "brick", "grate", "rust", "planks", "hazard"]
 static var _nz := {}
 
 
@@ -1213,4 +1213,87 @@ static func _gen_v2(tname: String) -> Image:
 					col[i] = c
 					hgt[i] = h
 			emb = 1.0
+		"brick":
+			# red brick, offset courses, sooty mortar
+			var n1 := _noise(151, 0.05, 4)
+			var fine := _noise(152, 0.45, 2)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var row := y / 16
+					var bx := (x + (8 if row % 2 == 1 else 0)) % 32
+					var by := y % 16
+					var mortar := bx < 2 or by < 2
+					var bid := hsh((x + (8 if row % 2 == 1 else 0)) / 32, row, 9)
+					var c := Color(0.55, 0.24, 0.18) * (0.75 + bid * 0.4) * (0.9 + n1[i] * 0.2)
+					c += Color(1, 1, 1) * (fine[i] - 0.5) * 0.05
+					var h := 0.7 + fine[i] * 0.2
+					if mortar:
+						c = Color(0.38, 0.36, 0.33) * (0.8 + n1[i] * 0.3)
+						h = 0.1
+					if n1[i] < 0.3:
+						c *= 0.75
+					col[i] = c
+					hgt[i] = h
+			emb = 1.2
+		"grate":
+			# steel floor grating: bars + dark holes
+			var n1 := _noise(161, 0.06, 3)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var bar := (x % 16) < 4 or (y % 8) < 2
+					var c := Color(0.42, 0.44, 0.46) * (0.85 + n1[i] * 0.3) if bar else Color(0.05, 0.05, 0.06)
+					if bar and n1[i] > 0.66:
+						c = c.lerp(Color(0.42, 0.24, 0.12), 0.5)
+					col[i] = c
+					hgt[i] = 1.0 if bar else 0.0
+			emb = 1.4
+		"rust":
+			# corrugated, rusting sheet metal
+			var n1 := _noise(171, 0.04, 4)
+			var n2 := _noise(172, 0.12, 3)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var wave := 0.5 + 0.5 * sin(x * TAU / 16.0)
+					var base := Color(0.32, 0.38, 0.4).lerp(Color(0.48, 0.25, 0.12), clampf((n1[i] - 0.35) * 2.2, 0.0, 1.0))
+					var c := base * (0.7 + wave * 0.45) * (0.9 + n2[i] * 0.2)
+					if n2[i] > 0.7:
+						c = c.lerp(Color(0.25, 0.12, 0.06), 0.6)
+					col[i] = c
+					hgt[i] = wave
+			emb = 1.3
+		"planks":
+			# worn wooden floor boards
+			var grain := _noise(181, 0.03, 3)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var board := y / 21
+					var off := int(hsh(board, 3, 5) * 128.0)
+					var seam := y % 21 == 0 or (x + off) % 64 == 0
+					var gx := grain[(y % 128) * T2 + ((x * 3 + board * 17) % 128) / 4]
+					var c := Color(0.5, 0.34, 0.2) * (0.7 + hsh(board, 1, 7) * 0.35) * (0.85 + gx * 0.3)
+					var h := 0.6 + gx * 0.2
+					if seam:
+						c = Color(0.12, 0.08, 0.05)
+						h = 0.0
+					col[i] = c
+					hgt[i] = h
+			emb = 1.0
+		"hazard":
+			# yellow / black warning stripes, scuffed
+			var n1 := _noise(191, 0.08, 3)
+			for y in T2:
+				for x in T2:
+					var i := y * T2 + x
+					var stripe := int((x + y) / 22) % 2 == 0
+					var c := Color(0.85, 0.65, 0.1) if stripe else Color(0.1, 0.1, 0.1)
+					c *= 0.8 + n1[i] * 0.3
+					if n1[i] < 0.25:
+						c = c.lerp(Color(0.3, 0.3, 0.3), 0.4)
+					col[i] = c
+					hgt[i] = 0.5
+			emb = 0.6
 	return _compose(col, hgt, emb)

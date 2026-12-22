@@ -29,7 +29,12 @@ const LINES := {
 	"man_down": ["MAN DOWN!", "WE LOST ONE!", "HE'S DOWN!"],
 	"spear": ["WHAT THE HELL WAS THAT?!", "WATCH THE PIPES!", "HE'S THROWING STUFF!"],
 	"freed": ["I'M OFF! THANKS!", "GOD, THAT HURT.", "BACK IN THE FIGHT!"],
+	"tough": ["IT'S JUST AN ARM!", "I'M STILL IN THIS!", "THAT ALL YOU GOT?!"],
+	"panic": ["HE'S DEAD! HE'S DEAD!", "I'M NOT DYING HERE!", "FALL BACK! FALL BACK!"],
+	"self_free": ["RRAAGH! I'M LOOSE!", "GET... THIS... OUT!", "I'M FREE! I'M FREE!"],
 }
+## always worth hearing, whoever is talking
+const URGENT := ["scream", "pinned", "panic", "man_down", "self_free", "tough"]
 
 var t := 0.0
 ## cover cell (Vector2i) -> agent
@@ -79,6 +84,9 @@ func say(e: Enemy, key: String) -> void:
 		return
 	if e.global_position.distance_to(G.player.global_position) > 34.0:
 		return
+	# quiet types talk less
+	if not URGENT.has(key) and randf() > float(e.trt("chatty", 1.0)):
+		return
 	line_cd[key] = now + (1.2 if key == "scream" else 3.0)
 	agent_cd[e] = now + 2.2
 	var opts: Array = LINES[key]
@@ -124,6 +132,9 @@ func _assign_help(humans: Array) -> void:
 		for o in humans:
 			if o == w or not _able(o) or o.squad_order.get("type", "") == "help":
 				continue
+			# loyalty runs with nerve: cowards rarely volunteer
+			if float(o.trt("bravery")) < 0.25 and o.under_fire_t > 0.0:
+				continue
 			var d: float = o.global_position.distance_to(w.global_position)
 			if d < bd and not G.level.find_path(o.global_position, w.global_position).is_empty():
 				bd = d
@@ -137,6 +148,7 @@ func _assign_flank(humans: Array) -> void:
 	if not G.alive_player():
 		return
 	var engaged: Array = humans.filter(func(e): return _able(e) and e.armed and e.threat == G.player)
+	var bold: Array = engaged.filter(func(e): return float(e.trt("bravery")) > 0.35)
 	if engaged.size() < 2:
 		return
 	for e in engaged:
@@ -160,7 +172,7 @@ func _assign_flank(humans: Array) -> void:
 		if not G.level.walkable(c):
 			continue
 		pt = G.level.cell_center(c.x, c.y)
-		for e in engaged:
+		for e in bold:
 			var d: float = e.global_position.distance_to(pt)
 			if d < bd and not G.level.find_path(e.global_position, pt).is_empty():
 				bd = d

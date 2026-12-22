@@ -25,6 +25,11 @@ var last_known := Vector3.ZERO
 var model: Node3D
 var leg_l: Node3D
 var leg_r: Node3D
+var knees := {}
+var husk_torso: Node3D
+var step_phase_prev := 0.0
+var yaw_prev := 0.0
+var twitch_t := 0.0
 var arm_l: Node3D
 var arm_r: Node3D
 var muzzle: Node3D
@@ -71,6 +76,7 @@ var pin_local := Vector3.ZERO
 var pin_limb := ""
 var rip_t := 0.0
 var pin_loose_t := 0.0
+var pin_settled := false
 # humans: wounded
 var conscious := true
 var faint_t := 0.0
@@ -78,6 +84,19 @@ var bleedout_t := 0.0
 var scream_t := 0.0
 var dragger: Enemy = null
 var sense_t := 0.0
+## Personality: rolled per individual, so no two of the same kind act alike.
+##   strength  (monsters) can it tear a pinned limb off / pull free
+##   stalker   (monsters) creeps in, then sprints the last few metres
+##   hunger    (monsters) gets distracted by downed humans
+##   bravery   (humans)   cover vs. pushing, rescuing under fire, panic
+##   aim       both: accuracy multiplier; reaction: how fast it reacts
+##   toughness (humans)   fights on after losing a limb, lasts on a wall
+##   chatty    (humans)   how often it talks on the radio
+var traits := {}
+var panic_t := 0.0
+var speed_mul := 1.0
+var lunge_cd := 0.0
+var self_free_t := INF
 var cur_layer := 0
 var mats: Array = []
 var last_hit_head := false
@@ -108,6 +127,7 @@ func setup(k: String, pos: Vector3) -> void:
 		speed = 4.6
 		_build_husk()
 	_merge_parts()
+	_roll_traits()
 	if kind == "warden":
 		_pose_warden(0.0, 0.0)
 	model.rotation.y = randf() * TAU
@@ -319,9 +339,13 @@ func _build_warden() -> void:
 		var sh: String = "shin_" + side
 		_part(leg, Vector3(0.19, 0.47, 0.21), Vector3(0, -0.23, 0), suit, Vector3.ZERO, th, "fabric", 0.03)
 		_part(leg, Vector3(0.16, 0.26, 0.05), Vector3(0, -0.2, -0.12), plate, Vector3(0.08, 0, 0), th, "armor", 0.015)
-		_part(leg, Vector3(0.17, 0.13, 0.09), Vector3(0, -0.48, -0.11), plate, Vector3.ZERO, sh, "armor", 0.03)
-		_part(leg, Vector3(0.2, 0.36, 0.22), Vector3(0, -0.7, 0), plate, Vector3.ZERO, sh, "armor", 0.04)
-		_part(leg, Vector3(0.21, 0.12, 0.32), Vector3(0, -0.9, -0.04), boot, Vector3.ZERO, sh, "fabric", 0.03)
+		var knee := Node3D.new()
+		knee.position = Vector3(0, -0.48, 0)
+		leg.add_child(knee)
+		knees[side] = knee
+		_part(knee, Vector3(0.17, 0.13, 0.09), Vector3(0, 0.0, -0.11), plate, Vector3.ZERO, sh, "armor", 0.03)
+		_part(knee, Vector3(0.2, 0.36, 0.22), Vector3(0, -0.22, 0), plate, Vector3.ZERO, sh, "armor", 0.04)
+		_part(knee, Vector3(0.21, 0.12, 0.32), Vector3(0, -0.42, -0.04), boot, Vector3.ZERO, sh, "fabric", 0.03)
 		_marker(leg, "hip_" + side, Vector3.ZERO)
 		_marker(leg, "knee_" + side, Vector3(0, -0.48, 0))
 	# pelvis + belt
@@ -412,13 +436,18 @@ func _build_husk() -> void:
 	for side in ["l", "r"]:
 		var leg: Node3D = leg_l if side == "l" else leg_r
 		_part(leg, Vector3(0.18, 0.42, 0.2), Vector3(0, -0.205, 0), rag, Vector3.ZERO, "thigh_" + side, "fabric", 0.03)
-		_part(leg, Vector3(0.13, 0.38, 0.14), Vector3(0, -0.6, 0), skin, Vector3.ZERO, "shin_" + side, "skin", 0.03)
-		_part(leg, Vector3(0.15, 0.07, 0.25), Vector3(0, -0.79, -0.05), skin, Vector3.ZERO, "shin_" + side, "skin", 0.02)
+		var knee := Node3D.new()
+		knee.position = Vector3(0, -0.41, 0)
+		leg.add_child(knee)
+		knees[side] = knee
+		_part(knee, Vector3(0.13, 0.38, 0.14), Vector3(0, -0.19, 0), skin, Vector3.ZERO, "shin_" + side, "skin", 0.03)
+		_part(knee, Vector3(0.15, 0.07, 0.25), Vector3(0, -0.38, -0.05), skin, Vector3.ZERO, "shin_" + side, "skin", 0.02)
 		_marker(leg, "hip_" + side, Vector3.ZERO)
 		_marker(leg, "knee_" + side, Vector3(0, -0.41, 0))
 	_part(model, Vector3(0.4, 0.2, 0.25), Vector3(0, 0.88, 0), rag, Vector3.ZERO, "pelvis", "fabric", 0.04)
 	var torso := _pivot(Vector3(0, 0.95, 0))
 	torso.rotation.x = -0.55
+	husk_torso = torso
 	_part(torso, Vector3(0.44, 0.58, 0.3), Vector3(0, 0.32, 0), skin, Vector3.ZERO, "chest", "skin", 0.07)
 	_part(torso, Vector3(0.47, 0.2, 0.33), Vector3(0, 0.08, 0), rag, Vector3.ZERO, "chest", "fabric", 0.04)
 	for k in 3:
@@ -477,6 +506,11 @@ func _sees_point(p: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
+func _sees_point_from(a: Vector3, p: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(a, p, G.L_WORLD)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
 func _los() -> bool:
 	return G.alive_player() and _sees_point(G.player.global_position + Vector3(0, 1.5, 0))
 
@@ -525,7 +559,8 @@ func alert() -> void:
 	alerted = true
 	if G.alive_player() and threat == null:
 		last_known = G.player.global_position
-	G.sfx.play("radio" if kind == "warden" else "husk_alert", global_position + Vector3(0, 1.5, 0))
+	if kind == "warden" or not trt("silent", false):
+		G.sfx.play("radio" if kind == "warden" else "husk_alert", global_position + Vector3(0, 1.5, 0))
 	G.main.noise(global_position, 9.0)
 
 
@@ -558,7 +593,6 @@ func _flow_move() -> Vector3:
 
 ## Head for p along an A* path over the level grid (repaths as p moves).
 func move_to(p: Vector3) -> void:
-	p.y = 0.0
 	nav_repath_t -= get_physics_process_delta_time()
 	if nav_goal != Vector3.INF and nav_goal.distance_to(p) < 1.0 and (nav_repath_t > 0.0 or nav_arrived):
 		return
@@ -568,6 +602,11 @@ func move_to(p: Vector3) -> void:
 	nav_i = 0
 	nav_arrived = flat_dist(p) < 0.5
 	nav_failed = nav_path.is_empty() and not nav_arrived and flat_dist(p) > 2.0
+
+
+## Close to a waypoint (and on its level: a catwalk above doesn't count).
+func _reached(wp: Vector3, r: float) -> bool:
+	return flat_dist(wp) < r and absf(wp.y - global_position.y) < 1.5
 
 
 func nav_move() -> Vector3:
@@ -580,7 +619,7 @@ func nav_move() -> Vector3:
 			nav_arrived = true
 			return Vector3.ZERO
 		return d.normalized()
-	while nav_i < nav_path.size() - 1 and flat_dist(nav_path[nav_i]) < 0.7:
+	while nav_i < nav_path.size() - 1 and _reached(nav_path[nav_i], 0.7):
 		nav_i += 1
 	var wp: Vector3 = nav_path[nav_i]
 	var to := wp - global_position
@@ -596,7 +635,7 @@ func nav_move() -> Vector3:
 ## Sensors -> working memory: who can we see, who do we go after.
 func _sense() -> void:
 	var cands: Array = []
-	if G.alive_player():
+	if G.alive_player() and not G.ghost:
 		cands.append(G.player)
 	for e in G.enemies:
 		if e == self or not is_instance_valid(e) or not e.alive:
@@ -627,13 +666,14 @@ func _sense() -> void:
 			# humans prefer the player unless a creature is right on them
 			var score := d + (0.0 if c == G.player else (12.0 if kind == "warden" and d > 7.0 else 0.0))
 			if c is Enemy and c.state == "downed":
-				score += 6.0
+				# most ignore the fallen; hungry monsters go for them first
+				score += -5.0 if float(trt("hunger", 0.0)) > 0.7 else 6.0
 			if score < bscore:
 				bscore = score
 				best = c
 	# forget stale memories
 	for k in mem.keys():
-		if not is_instance_valid(k) or (k is Enemy and not k.alive) or (k == G.player and not G.alive_player()) or time - float(mem[k].t) > 14.0:
+		if not is_instance_valid(k) or (k is Enemy and not k.alive) or (k == G.player and (not G.alive_player() or G.ghost)) or time - float(mem[k].t) > 14.0:
 			mem.erase(k)
 	if best != null:
 		threat = best
@@ -672,10 +712,14 @@ func _physics_process(dt: float) -> void:
 		_relight()
 	flinch = maxf(0.0, flinch - dt)
 	under_fire_t = maxf(0.0, under_fire_t - dt)
+	panic_t = maxf(0.0, panic_t - dt)
+	if kind == "warden":
+		speed_mul = 1.2 if panic_t > 0.0 else 1.0
 	_bleed(dt)
 	sense_t -= dt
 	if sense_t <= 0.0:
-		sense_t = randf_range(0.18, 0.3)
+		var rt: float = trt("reaction", 0.25)
+		sense_t = randf_range(rt * 0.8, rt * 1.2)
 		_sense()
 	sees = threat_visible and threat == G.player
 	match state:
@@ -708,7 +752,7 @@ func _physics_process(dt: float) -> void:
 			idle_t = randf_range(2.0, 5.0)
 			model.rotation.y += randf_range(-0.8, 0.8)
 		# hearing: humans investigate noises (G.main.noise alerts us directly)
-	var spd := speed * (0.35 if flinch > 0.0 else 1.0) * (0.55 if crouched else 1.0)
+	var spd := speed * speed_mul * (0.35 if flinch > 0.0 else 1.0) * (0.55 if crouched else 1.0)
 	if burst > 0 or fire_t < 0.0:
 		_burst_tick(dt)
 	var hv := move.normalized() * spd * minf(move.length(), 1.0) if move.length() > 0.01 else Vector3.ZERO
@@ -801,12 +845,14 @@ func _monster_think(dt: float) -> Vector3:
 		return Vector3.ZERO
 	if t == null or not is_instance_valid(t):
 		fire_t -= dt
-		return _flow_move() if G.alive_player() and disturbance == Vector3.INF else Vector3.ZERO
+		return _flow_move() if G.alive_player() and not G.ghost and disturbance == Vector3.INF else Vector3.ZERO
 	var tp := target_pos(t)
 	var d := flat_dist(tp)
 	fire_t -= dt
+	# stalkers creep up, then rush; the rest just charge
+	speed_mul = (0.5 if d > 6.5 else 1.4) if trt("stalker", false) else 1.0
 	if d < 1.9 and fire_t <= 0.0 and threat_visible:
-		fire_t = 0.6
+		fire_t = float(trt("swing_cd", 0.6))
 		melee_tick(t, dt)
 		return Vector3.ZERO
 	if d < 1.2:
@@ -838,6 +884,9 @@ func _shielded() -> bool:
 
 func _shoot_at(t: Node3D) -> void:
 	var m := muzzle.global_position
+	# never fire from inside a wall
+	if not G.level.walkable(G.level.world_to_cell(m)) or not _sees_point_from(m, target_pos(t)):
+		return
 	var tp := target_pos(t)
 	var dist := global_position.distance_to(tp)
 	var chance := clampf(0.8 - dist * 0.035, 0.15, 0.8) * aim_mult * (0.5 if state == "pinned" else 1.0)
@@ -872,26 +921,68 @@ func _shoot_at(t: Node3D) -> void:
 	G.fx.tracer(m, target)
 
 
+## Procedural locomotion: hips swing, the lifting leg bends at the knee, the
+## body bobs and leans into the walk; husks lurch, hunch and reach.
 func _animate(dt: float) -> void:
 	var hs := Vector2(velocity.x, velocity.z).length()
-	if hs > 0.3:
-		phase += dt * hs * 2.6
+	var husk := kind == "husk"
+	# turning on the spot still shuffles the feet
+	var turn := absf(wrapf(model.rotation.y - yaw_prev, -PI, PI)) / maxf(dt, 0.001)
+	yaw_prev = model.rotation.y
+	var drive := hs + minf(turn * 0.4, 1.2)
+	if drive > 0.3:
+		phase += dt * drive * (2.2 if husk else 2.6)
 	else:
 		phase = move_toward(phase, roundf(phase / PI) * PI, dt * 4.0)
-	var s := sin(phase) * minf(hs / 3.0, 1.0)
-	leg_l.rotation.x = s * 0.6
-	leg_r.rotation.x = -s * 0.6
-	if kind == "warden" and not crawling:
-		# crouch behind cover
-		model.position.y = lerpf(model.position.y, -0.36 if crouched else 0.0, minf(1.0, dt * 8.0))
-		if crouched:
-			leg_l.rotation.x = 1.2
-			leg_r.rotation.x = 0.9
+	var amt := clampf(drive / 3.0, 0.0, 1.0)
+	var sw := sin(phase) * amt
+	var cw := cos(phase)
+	leg_l.rotation.x = sw * 0.6
+	leg_r.rotation.x = -sw * 0.6
+	if knees.has("l"):
+		# the leg swinging forward lifts its foot: knee bends back
+		(knees["l"] as Node3D).rotation.x = -(maxf(0.0, cw) * 1.05 + 0.08) * amt
+		(knees["r"] as Node3D).rotation.x = -(maxf(0.0, -cw) * 1.05 + 0.08) * amt
+	var lean := 0.0
+	if not crawling:
+		var bob := absf(sin(phase)) * 0.045 * amt
+		if kind == "warden":
+			model.position.y = lerpf(model.position.y, (-0.36 if crouched else 0.0) + bob, minf(1.0, dt * 10.0))
+			lean = -0.07 * clampf(hs / 3.0, 0.0, 1.0)
+			if crouched:
+				# kneel: left foot planted forward, right knee down
+				leg_l.rotation.x = 1.25
+				leg_r.rotation.x = 0.35
+				if knees.has("l"):
+					(knees["l"] as Node3D).rotation.x = -1.45
+					(knees["r"] as Node3D).rotation.x = -1.85
+		else:
+			model.position.y = bob * 1.4
+			lean = -0.12 * amt
+		if flinch > 0.0:
+			lean += 0.22 * (flinch / 0.12)
+		model.rotation.x = lerpf(model.rotation.x, lean, minf(1.0, dt * 10.0))
+		model.rotation.z = sw * (0.06 if husk else 0.025)
 	if kind == "warden":
-		_pose_warden(dt, s)
-	if kind == "husk" and wind < 0.0:
-		arm_l.rotation.x = 0.5 - s * 0.5
-		arm_r.rotation.x = 0.5 + s * 0.5
+		_pose_warden(dt, sw)
+	if husk and wind < 0.0:
+		# arms: swinging when wandering, reaching out when closing on prey
+		var reach := 0.0
+		if threat != null and threat_visible and is_instance_valid(threat):
+			reach = clampf(1.0 - (flat_dist(threat.global_position) - 2.0) / 8.0, 0.0, 1.0)
+		arm_l.rotation.x = lerpf(0.5 - sw * 0.6, 1.35 + sin(time * 7.0) * 0.12, reach)
+		arm_r.rotation.x = lerpf(0.5 + sw * 0.6, 1.25 + cos(time * 6.0) * 0.12, reach)
+		arm_l.rotation.z = lerpf(0.0, -0.25, reach)
+		arm_r.rotation.z = lerpf(0.0, 0.25, reach)
+	if husk and husk_torso:
+		# twitchy head and hunched lurch
+		twitch_t -= dt
+		var tw := 0.0
+		if twitch_t <= 0.0:
+			twitch_t = randf_range(0.6, 2.5)
+			husk_torso.rotation.z = randf_range(-0.18, 0.18)
+		husk_torso.rotation.z = lerpf(husk_torso.rotation.z, 0.0, dt * 4.0)
+		husk_torso.rotation.x = -0.55 - absf(sw) * 0.12 + tw
 
 
 # -------------------------------------------------------------- damage ----
@@ -937,9 +1028,12 @@ func saw_hit(pos: Vector3, dir: Vector3, speed: float) -> void:
 	else:
 		flinch = 0.7
 		G.sfx.play("warden_pain" if kind == "warden" else "husk_pain", global_position + Vector3(0, 1.2, 0))
-		# humans go down screaming; monsters just keep coming
+		# humans go down screaming (the toughest fight on); monsters keep coming
 		if kind == "warden" and state != "pinned":
-			go_down()
+			if float(trt("toughness")) > 0.72 and not crawling:
+				say("tough")
+			else:
+				go_down()
 
 
 func sever(limb: String, dir: Vector3, speed: float) -> void:
@@ -1052,7 +1146,7 @@ func take_damage(dmg: float, hit_pos: Vector3, dir: Vector3) -> void:
 		return
 	if randf() < 0.35:
 		G.sfx.play("warden_pain" if kind == "warden" else "husk_pain", global_position + Vector3(0, 1.5, 0))
-	if kind == "warden" and state == "normal" and hp < 14.0 and randf() < 0.5:
+	if kind == "warden" and state == "normal" and hp < 14.0 and randf() < 0.1 + 0.5 * (1.0 - float(trt("toughness"))):
 		go_down()
 
 
@@ -1079,10 +1173,16 @@ func _die(dir: Vector3, dmg: float) -> void:
 		pin_spear.pinned_enemy = null
 		pin_spear._pin_ragdoll(rd, global_position + Vector3(0, 1.2, 0))
 	if kind == "warden":
+		var said := false
 		for e in G.enemies:
 			if is_instance_valid(e) and e != self and e.alive and e.kind == "warden" and e.global_position.distance_to(global_position) < 18.0:
-				e.say("man_down")
-				break
+				if not said:
+					e.say("man_down")
+					said = true
+				# cowards lose their nerve for a while
+				if float(e.trt("bravery")) < 0.3 and e.state == "normal":
+					e.panic_t = randf_range(3.0, 6.0)
+					e.say("panic")
 	set_physics_process(false)
 	# gene samples: husks are already half-mutated and carry more
 	for i in (2 if kind == "husk" else 1):
@@ -1114,6 +1214,7 @@ func pin_to(spear: Prop, at: Vector3, limb: String) -> void:
 		dragger.squad_order = {}
 	state = "pinned"
 	pin_loose_t = 0.0
+	pin_settled = false
 	pin_spear = spear
 	pin_limb = limb
 	pin_local = spear.global_transform.affine_inverse() * global_position
@@ -1125,13 +1226,20 @@ func pin_to(spear: Prop, at: Vector3, limb: String) -> void:
 	if not alerted:
 		alert()
 	if kind == "husk":
-		# pinned by an arm or leg, it will tear itself free
-		rip_t = randf_range(3.0, 7.0) if limb != "" else INF
+		# pinned by an arm or leg: strong ones tear it off soon, weak ones
+		# can't (until something walks into reach); through the body, only
+		# the very strongest ever work themselves off the pipe
+		rip_t = _rip_time() if limb != "" else INF
+		self_free_t = randf_range(25.0, 50.0) if limb == "" and float(trt("strength")) > 0.85 else INF
+		lunge_cd = 1.5
 		G.sfx.play("husk_alert", global_position + Vector3(0, 1.4, 0), 2.0, 0.1)
 	else:
 		conscious = true
-		faint_t = randf_range(9.0, 15.0)
+		var tough: float = trt("toughness")
+		faint_t = lerpf(5.0, 24.0, tough) * randf_range(0.8, 1.2)
 		bleedout_t = 45.0
+		# the hardest of them pull the pipe out themselves
+		self_free_t = randf_range(6.0, 14.0) if tough > 0.78 else INF
 		say("pinned")
 
 
@@ -1171,6 +1279,8 @@ func _pinned_tick(dt: float) -> void:
 	if not is_instance_valid(pin_spear) or pin_spear.held or pin_loose_t > 0.25:
 		unpin(false)
 		return
+	if pin_spear.freeze and not pin_settled:
+		_settle_on_wall()
 	global_position = pin_spear.global_transform * pin_local
 	velocity = Vector3.ZERO
 	var t = threat
@@ -1186,19 +1296,47 @@ func _pinned_tick(dt: float) -> void:
 				fire_t = 0.7
 				melee_tick(t, dt)
 		rip_t -= dt
+		lunge_cd -= dt
 		if rip_t <= 0.0 and pin_limb != "" and not lost.has(pin_limb):
-			var dir := Vector3(randf_range(-1, 1), 0.5, randf_range(-1, 1)).normalized()
-			sever(pin_limb, dir, 2.0)
-			hp -= 10.0
-			G.fx.blood(global_position + Vector3(0, 1.0, 0), dir, true)
+			_tear_free(Vector3(randf_range(-1, 1), 0.5, randf_range(-1, 1)).normalized(), null)
+			return
+		# too weak to pull free... unless prey comes close enough to lunge at:
+		# the effort of the lunge tears the limb off
+		if pin_limb != "" and rip_t == INF and lunge_cd <= 0.0 and t != null and is_instance_valid(t) and threat_visible:
+			var to := target_pos(t) - global_position
+			to.y = 0.0
+			var fwd := -model.global_transform.basis.z
+			if to.length() < 2.8 and fwd.dot(to.normalized()) > 0.4:
+				lunge_cd = 1.2
+				if randf() < 0.55:
+					_tear_free(to.normalized(), t)
+					return
+				# straining at it: not this time
+				G.sfx.play("husk_pain", global_position + Vector3(0, 1.4, 0), 0.0, 0.2)
+				model.position = Vector3(to.normalized().x, 0, to.normalized().z) * 0.12
+		self_free_t -= dt
+		if self_free_t <= 0.0:
+			# the strongest work themselves off the pipe
+			hp -= 20.0
+			G.fx.blood(global_position + Vector3(0, 1.1, 0), Vector3.UP, true)
 			G.sfx.play("husk_alert", global_position + Vector3(0, 1.4, 0), 4.0, 0.0)
-			unpin(false)
+			unpin(true)
 			if hp <= 0.0:
-				_die(dir, 30.0)
+				_die(Vector3.DOWN, 20.0)
 		return
 	# humans: fire support from the wall, then pass out, then bleed out
 	if conscious:
 		faint_t -= dt
+		self_free_t -= dt
+		if self_free_t <= 0.0:
+			hp -= 12.0
+			G.fx.blood(global_position + Vector3(0, 1.2, 0), Vector3.UP, false)
+			G.sfx.play("warden_pain", global_position + Vector3(0, 1.5, 0), 2.0, 0.0)
+			say("self_free")
+			unpin(true)
+			if hp <= 0.0:
+				_die(Vector3.DOWN, 12.0)
+			return
 		if armed and pin_limb != "arm_r" and t != null and threat_visible:
 			_face(threat_pos() - global_position, dt)
 			try_burst()
@@ -1220,6 +1358,49 @@ func _pinned_tick(dt: float) -> void:
 		_die(Vector3.DOWN, 10.0)
 
 
+## The spear has stuck in a wall: hang the body against the surface, not
+## inside it (inside, it could see and shoot through the wall).
+func _settle_on_wall() -> void:
+	pin_settled = true
+	var dir := -pin_spear.global_transform.basis.z
+	var tail := pin_spear.global_position - dir * 0.9
+	var chest := global_position + Vector3(0, 1.1, 0)
+	var from := Vector3(tail.x, chest.y, tail.z)
+	var q := PhysicsRayQueryParameters3D.create(from - dir * 1.5, from + dir * 3.0, G.L_WORLD)
+	q.exclude = [pin_spear.get_rid()]
+	var r := get_world_3d().direct_space_state.intersect_ray(q)
+	if r.is_empty():
+		return
+	var wall: Vector3 = r.position
+	var flat := Vector3(dir.x, 0, dir.z)
+	if flat.length() < 0.2:
+		# nailed to the floor: just keep them above it
+		global_position.y = maxf(global_position.y, 0.0)
+	else:
+		var want := wall - flat.normalized() * 0.42
+		global_position = Vector3(want.x, global_position.y, want.z)
+	pin_local = pin_spear.global_transform.affine_inverse() * global_position
+
+
+## A pinned monster tears the pinned limb off and is free (lunging at
+## `prey` if it did it to get at something).
+func _tear_free(dir: Vector3, prey) -> void:
+	sever(pin_limb, -dir, 2.0)
+	hp -= 10.0
+	G.fx.blood(global_position + Vector3(0, 1.0, 0), dir, true)
+	G.sfx.play("husk_alert", global_position + Vector3(0, 1.4, 0), 4.0, 0.0)
+	model.position = Vector3.ZERO
+	unpin(false)
+	if hp <= 0.0:
+		_die(dir, 30.0)
+		return
+	if prey != null and is_instance_valid(prey):
+		velocity = Vector3(dir.x, 0, dir.z) * 8.0 + Vector3(0, 3.0, 0)
+		fire_t = 0.0
+		wind = -1.0
+		melee_tick(prey, 0.0)
+
+
 ## Humans only: out of the fight. Screaming first, then unconscious; they
 ## bleed out unless... well, they bleed out anyway, but slower if dragged
 ## to cover.
@@ -1228,7 +1409,9 @@ func go_down() -> void:
 		return
 	state = "downed"
 	conscious = true
-	scream_t = randf_range(3.0, 5.0)
+	# some black out on the spot, some scream for a long time
+	var tough: float = trt("toughness")
+	scream_t = 0.4 if tough < 0.12 else randf_range(2.0, 4.0) + (1.0 - tough) * 5.0
 	bleedout_t = randf_range(35.0, 50.0)
 	crouched = false
 	burst = 0
@@ -1255,7 +1438,11 @@ func _downed_tick(dt: float) -> void:
 		# writhing
 		arm_l.rotation.x = 0.4 + sin(time * 9.0) * 0.7
 		arm_r.rotation.x = 0.4 + cos(time * 7.0) * 0.7
-		leg_l.rotation.x = sin(time * 6.0) * 0.4
+		leg_l.rotation.x = 0.6 + sin(time * 6.0) * 0.4
+		leg_r.rotation.x = 0.2 + cos(time * 5.0) * 0.25
+		if knees.has("l"):
+			(knees["l"] as Node3D).rotation.x = -1.1 - sin(time * 6.0) * 0.4
+			(knees["r"] as Node3D).rotation.x = -0.4
 		if randf() < dt * 0.8:
 			say("scream")
 			G.sfx.play("warden_pain", global_position + Vector3(0, 0.5, 0), -2.0, 0.2)
@@ -1301,3 +1488,53 @@ func _dragged_tick(dt: float) -> void:
 	bleedout_t -= dt * 0.5
 	if bleedout_t <= 0.0:
 		_die(Vector3.DOWN, 10.0)
+
+
+# ---------------------------------------------------------- personality ----
+
+func _roll_traits() -> void:
+	var tint := Color.WHITE
+	if kind == "husk":
+		traits = {
+			"strength": randf(),
+			"stalker": randf() < 0.3,
+			"hunger": randf(),
+			"aim": 1.0,
+			"reaction": randf_range(0.12, 0.35),
+			"silent": randf() < 0.25,
+			"claw": randf_range(0.8, 1.3),
+			"swing_cd": randf_range(0.45, 0.95),
+		}
+		speed *= randf_range(0.82, 1.22)
+		hp *= randf_range(0.85, 1.25)
+		# skin: pale, grey-green, flushed
+		tint = [Color(1.0, 1.0, 1.0), Color(0.82, 0.92, 0.8), Color(1.05, 0.86, 0.82), Color(0.9, 0.88, 0.95)][randi() % 4]
+		melee_mult *= float(traits.claw)
+	else:
+		traits = {
+			"bravery": randf(),
+			"aim": randf_range(0.65, 1.3),
+			"reaction": randf_range(0.15, 0.45),
+			"toughness": randf(),
+			"chatty": randf_range(0.3, 1.0),
+		}
+		grenades = [0, 1, 1, 2][randi() % 4]
+		aim_mult *= float(traits.aim)
+		speed *= randf_range(0.9, 1.12)
+		var v := randf_range(0.82, 1.1)
+		tint = Color(v, v, v * randf_range(0.95, 1.06))
+	for m in mats:
+		TexGen.set_tint(m[0], tint)
+
+
+func trt(k: String, def := 0.5):
+	return traits.get(k, def)
+
+
+## Monsters: can it tear the limb it's pinned by off right away?
+func _rip_time() -> float:
+	var st: float = trt("strength")
+	if st > 0.45:
+		return lerpf(8.0, 2.5, (st - 0.45) / 0.55)
+	# too weak: stuck until something walks into reach (see _pinned_tick)
+	return INF

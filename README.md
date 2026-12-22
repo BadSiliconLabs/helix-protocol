@@ -81,6 +81,11 @@ evac lift.
   limited by it**: a Warden without its gun arm drops the gun and brawls, a one-armed Warden aims
   badly, Husks lose claw damage, and anything missing a leg drops to the floor and crawls.
   Stumps bleed, cut limbs fly off as physics gibs, and blades can also cut limbs off ragdolls.
+- **v2.6:** vertical levels (catwalks, platforms, ramps, climbable containers, two-storey
+  buildings, per-area heights) and a new chapter, *The Foundry*; every enemy has its own
+  personality (strength, nerve, aim, toughness...); better enemy animation (knees, gait);
+  ghost debug mode (F2 / pause menu: fly, unseen, untouchable); mobile aim pull removed
+  (optional slowdown only). See TODO.md for what's next.
 - **Loadout (v2.5):** the Kinetic Tether is your main weapon, always with you (key 1), plus ONE
   gun (key 2): the P-9, Kestrel or Breacher. Stand on another gun and press E to swap.
 - **Two kinds of enemy:**

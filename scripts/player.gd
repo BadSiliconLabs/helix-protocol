@@ -461,7 +461,7 @@ func add_look(d: Vector2) -> void:
 	if not alive or frozen:
 		return
 	if assist_target != null and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-		d *= 1.0 - 0.5 * float(G.settings.assist)
+		d *= 1.0 - 0.45 * float(G.settings.get("aim_slow", 0.0))
 	yaw -= d.x
 	pitch = clampf(pitch - d.y, -1.5, 1.5)
 	sway += d
@@ -490,6 +490,10 @@ func _physics_process(dt: float) -> void:
 		move_and_slide()
 		return
 
+	if G.ghost:
+		_ghost_fly(dt)
+		_after_move(dt, false)
+		return
 	var inp := (Input.get_vector("move_left", "move_right", "move_forward", "move_back") + touch_move).limit_length(1.0)
 	_update_crouch(dt)
 	var sprint := (Input.is_action_pressed("sprint") or touch_move.length() > 0.92) and not crouching
@@ -543,12 +547,17 @@ func _physics_process(dt: float) -> void:
 		if o is RigidBody3D:
 			(o as RigidBody3D).apply_central_impulse(-c.get_normal() * 1.6)
 
+	_after_move(dt, true)
+
+
+func _after_move(dt: float, can_finish: bool) -> void:
 	var cc: Vector2i = G.level.world_to_cell(global_position)
-	if not exit_done and G.level.ch(cc.x, cc.y) == "X":
-		exit_done = true
-		G.main.level_complete()
-		return
-	G.main.check_checkpoint(cc)
+	if can_finish:
+		if not exit_done and G.level.ch(cc.x, cc.y) == "X":
+			exit_done = true
+			G.main.level_complete()
+			return
+		G.main.check_checkpoint(cc)
 	_update_assist(dt)
 	_context()
 	_abilities(dt)
@@ -556,11 +565,35 @@ func _physics_process(dt: float) -> void:
 	_update_held(dt)
 
 
+## Ghost mode: free flight where you look, through anything.
+func _ghost_fly(dt: float) -> void:
+	rotation.y = yaw
+	var inp := (Input.get_vector("move_left", "move_right", "move_forward", "move_back") + touch_move).limit_length(1.0)
+	var wish := cam.global_transform.basis * Vector3(inp.x, 0, inp.y)
+	if Input.is_action_pressed("jump") or want_jump:
+		wish.y += 1.0
+	if Input.is_action_pressed("crouch") or touch_crouch:
+		wish.y -= 1.0
+	want_jump = false
+	var spd := 18.0 if Input.is_action_pressed("sprint") else 9.0
+	velocity = velocity.lerp(wish.limit_length(1.0) * spd, minf(1.0, dt * 8.0))
+	global_position += velocity * dt
+	head.position.y = EYE_STAND
+
+
+func apply_ghost() -> void:
+	collision_layer = 0 if G.ghost else G.L_PLAYER
+	collision_mask = 0 if G.ghost else (G.L_WORLD | G.L_PROP | G.L_ENEMY)
+	velocity = Vector3.ZERO
+	if G.hud:
+		G.hud.message("GHOST MODE " + ("ON  -  FLY: MOVE + JUMP / CROUCH" if G.ghost else "OFF"))
+
+
 ## Touch aim assist: find an enemy near the crosshair. Look input is slowed
 ## over it (friction) and the view is nudged toward it while firing/moving.
 func _update_assist(dt: float) -> void:
 	assist_target = null
-	var s: float = G.settings.assist
+	var s: float = G.settings.get("aim_slow", 0.0)
 	if not G.touch_mode or s <= 0.0:
 		return
 	var o := cam.global_position
@@ -586,12 +619,9 @@ func _update_assist(dt: float) -> void:
 	var q := PhysicsRayQueryParameters3D.create(o, best_p, G.L_WORLD | G.L_PROP)
 	if not get_world_3d().direct_space_state.intersect_ray(q).is_empty():
 		return
+	# no pulling: the view is never turned for you. Only your own look input
+	# slows down a little while the crosshair is on someone (see add_look)
 	assist_target = best_e
-	if touch_fire or touch_move.length() > 0.1:
-		var to := best_p - o
-		var rate := 1.8 * s * dt
-		yaw += clampf(wrapf(atan2(-to.x, -to.z) - yaw, -PI, PI), -rate, rate)
-		pitch += clampf(atan2(to.y, Vector2(to.x, to.z).length()) - pitch, -rate, rate)
 
 
 # ------------------------------------------------------------- weapons ----
@@ -1487,7 +1517,7 @@ func give_all() -> void:
 
 
 func take_damage(amount: float, from: Vector3) -> void:
-	if not alive or frozen or G.god:
+	if not alive or frozen or G.god or G.ghost:
 		return
 	var a := amount
 	if armor > 0.0:

@@ -23,10 +23,17 @@ var kills := 0
 var touch_mode := false
 # sandbox cheats
 var god := false
+## debug: fly through walls, unseen and untouchable, still able to use your
+## weapons and the tether (for watching the enemies interact)
+var ghost := false:
+	set(v):
+		ghost = v
+		if player != null and is_instance_valid(player):
+			player.apply_ghost()
 var inf_ammo := false
 var ai_off := false
 var settings := {"sens": 1.0, "res": 0.75, "fov": 80.0, "vol": 0.8,
-	"assist": 0.6, "ui": 1.0, "vibe": true, "fps": false, "music": 0.6,
+	"aim_slow": 0.0, "ui": 1.0, "vibe": true, "fps": false, "music": 0.6,
 	"light": "dynamic", "hud": 0.75}
 
 
