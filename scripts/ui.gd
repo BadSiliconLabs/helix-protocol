@@ -14,12 +14,12 @@ const LG := 48
 const XL := 64
 const TITLE := 96
 
-const TEAL := Color("7cf5d0")
-const TEAL_DIM := Color("3e8c79")
-const VIOLET := Color("b98cff")
-const BONE := Color("e9f0e6")
-const MUTED := Color("8fb3aa")
-const AMBER := Color("ffb347")
+const TEAL := Color("ffd25a")
+const TEAL_DIM := Color("a8862e")
+const VIOLET := Color("c8a8ff")
+const BONE := Color("f5eedc")
+const MUTED := Color("c4b48c")
+const AMBER := Color("ff9b3d")
 const RED := Color("ff5a4a")
 const INK := Color("061113")
 
@@ -96,55 +96,22 @@ static var _styles := {}
 static var _icons := {}
 
 
-## The pixel font. Lowercase letters share the uppercase glyphs.
+## The UI font: DejaVu Sans Condensed Bold (free licence, see fonts/),
+## antialiased: a clean Source-style look instead of the old pixel font.
 static func font() -> FontFile:
 	if _font:
 		return _font
 	_plain_font = ThemeDB.fallback_font
-	var keys: Array = GLYPHS.keys()
-	var cols := 16
-	var rows := int(ceil(keys.size() / float(cols)))
-	var img := Image.create(cols * 6, rows * 8, false, Image.FORMAT_RGBA8)
-	img.fill(Color(1, 1, 1, 0))
-	var f := FontFile.new()
-	f.fixed_size = 8
-	f.fixed_size_scale_mode = TextServer.FIXED_SIZE_SCALE_INTEGER_ONLY
-	f.antialiasing = TextServer.FONT_ANTIALIASING_NONE
-	f.generate_mipmaps = false
-	f.hinting = TextServer.HINTING_NONE
-	f.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
-	var sz := Vector2i(8, 0)
-	f.set_cache_ascent(0, 8, 7.0)
-	f.set_cache_descent(0, 8, 2.0)
-	for i in keys.size():
-		var ch: String = keys[i]
-		var bits: String = GLYPHS[ch]
-		var w := bits.length() / 7
-		var ox := (i % cols) * 6
-		var oy := (i / cols) * 8
-		for y in 7:
-			for x in w:
-				if bits[y * w + x] == "#":
-					img.set_pixel(ox + x, oy + y, Color.WHITE)
-		var cps := [ch.unicode_at(0)]
-		if ch.to_lower() != ch:
-			cps.append(ch.to_lower().unicode_at(0))
-		for cp in cps:
-			f.set_glyph_advance(0, 8, cp, Vector2(w + 1, 0))
-			f.set_glyph_offset(0, sz, cp, Vector2(0, -7))
-			f.set_glyph_size(0, sz, cp, Vector2(w, 7))
-			f.set_glyph_uv_rect(0, sz, cp, Rect2(ox, oy, w, 7))
-			f.set_glyph_texture_idx(0, sz, cp, 0)
-	f.set_glyph_advance(0, 8, 32, Vector2(4, 0))
-	f.set_texture_image(0, sz, 0, img)
-	if _plain_font:
-		f.fallbacks = [_plain_font]
+	var f: FontFile = load("res://fonts/DejaVuSansCondensed-Bold.ttf")
+	f.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+	f.hinting = TextServer.HINTING_LIGHT
+	f.generate_mipmaps = true
 	_font = f
 	return f
 
 
 static func apply_theme(vp: Viewport) -> void:
-	vp.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
+	vp.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_LINEAR
 	ThemeDB.fallback_font = font()
 	ThemeDB.fallback_font_size = SM
 	# controls read their font from the theme chain, and CanvasLayers break
@@ -183,19 +150,35 @@ static func _frame_image(accent: Color, fill: Color, edge_a: float, brackets: bo
 	return img
 
 
-static func frame(accent := TEAL, fill := Color(0.02, 0.07, 0.08, 0.78), edge_a := 0.45, brackets := true, pad := 10) -> StyleBoxTexture:
+## Source-style panel: a rounded, borderless, translucent dark box. A
+## coloured `fill` tints it (pressed buttons); `brackets` marks highlights.
+static func frame(accent := TEAL, fill := Color(0.02, 0.07, 0.08, 0.78), edge_a := 0.45, brackets := true, pad := 10) -> StyleBox:
 	var key := "%s|%s|%s|%s|%d" % [accent.to_html(), fill.to_html(), edge_a, brackets, pad]
 	if _styles.has(key):
 		return _styles[key]
-	var sb := StyleBoxTexture.new()
-	sb.texture = ImageTexture.create_from_image(_frame_image(accent, fill, edge_a, brackets))
+	var sb := StyleBoxFlat.new()
+	var lum := (fill.r + fill.g + fill.b) / 3.0
+	if lum > 0.12:
+		# a tinted fill (pressed / lit): keep the colour, Source-style highlight
+		sb.bg_color = Color(fill.r, fill.g, fill.b, minf(fill.a, 0.6))
+	else:
+		sb.bg_color = Color(0.0, 0.0, 0.0, clampf(fill.a * 0.5, 0.22, 0.55))
+	if brackets and edge_a > 0.7:
+		sb.bg_color = Color(accent.r * 0.3, accent.g * 0.3, accent.b * 0.3, 0.55)
+	sb.set_corner_radius_all(9)
+	sb.anti_aliasing = true
+	sb.corner_detail = 6
 	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
-		sb.set_texture_margin(side, 4 * P)
 		sb.set_content_margin(side, pad)
-	sb.content_margin_left = pad + 4
-	sb.content_margin_right = pad + 4
+	sb.content_margin_left = pad + 6
+	sb.content_margin_right = pad + 6
 	_styles[key] = sb
 	return sb
+
+
+## A plain HUD panel.
+static func panel(alpha := 0.38) -> StyleBox:
+	return frame(TEAL, Color(0, 0, 0, alpha * 2.0), 0.0, false, 0)
 
 
 static func style_button(b: Button, accent := TEAL, size := SM, wide := 0.0) -> void:
@@ -213,9 +196,9 @@ static func style_button(b: Button, accent := TEAL, size := SM, wide := 0.0) -> 
 	b.add_theme_color_override("font_pressed_color", BONE)
 	b.add_theme_color_override("font_hover_pressed_color", BONE)
 	b.add_theme_color_override("font_disabled_color", Color(0.45, 0.5, 0.5))
-	b.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
-	b.add_theme_constant_override("shadow_offset_x", 2)
-	b.add_theme_constant_override("shadow_offset_y", 2)
+	b.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
+	b.add_theme_constant_override("shadow_offset_x", 1)
+	b.add_theme_constant_override("shadow_offset_y", 1)
 	b.custom_minimum_size = Vector2(wide, size + 30)
 
 

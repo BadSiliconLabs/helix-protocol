@@ -85,6 +85,17 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.0:** **Chapter 4: Harbor**, a big story chapter in the spirit of the classic story
+  shooters: a survivor camp with people to talk to (USE), a main quest line and side quests
+  (rescue Pell, find medical supplies), data logs, scripted events (tunnel collapse, alarms,
+  Warden squads breaching in, a timed siege while the freight lift comes down) and a story.
+  Special tools take your secondary slot (you drop your gun for them): the **Arc Cutter** cuts
+  welded doors; **breach charges** are objects you carry and throw with the tether (they
+  stick), and the **remote detonator** arms them (right click / GRAB, again to disarm) and
+  sets them all off (FIRE). A big outdoor park with **rolling ground, woods and rock cliffs**.
+  New look: **HD photo-scanned materials** with normal maps everywhere (CC0, ambientCG) and a
+  **Source-style UI** (clean font, translucent rounded panels, amber readouts). Objective
+  marker with distance, skippable dialogue (USE).
 - **v2.9:** any pipe moving fast enough, end first, impales: blown off the floor by a barrel,
   dropped from a gantry, hurled by a Brute. Brutes pick up downed soldiers (kicking and
   screaming) and soldiers' corpses and throw them at the other soldiers, bowling them over.
@@ -188,6 +199,7 @@ Pick a level from **PLAY** on the main menu:
 - **Chapter 1: Containment Breach**: the campaign level described above.
 - **Chapter 2: The Foundry**: catwalks, container stacks and a two-storey office block.
 - **Chapter 3: The Containment Ring**: one arena per enemy type (see v2.8 above).
+- **Chapter 4: Harbor**: the story chapter (see v3.0 above).
 - **Arena: Spectator Battle**: you start in ghost mode (fly, unseen); soldiers dig in on the west
   side, monsters come out of the nest in the east, and reinforcements keep both sides going.
   The spawn menu works here too. Turn ghost mode off (F2 / pause menu) to join in.

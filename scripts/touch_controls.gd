@@ -231,13 +231,13 @@ func _draw() -> void:
 	# move stick: pixel ring + knob
 	var jr := JOY_R * sc
 	var o := joy_origin if joy_id != -1 else Vector2(170 * sc, s.y - 170 * sc)
-	var ring := Ui.button_tex(jr, Ui.TEAL, false)
-	draw_texture_rect(ring, Rect2((o - ring.get_size() * Ui.P * 0.5).floor(), ring.get_size() * Ui.P), false, Color(1, 1, 1, 0.75))
+	draw_circle(o, jr, Color(0, 0, 0, 0.22))
+	draw_arc(o, jr, 0.0, TAU, 64, Color(Ui.TEAL, 0.45), 2.5, true)
 	var k := o
 	if joy_id != -1:
 		k = o + (joy_pos - joy_origin).limit_length(jr)
-	var knob := Ui.button_tex(34 * sc, Ui.TEAL, true)
-	draw_texture_rect(knob, Rect2((k - knob.get_size() * Ui.P * 0.5).floor(), knob.get_size() * Ui.P), false, Color(1, 1, 1, 0.85))
+	draw_circle(k, 34 * sc, Color(Ui.TEAL, 0.35))
+	draw_arc(k, 34 * sc, 0.0, TAU, 48, Color(Ui.TEAL, 0.8), 2.5, true)
 	# buttons
 	for bname in buttons:
 		var b: Array = buttons[bname]
@@ -255,29 +255,17 @@ func _draw() -> void:
 		elif bn == "nade":
 			col = Ui.AMBER
 		var lit: bool = held or (bn == "ab_lance" and pl2_armed()) or (bn == "light" and pl != null and pl.flashlight.visible)
-		var tex := Ui.button_tex(r, col, lit)
-		var tsz := tex.get_size() * Ui.P
-		draw_texture_rect(tex, Rect2((c - tsz * 0.5).floor(), tsz), false)
-		# icon
-		var iname: String = ICON_OF.get(bn, "")
-		if bn == "use" and pl:
-			iname = USE_ICON.get(pl.context, "hand")
-		if bn == "reload" and pl and pl.cur == "tether":
-			iname = "hand"
+		# smooth round button: dark glass, thin coloured rim, text label
+		draw_circle(c, r, Color(col.r * 0.35, col.g * 0.35, col.b * 0.35, 0.55) if lit else Color(0, 0, 0, 0.3))
+		draw_arc(c, r, 0.0, TAU, 48, Color(col, 0.9 if lit else 0.55), 2.5, true)
 		var label: String = b[2]
-		var iscale := 3 if r < 60 * sc else 4
-		if iname != "":
-			var it := Ui.icon(iname)
-			var isz := it.get_size() * iscale
-			var show_label := r >= 55 * sc or bn == "use"
-			var ip := (c - isz * 0.5 - Vector2(0, 10 if show_label else 0)).floor()
-			draw_texture_rect(it, Rect2(ip, isz), false, Color(col, 0.95))
-			if show_label:
-				draw_string(font, (c + Vector2(-r, 26)).floor(), label, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, Ui.XS, Color(Ui.BONE, 0.9))
-		else:
-			draw_string(font, (c + Vector2(-r, 6)).floor(), label, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, Ui.XS, Color(Ui.BONE, 0.9))
-		if bn == "nade" and pl:
-			draw_string(font, (c + Vector2(r * 0.25, r * 0.85)).floor(), str(pl.grenades), HORIZONTAL_ALIGNMENT_LEFT, -1, Ui.XS, Ui.AMBER)
+		if bn == "reload" and pl and pl.cur == "tether":
+			label = "GRAB"
+		var fs := Ui.XS if label.length() > 5 or r < 55 * sc else Ui.SM
+		# shrink long labels to fit inside the button
+		while fs > 10 and font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r * 1.7:
+			fs -= 1
+		draw_string(font, (c + Vector2(-r, fs * 0.36)).floor(), label, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, fs, Color(col if lit else Ui.BONE, 0.95))
 		if bn == "restart" and restart_armed > 0.0:
 			draw_string(font, (c + Vector2(-r, r + 18)).floor(), "SURE?", HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, Ui.XS, Ui.RED)
 		# ability cooldown: dim the button and draw a pixel ring that fills back up
@@ -287,9 +275,5 @@ func _draw() -> void:
 			var full := {"graft": 0.3, "lance": Player.LANCE_CD, "slow": Player.SLOW_CD,
 				"barrage": Player.BARRAGE_CD, "repulse": Player.REPULSE_CD}[aid] as float
 			if cdv > 0.0:
-				draw_texture_rect(Ui.button_tex(r, Color(0, 0, 0), true), Rect2((c - tsz * 0.5).floor(), tsz), false, Color(0, 0, 0, 0.55))
-				var steps := 24
-				var done := int(steps * (1.0 - cdv / full))
-				for i in done:
-					var aa := -PI * 0.5 + TAU * i / steps
-					draw_rect(Rect2((c + Vector2(cos(aa), sin(aa)) * (r + 6)).floor() - Vector2(2, 2), Vector2(4, 4)), col)
+				draw_circle(c, r, Color(0, 0, 0, 0.45))
+				draw_arc(c, r + 5, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - cdv / full), 48, col, 3.0, true)

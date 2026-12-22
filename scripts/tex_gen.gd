@@ -457,7 +457,7 @@ static func _grain() -> Image:
 const LIT_SHADER := """
 shader_type spatial;
 render_mode ambient_light_disabled, %s;
-uniform sampler2D tex : filter_nearest_mipmap, repeat_enable;
+uniform sampler2D tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform vec4 amb : source_color = vec4(0.5, 0.5, 0.5, 1.0);
 // how much the baked vertex shade (bevel highlights) also darkens direct light
@@ -474,6 +474,85 @@ void fragment() {
 """
 static var _shaders := {}
 
+## HD materials: CC0 photo-scanned PBR textures (ambientCG.com), with normal
+## and roughness maps. The baked light is "bumped" too: the normal map
+## shades the baked (emission) term against a fixed key direction, so the
+## relief reads everywhere, not only under real-time lamps (a cheap version
+## of Source's bumped lightmaps).
+const HD_SHADER := """
+shader_type spatial;
+render_mode ambient_light_disabled, %s;
+uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D nmap : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rmap : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform vec4 tint : source_color = vec4(1.0);
+uniform vec4 amb : source_color = vec4(0.5, 0.5, 0.5, 1.0);
+uniform float vshade = 0.4;
+uniform float rough = 0.8;
+uniform float spec = 0.3;
+uniform float uvs = 1.0;
+uniform float gain = 1.0;
+uniform float bump = 1.0;
+void fragment() {
+	vec2 uv = UV * uvs;
+	vec3 a = texture(tex, uv).rgb * tint.rgb * gain;
+	vec3 nt = texture(nmap, uv).rgb;
+	vec3 tn = normalize(nt * 2.0 - 1.0);
+	float relief = 0.72 + 0.42 * clamp(dot(tn, normalize(vec3(-0.35, 0.5, 0.8))), 0.0, 1.0);
+	relief = mix(1.0, relief, bump);
+	ALBEDO = a * mix(vec3(1.0), COLOR.rgb, vshade);
+	EMISSION = a * COLOR.rgb * amb.rgb * relief;
+	NORMAL_MAP = nt;
+	NORMAL_MAP_DEPTH = bump;
+	ROUGHNESS = clamp(texture(rmap, uv).r * rough * 1.25, 0.05, 1.0);
+	SPECULAR = spec;
+}
+"""
+## key -> [uv scale, brightness gain]
+const HD := {
+	"concrete": [1.0, 1.3], "metal": [1.0, 1.8], "tile": [1.5, 1.1], "floor": [1.0, 1.4],
+	"ceiling": [1.0, 1.1], "ground": [1.0, 0.85], "brick": [1.6, 1.25], "grate": [1.0, 1.7],
+	"rust": [1.0, 1.1], "planks": [1.0, 1.25], "crate": [1.0, 1.15], "desk": [1.0, 1.2],
+	"armor": [1.0, 1.0], "fabric": [1.0, 1.3], "gunmetal": [1.0, 1.6],
+	"grass": [1.0, 0.72], "dirt": [1.0, 0.7], "forest": [1.0, 1.0], "rock": [1.0, 1.1],
+	"bark": [1.0, 1.1], "foliage": [2.0, 1.15],
+}
+static var _hd_shaders := {}
+static var _hd_tex := {}
+
+
+static func hd_ok(tname: String) -> bool:
+	return HD.has(tname) and str(G.settings.get("tex", "hd")) == "hd" and ResourceLoader.exists("res://textures/hd/%s_c.jpg" % tname)
+
+
+static func _hd_t(tname: String, kind: String) -> Texture2D:
+	var k := tname + kind
+	if not _hd_tex.has(k):
+		var p := "res://textures/hd/%s_%s.jpg" % [tname, kind]
+		_hd_tex[k] = load(p) if ResourceLoader.exists(p) else null
+	return _hd_tex[k]
+
+
+static func _hd_mat(tname: String, cull := "cull_back") -> ShaderMaterial:
+	if not _hd_shaders.has(cull):
+		var sh := Shader.new()
+		sh.code = HD_SHADER % cull
+		_hd_shaders[cull] = sh
+	var m := ShaderMaterial.new()
+	m.shader = _hd_shaders[cull]
+	m.set_shader_parameter("tex", _hd_t(tname, "c"))
+	var nm := _hd_t(tname, "n")
+	if nm:
+		m.set_shader_parameter("nmap", nm)
+	else:
+		m.set_shader_parameter("bump", 0.0)
+	var rm := _hd_t(tname, "r")
+	if rm:
+		m.set_shader_parameter("rmap", rm)
+	m.set_shader_parameter("uvs", float(HD[tname][0]))
+	m.set_shader_parameter("gain", float(HD[tname][1]))
+	return m
+
 
 static func _lit_shader(cull: String) -> Shader:
 	if not _shaders.has(cull):
@@ -487,9 +566,13 @@ static func _lit_shader(cull: String) -> Shader:
 static func mat(tname: String) -> ShaderMaterial:
 	if _mats.has(tname):
 		return _mats[tname]
-	var m := ShaderMaterial.new()
-	m.shader = _lit_shader("cull_back")
-	m.set_shader_parameter("tex", tex(tname))
+	var m: ShaderMaterial
+	if hd_ok(tname):
+		m = _hd_mat(tname)
+	else:
+		m = ShaderMaterial.new()
+		m.shader = _lit_shader("cull_back")
+		m.set_shader_parameter("tex", tex(tname))
 	m.set_shader_parameter("amb", Color.WHITE)
 	m.set_shader_parameter("vshade", 0.0)
 	m.set_shader_parameter("rough", 0.55 if tname in ["tile", "floor", "metal"] else 0.85)
@@ -504,7 +587,7 @@ static func mat(tname: String) -> ShaderMaterial:
 const VM_SHADER := """
 shader_type spatial;
 render_mode ambient_light_disabled, cull_back;
-uniform sampler2D tex : filter_nearest_mipmap, repeat_enable;
+uniform sampler2D tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform vec4 amb : source_color = vec4(0.6, 0.6, 0.6, 1.0);
 // the viewmodel has its own, narrower field of view (like Source games):
@@ -544,9 +627,13 @@ static func vm_mat(col: Color, texname := "grain") -> ShaderMaterial:
 ## Fresh per-object lit material. `col` is the surface colour; the ambient
 ## (baked indirect light where the object is) is set with set_amb().
 static func lit_mat(tname: String, col := Color.WHITE, ambient := Color(0.5, 0.5, 0.5)) -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = _lit_shader("cull_back")
-	m.set_shader_parameter("tex", tex(tname))
+	var m: ShaderMaterial
+	if hd_ok(tname):
+		m = _hd_mat(tname)
+	else:
+		m = ShaderMaterial.new()
+		m.shader = _lit_shader("cull_back")
+		m.set_shader_parameter("tex", tex(tname))
 	m.set_shader_parameter("tint", col)
 	m.set_shader_parameter("amb", ambient)
 	if tname in ["gunmetal", "metal", "barrel"]:
@@ -571,8 +658,8 @@ static func merge(items: Array) -> ArrayMesh:
 		var arr := mesh.surface_get_arrays(0)
 		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 		var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
-		var c: PackedColorArray = arr[Mesh.ARRAY_COLOR]
-		var u: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var c: PackedColorArray = arr[Mesh.ARRAY_COLOR] if arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+		var u: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV] if arr[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
 		var idx = arr[Mesh.ARRAY_INDEX]
 		var order: PackedInt32Array = idx if idx != null else PackedInt32Array(range(v.size()))
 		for i in order:
@@ -589,7 +676,15 @@ static func merge(items: Array) -> ArrayMesh:
 	a[Mesh.ARRAY_TEX_UV] = uvs
 	var out := ArrayMesh.new()
 	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-	return out
+	return with_tangents(out)
+
+
+## Normal maps need tangents.
+static func with_tangents(mesh: ArrayMesh) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.create_from(mesh, 0)
+	st.generate_tangents()
+	return st.commit()
 
 
 static func set_amb(m: Material, ambient: Color) -> void:
@@ -636,6 +731,7 @@ static func box(size: Vector3) -> ArrayMesh:
 			st.set_normal(n)
 			st.set_uv(uv[i])
 			st.add_vertex(p[i])
+	st.generate_tangents()
 	return st.commit()
 
 
@@ -685,6 +781,7 @@ static func sawblade(r: float, thick: float, teeth := 20) -> ArrayMesh:
 			st.set_normal(((p0 + p1) * 0.5).normalized())
 			st.set_uv(Vector2(0.5, 0.5))
 			st.add_vertex(v)
+	st.generate_tangents()
 	return st.commit()
 
 
@@ -782,6 +879,7 @@ static func bevel_box(size: Vector3, bevel := 0.02, uvd := 4.0) -> ArrayMesh:
 					var s := Vector3(sx, sy, sz)
 					var n := s.normalized()
 					_tri(st, fv.call(s, 0), fv.call(s, 1), fv.call(s, 2), n, minf(1.0, _shade_n(n) + 0.1), uvd)
+	st.generate_tangents()
 	var m := st.commit()
 	_bevel_cache[key] = m
 	return m
@@ -827,6 +925,7 @@ static func cylinder(r: float, h: float, seg := 12) -> ArrayMesh:
 				st.set_normal(Vector3(0, signf(y), 0))
 				st.set_uv(Vector2(0.5, 0.02))
 				st.add_vertex(p)
+	st.generate_tangents()
 	return st.commit()
 
 

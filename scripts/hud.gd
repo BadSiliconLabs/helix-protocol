@@ -223,9 +223,9 @@ func _txt(c: CanvasItem, pos: Vector2, text: String, size: int, col: Color, alig
 	c.draw_string(f, pos, text, align, width, size, col)
 
 
-func _icon(c: CanvasItem, iname: String, pos: Vector2, scale: int, col: Color) -> void:
-	var t := Ui.icon(iname)
-	c.draw_texture_rect(t, Rect2(pos, t.get_size() * scale), false, col)
+## (the pixel icons are gone: the HUD uses text, Source-style)
+func _icon(_c: CanvasItem, _iname: String, _pos: Vector2, _scale: int, _col: Color) -> void:
+	pass
 
 
 func _bar(c: CanvasItem, pos: Vector2, segs: int, filled: float, seg_w: float, seg_h: float, col: Color) -> void:
@@ -285,102 +285,104 @@ func _paint(c: CanvasItem) -> void:
 		_paint_boot(c, vs, p)
 	if boot_a <= 0.0:
 		return
-	# --- vitals
+	# --- vitals (Source style: label + big number in rounded dark panels)
 	var vit := Rect2(Vector2(16, 12) + jit, Vector2(332, 96))
 	if not touch_mode:
 		vit.position = Vector2(16, vs.y - 112) + jit
-	c.draw_style_box(Ui.frame(Ui.TEAL), vit)
 	var hp := p.health
-	var hp_col := Ui.TEAL if hp >= 50.0 else (Ui.AMBER if hp >= 25.0 else Ui.RED)
+	var hp_col := Ui.TEAL if hp >= 25.0 else Ui.RED
 	if hp < 25.0 and int(Time.get_ticks_msec() / 250) % 2 == 0:
-		hp_col = Color(hp_col, 0.55)
-	_icon(c, "health", vit.position + Vector2(16, 14), 2, hp_col)
-	_txt(c, vit.position + Vector2(48, 38), str(int(ceilf(hp))), Ui.MD, hp_col)
-	_bar(c, vit.position + Vector2(128, 15), 10, ceilf(hp / 10.0), 15.0, 12.0, hp_col)
-	# ECG trace
-	var ex := vit.position.x + 128.0
-	var ey := vit.position.y + 44.0
-	for i in range(1, ecg.size()):
-		var a := Vector2(ex + (i - 1) * 3.9, ey - ecg[i - 1] * 9.0)
-		var b := Vector2(ex + i * 3.9, ey - ecg[i] * 9.0)
-		c.draw_line(a.floor(), b.floor(), Color(hp_col, 0.25 + 0.75 * float(i) / ecg.size()), 2.0)
-	# suit
-	_icon(c, "suit", vit.position + Vector2(16, 62), 2, Ui.VIOLET)
-	_txt(c, vit.position + Vector2(48, 84), str(int(p.armor)), Ui.SM, Ui.VIOLET)
-	_bar(c, vit.position + Vector2(128, 68), 10, p.armor / (p.max_armor / 10.0), 15.0, 9.0, Ui.VIOLET)
+		hp_col = Color(hp_col, 0.6)
+	var hr := Rect2(vit.position, Vector2(222, 84))
+	c.draw_style_box(Ui.panel(0.5 if hp < 25.0 else 0.38), hr)
+	if hp < 25.0:
+		c.draw_style_box(Ui.frame(Ui.RED, Color(0.5, 0.05, 0.02, 0.35), 0.0, false, 0), hr)
+	_txt(c, hr.position + Vector2(14, 72), "HEALTH", Ui.XS, Color(hp_col, 0.85))
+	_txt(c, hr.position + Vector2(86, 68), str(int(ceilf(hp))), Ui.XL, hp_col, HORIZONTAL_ALIGNMENT_RIGHT, 124)
+	var ar := Rect2(vit.position + Vector2(230, 0), Vector2(186, 84))
+	c.draw_style_box(Ui.panel(), ar)
+	_txt(c, ar.position + Vector2(14, 72), "SUIT", Ui.XS, Color(Ui.TEAL, 0.85))
+	_txt(c, ar.position + Vector2(54, 68), str(int(p.armor)), Ui.XL, Ui.TEAL if p.armor > 0 else Color(Ui.TEAL, 0.4), HORIZONTAL_ALIGNMENT_RIGHT, 122)
 	# helix gene counter
-	var hx := Rect2(Vector2(vit.end.x + 10, vit.position.y), Vector2(124, 58))
-	c.draw_style_box(Ui.frame(Ui.VIOLET), hx)
-	_icon(c, "helix", hx.position + Vector2(14, 14), 3, Ui.VIOLET)
-	_txt(c, hx.position + Vector2(56, 42), str(p.genes), Ui.MD, Ui.BONE)
-	# --- weapon readout
+	var hx := Rect2(Vector2(ar.end.x + 8, vit.position.y), Vector2(110, 84))
+	c.draw_style_box(Ui.panel(), hx)
+	_txt(c, hx.position + Vector2(12, 72), "GENES", Ui.XS, Color(Ui.VIOLET, 0.85))
+	_txt(c, hx.position + Vector2(10, 50), str(p.genes), Ui.LG, Ui.VIOLET, HORIZONTAL_ALIGNMENT_RIGHT, 88)
+	# --- weapon readout (bottom right): name, magazine, reserve, grenades
 	var right_gap := 16.0
 	if touch_mode:
 		var sandbox: bool = G.main != null and G.main.level_def.get("sandbox", false)
 		right_gap = (260.0 + (85.0 if sandbox else 0.0)) / sc
-	var wr := Rect2(Vector2(vs.x - right_gap - 340, vit.position.y), Vector2(340, 96))
-	c.draw_style_box(Ui.frame(Ui.TEAL), wr)
+	var wr := Rect2(Vector2(vs.x - right_gap - 340, vit.position.y), Vector2(340, 84))
 	var w: Dictionary = p.weapons[p.cur]
 	var wname: String = Player.WDEF[p.cur].name
 	var no_ammo: bool = int(Player.WDEF[p.cur].mag) < 0
-	var big := "--" if no_ammo else str(w.mag)
-	var small := "" if no_ammo else "/ " + str(w.reserve)
-	var wicon: String = p.cur
-	var big_col := Ui.RED if (int(w.mag) == 0 and not no_ammo) else Ui.BONE
-	if p.cur == "cutter":
-		small = "HOLD FIRE: CUT"
+	var big := "" if no_ammo else str(w.mag)
+	var small := "" if no_ammo else str(w.reserve)
+	var hint := ""
+	var big_col := Ui.RED if (int(w.mag) == 0 and not no_ammo) else Ui.TEAL
+	if p.cur == "tether":
+		hint = "FIRE: PUNT   GRAB: PULL"
+	elif p.cur == "cutter":
+		hint = "HOLD FIRE: CUT"
 	elif p.cur == "detonator":
 		big = str(p.marked_count())
-		small = "ARMED   R: ARM  L: FIRE"
-		big_col = Ui.RED if p.marked_count() > 0 else Ui.MUTED
+		small = "ARMED"
+		hint = "GRAB: ARM / DISARM   FIRE: DETONATE"
+		big_col = Ui.RED if p.marked_count() > 0 else Color(Ui.TEAL, 0.5)
 	if p.held_body != null and is_instance_valid(p.held_body) and (p.hand_carry or p.cur == "tether"):
 		var hb = p.held_body
 		wname = p.item_name(hb) + ("" if p.hand_carry else "   ORBIT %d/%d" % [p.held_count(), p.orbit_cap])
-		big = "--"
-		small = "FIRE: SET DOWN" if p.hand_carry else ("HOLD FIRE: CHARGE" if p.has_mut("overcharge") else "FIRE: LAUNCH")
-		wicon = str(hb.get("kind")) if hb is Prop and Ui.ICONS.has(str(hb.get("kind"))) else "hand"
-		big_col = Ui.MUTED if p.hand_carry else Ui.VIOLET
-	_txt(c, wr.position + Vector2(18, 26), wname, Ui.XS, Ui.MUTED)
-	_txt(c, wr.position + Vector2(18, 78), big, Ui.LG, big_col)
-	_txt(c, wr.position + Vector2(36 + 30.0 * big.length(), 78), small, Ui.SM if small.length() < 9 else Ui.XS, Ui.TEAL)
-	_icon(c, wicon, wr.position + Vector2(wr.size.x - 70, 16), 3, Ui.TEAL_DIM)
-	_icon(c, "nade", wr.position + Vector2(wr.size.x - 70, 60), 2, Ui.AMBER)
-	_txt(c, wr.position + Vector2(wr.size.x - 44, 82), "x%d" % p.grenades, Ui.SM, Ui.AMBER)
+		big = ""
+		small = ""
+		hint = "FIRE: SET DOWN" if p.hand_carry else ("HOLD FIRE: CHARGE" if p.has_mut("overcharge") else "FIRE: LAUNCH")
+	c.draw_style_box(Ui.panel(), wr)
+	_txt(c, wr.position + Vector2(14, 24), wname, Ui.XS, Color(Ui.TEAL, 0.85))
+	if big != "":
+		_txt(c, wr.position + Vector2(14, 72), "AMMO" if small != "ARMED" else "ARMED", Ui.XS, Color(Ui.TEAL, 0.85))
+		_txt(c, wr.position + Vector2(70, 72), big, Ui.XL, big_col, HORIZONTAL_ALIGNMENT_RIGHT, 110)
+		if small != "ARMED":
+			_txt(c, wr.position + Vector2(190, 72), small, Ui.MD, Color(Ui.TEAL, 0.8))
+	else:
+		_txt(c, wr.position + Vector2(14, 64), hint, Ui.XS, Color(Ui.BONE, 0.8))
+	# grenades: their own little panel, like the secondary ammo counter
+	var gr := Rect2(Vector2(wr.end.x - 132, wr.position.y - 50), Vector2(132, 42))
+	c.draw_style_box(Ui.panel(), gr)
+	_txt(c, gr.position + Vector2(12, 28), "GRENADES", Ui.XS, Color(Ui.AMBER, 0.85))
+	_txt(c, gr.position + Vector2(84, 31), str(p.grenades), Ui.SM, Ui.AMBER, HORIZONTAL_ALIGNMENT_RIGHT, 36)
 	# --- active abilities (keyboard play: touch screens have buttons for them)
 	if not touch_mode:
-		_paint_abilities(c, p, wr)
-	# --- weapon bar (keys 1-4) + the tether's orbit (front object first)
-	var slot_w := 54.0
+		_paint_abilities(c, p, Rect2(wr.position - Vector2(0, 52), wr.size))
+	# --- weapon slots (Source-style selector strip) + the tether's orbit
+	var slot_w := 92.0
 	var owned := p.owned_weapons()
 	var n_orb := p.orbit_cap if p.tether_owned() else 0
 	var n_slots := clampi(owned.size(), 2, 4)
-	var strip_w := n_slots * (slot_w + 6.0) + (n_orb * 42.0 + 18.0 if n_orb > 0 else 0.0)
-	var sp := Vector2(floorf((vs.x - strip_w) * 0.5), (vit.end.y + 10.0) if touch_mode else (vs.y - 64.0))
+	var strip_w := n_slots * (slot_w + 6.0) + (n_orb * 58.0 + 14.0 if n_orb > 0 else 0.0)
+	var sp := Vector2(floorf((vs.x - strip_w) * 0.5), (vit.end.y + 10.0) if touch_mode else (vs.y - 54.0))
 	for i in n_slots:
 		var k: String = owned[i] if i < owned.size() else ""
-		var r := Rect2(sp + Vector2(i * (slot_w + 6.0), 0), Vector2(slot_w, 44))
+		var r := Rect2(sp + Vector2(i * (slot_w + 6.0), 0), Vector2(slot_w, 38))
 		var has: bool = k != ""
 		var active := has and k == p.cur and not p.hand_carry
-		c.draw_rect(r, Color(0.02, 0.07, 0.08, 0.75 if has else 0.35))
-		c.draw_rect(r, Color(Ui.TEAL, 0.9 if active else (0.35 if has else 0.12)), false, 3.0 if active else 2.0)
+		c.draw_style_box(Ui.frame(Ui.TEAL, Color(0.45, 0.36, 0.1, 0.55) if active else Color(0, 0, 0, 0.6 if has else 0.3), 0.0, false, 0), r)
+		_txt(c, r.position + Vector2(8, 16), str(i + 1), 13, Color(Ui.TEAL, 0.7))
 		if has:
-			_icon(c, k, r.position + Vector2(5, 9), 3, Color(Ui.TEAL, 1.0 if active else 0.55))
-		_txt(c, r.position + Vector2(4, 15), str(i + 1), Ui.XS, Color(Ui.MUTED, 0.6))
+			_txt(c, r.position + Vector2(0, 30), str(Player.SHORT.get(k, k)), Ui.XS, Color(Ui.TEAL if active else Ui.BONE, 1.0 if active else 0.6), HORIZONTAL_ALIGNMENT_CENTER, slot_w)
 	if n_orb > 0:
-		var ox := sp.x + n_slots * (slot_w + 6.0) + 12.0
+		var ox := sp.x + n_slots * (slot_w + 6.0) + 8.0
 		var things: Array = []
 		if p.held_body and not p.hand_carry:
 			things.append(p.held_body)
 		things.append_array(p.orbit)
 		for i in n_orb:
-			var r := Rect2(Vector2(ox + i * 42.0, sp.y + 4), Vector2(36, 36))
+			var r := Rect2(Vector2(ox + i * 58.0, sp.y + 2), Vector2(52, 34))
 			var b = things[i] if i < things.size() else null
 			var front: bool = b != null and b == p.held_body
-			c.draw_rect(r, Color(0.04, 0.02, 0.08, 0.75 if b else 0.3))
-			c.draw_rect(r, Color(Ui.VIOLET, 0.95 if front else (0.45 if b else 0.15)), false, 3.0 if front else 2.0)
+			c.draw_style_box(Ui.frame(Ui.VIOLET, Color(0.3, 0.2, 0.45, 0.55) if front else Color(0, 0, 0, 0.55 if b else 0.25), 0.0, false, 0), r)
 			if b and is_instance_valid(b):
-				var kk := str(b.get("kind")) if b is Prop else "hand"
-				_icon(c, kk if Ui.ICONS.has(kk) else "hand", r.position + Vector2(2, 6), 2, Color(Ui.VIOLET, 1.0 if front else 0.6))
+				var nm := p.item_name(b)
+				_txt(c, r.position + Vector2(0, 23), nm.substr(0, 5), 12, Color(Ui.VIOLET, 1.0 if front else 0.65), HORIZONTAL_ALIGNMENT_CENTER, 52)
 	# --- prompts and messages
 	if not touch_mode and p.context != "" and is_instance_valid(p.context_target) and overlay == null:
 		var ptxt := "[E]  "
@@ -399,7 +401,7 @@ func _paint(c: CanvasItem) -> void:
 				ptxt += p.context_target.interact_label()
 		var tw := ptxt.length() * 18.0 + 40.0
 		var pr := Rect2(Vector2(floorf((vs.x - tw) * 0.5), floorf(vs.y * 0.62)), Vector2(tw, 44))
-		c.draw_style_box(Ui.frame(Ui.BONE, Color(0.02, 0.07, 0.08, 0.85), 0.5, true, 6), pr)
+		c.draw_style_box(Ui.panel(0.42), pr)
 		_txt(c, pr.position + Vector2(20, 32), ptxt, Ui.SM, Ui.BONE)
 	if msg_t > 0.0 and msg_text != "":
 		var shown := mini(msg_text.length(), int(msg_age * 60.0))
@@ -409,8 +411,7 @@ func _paint(c: CanvasItem) -> void:
 		var msz := Ui.SM if msg_text.length() <= 44 else Ui.XS
 		var mw := msg_text.length() * (18.0 if msz == Ui.SM else 12.0) + 40.0
 		var mr := Rect2(Vector2(floorf((vs.x - mw) * 0.5), floorf(vs.y * (0.56 if touch_mode else 0.7))), Vector2(mw, 42))
-		c.draw_rect(mr, Color(0.02, 0.07, 0.08, 0.7 * ma))
-		c.draw_rect(Rect2(mr.position, Vector2(4, mr.size.y)), Color(Ui.TEAL, ma))
+		c.draw_style_box(Ui.panel(0.4 * ma), mr)
 		_txt(c, mr.position + Vector2(20, 31 if msz == Ui.SM else 27), mt, msz, Color(Ui.TEAL, ma))
 	# --- chapter title (typed in, holds, fades)
 	if title_a != "" and title_t < 6.5:
@@ -495,9 +496,8 @@ func _paint_story(c: CanvasItem, vs: Vector2, vit: Rect2, touch_mode: bool, scre
 					cur = wd if cur == "" else cur + " " + wd
 			rows.append([cur, q])
 		var qh := 30.0 + rows.size() * 24.0
-		c.draw_rect(Rect2(qp, Vector2(qw, qh)), Color(0.02, 0.06, 0.07, 0.55))
-		c.draw_rect(Rect2(qp, Vector2(3, qh)), Color(Ui.AMBER, 0.9))
-		_txt(c, qp + Vector2(14, 20), "OBJECTIVES", Ui.XS, Color(Ui.AMBER, 0.9))
+		c.draw_style_box(Ui.panel(0.36), Rect2(qp, Vector2(qw, qh)))
+		_txt(c, qp + Vector2(14, 22), "OBJECTIVES", Ui.XS, Color(Ui.TEAL, 0.9))
 		var y := qp.y + 44.0
 		for row in rows:
 			var q: Dictionary = row[1]
@@ -526,8 +526,7 @@ func _paint_story(c: CanvasItem, vs: Vector2, vit: Rect2, touch_mode: bool, scre
 		var tt := "%s  %d:%02d" % [st.countdown_label, secs / 60, secs % 60]
 		var tw := tt.length() * 24.0 + 40.0
 		var r := Rect2(Vector2(floorf((vs.x - tw) * 0.5), 74), Vector2(tw, 50))
-		c.draw_rect(r, Color(0.08, 0.04, 0.0, 0.7))
-		c.draw_rect(r, Color(Ui.AMBER, 0.8), false, 2.0)
+		c.draw_style_box(Ui.panel(0.45), r)
 		var blink := secs <= 10 and int(Time.get_ticks_msec() / 300) % 2 == 0
 		_txt(c, r.position + Vector2(20, 36), tt, Ui.SM, Ui.RED if blink else Ui.AMBER)
 
@@ -573,7 +572,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 2.9", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 3.0", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)
@@ -768,7 +767,7 @@ func _card(text: String, iname: String, accent: Color, w: float, h: float, size 
 	b.custom_minimum_size = Vector2(w, h)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD
-	if iname != "":
+	if false and iname != "":
 		var t := Ui.icon(iname, 3)
 		b.icon = t
 		b.add_theme_color_override("icon_normal_color", accent)

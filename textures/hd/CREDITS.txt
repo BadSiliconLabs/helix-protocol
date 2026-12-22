@@ -1,0 +1,6 @@
+HD textures: ambientCG (https://ambientcg.com), CC0 1.0 Universal (public domain).
+concrete Concrete042A, metal MetalPlates013, tile Tiles036, floor Concrete031, ceiling PaintedPlaster017,
+ground Asphalt031, brick Bricks097, grate MetalWalkway010, rust CorrugatedSteel007B, planks Planks037A,
+crate Planks021, desk Wood049, armor Metal032, fabric Fabric030, gunmetal Metal038, grass Grass004,
+dirt Ground037, forest Ground048, rock Rock051, bark Bark014, foliage Grass002.
+Downscaled to 512 px.

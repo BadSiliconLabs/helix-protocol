@@ -95,7 +95,7 @@ func _ready() -> void:
 	await wait(9.0)
 	ok(flag("pell_home") and quest_done("pell"), "bringing Pell home completes the side quest")
 	# --- medical supplies
-	for c in [Vector2i(3, 49), Vector2i(37, 30), Vector2i(62, 2)]:
+	for c in [Vector2i(3, 49), Vector2i(37, 30), Vector2i(92, 3)]:
 		tp(c)
 		await wait(0.3)
 	ok(int(st.items.get("medcase", 0)) == 3, "picked up 3 medical cases (%d)" % int(st.items.get("medcase", 0)))
@@ -171,8 +171,21 @@ func _ready() -> void:
 	ok(flag("eastwall"), "the armed charges blow the cracked wall")
 	ok(is_instance_valid(charges[2]) and not charges[2].dead, "the unarmed charge is still there")
 	ok(not G.level.find_path(G.level.cell_center(40, 12), G.level.cell_center(52, 12)).is_empty(), "the hole is walkable")
-	# --- the drain, home
-	tp(Vector2i(55, 23))
+	# --- the park, home
+	tp(Vector2i(55, 4))
+	await wait(1.0)
+	look_at_pt(G.level.cell_center(75, 12) + Vector3(0, 2.0, 0))
+	await snap("h3b_park")
+	tp(Vector2i(72, 21))
+	await wait(0.5)
+	look_at_pt(G.level.cell_center(88, 8) + Vector3(0, 2.0, 0))
+	await snap("h3c_woods")
+	ok(not G.level.find_path(G.level.cell_center(49, 12), G.level.cell_center(50, 34)).is_empty(), "the park route leads from the breach to the east gate")
+	var hgt := 0.0
+	for x in range(55, 94):
+		hgt = maxf(hgt, G.level.terrain_h((x + 0.5) * 2.5, 20.0 * 2.5))
+	ok(hgt > 0.8, "the park ground rolls (max %.1f m along a line)" % hgt)
+	tp(Vector2i(80, 30))
 	await wait(1.5)
 	ok(flag("spawned_drainbrute"), "a brute drops into the drain")
 	tp(Vector2i(50, 34))

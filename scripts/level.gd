@@ -5,7 +5,7 @@ extends Node3D
 ## static collision, doors, and a BFS flow field for enemy navigation.
 ##
 ## Legend:
-##   # concrete wall   M metal wall   T tiled wall   (space) solid
+##   # concrete wall   M metal wall   T tiled wall   C rock / cliff   (space) solid
 ##   . indoor floor    , outdoor floor (open sky)    L floor + ceiling lamp
 ##   D door            X exit lift    P player start
 ##   w Warden (soldier)  h Husk (mutant)
@@ -67,7 +67,7 @@ func ch(x: int, z: int) -> String:
 
 
 func is_solid(x: int, z: int) -> bool:
-	return "#MTBR ".contains(ch(x, z))
+	return "#MTBRC ".contains(ch(x, z))
 
 
 func is_out(x: int, z: int) -> bool:
@@ -75,7 +75,262 @@ func is_out(x: int, z: int) -> bool:
 
 
 func cell_center(x: int, z: int) -> Vector3:
-	return Vector3((x + 0.5) * CELL, 0.0, (z + 0.5) * CELL)
+	var p := Vector3((x + 0.5) * CELL, 0.0, (z + 0.5) * CELL)
+	if not _th.is_empty():
+		p.y = terrain_h(p.x, p.z)
+	return p
+
+
+# ------------------------------------------------------------- terrain ----
+## Rolling outdoor ground (level "terrain": {rect: [x0, z0, x1, z1], amp,
+## seed, flat: [[x, z], ...]}): a smooth noise heightfield, flat at the
+## rect's edges, at doors and under structures. Sampled on a lattice of
+## TSUB points per cell; heights are bilinear in between.
+const TSUB := 3
+var _th := PackedFloat32Array()
+var _tr := Rect2i()
+
+
+func _build_terrain() -> void:
+	var td: Dictionary = def.get("terrain", {})
+	if td.is_empty():
+		return
+	var r: Array = td.rect
+	_tr = Rect2i(int(r[0]), int(r[1]), int(r[2]) - int(r[0]) + 1, int(r[3]) - int(r[1]) + 1)
+	var nz := FastNoiseLite.new()
+	nz.seed = int(td.get("seed", 3))
+	nz.frequency = float(td.get("freq", 0.03))
+	nz.fractal_octaves = 3
+	var amp := float(td.get("amp", 2.5))
+	# flat spots: doors, special cells, structures, and the def's own list
+	var flats: Array = []
+	for z in range(_tr.position.y, _tr.end.y):
+		for x in range(_tr.position.x, _tr.end.x):
+			var c := ch(x, z)
+			if c != "," and not is_solid(x, z):
+				flats.append(Vector2(x + 0.5, z + 0.5))
+			elif ground_blocked.has(Vector2i(x, z)) or decks.has(Vector2i(x, z)):
+				flats.append(Vector2(x + 0.5, z + 0.5))
+	for f in td.get("flat", []):
+		flats.append(Vector2(float(f[0]) + 0.5, float(f[1]) + 0.5))
+	var nx := _tr.size.x * TSUB + 1
+	var nzc := _tr.size.y * TSUB + 1
+	_th.resize(nx * nzc)
+	for j in nzc:
+		for i in nx:
+			var cx := _tr.position.x + float(i) / TSUB
+			var cz := _tr.position.y + float(j) / TSUB
+			var bd := minf(minf(cx - _tr.position.x, _tr.end.x - cx), minf(cz - _tr.position.y, _tr.end.y - cz))
+			var k := smoothstep(0.6, 3.5, bd)
+			for f in flats:
+				var fd := Vector2(cx, cz).distance_to(f)
+				if fd < 3.2:
+					k *= smoothstep(0.9, 3.2, fd)
+			var n := nz.get_noise_2d(cx * CELL, cz * CELL) * 0.5 + 0.5
+			_th[j * nx + i] = maxf(0.0, n * amp * k)
+	# units were placed before the ground existed: stand them on it
+	for lst in [spawns.enemies, spawns.pickups]:
+		for e in lst:
+			var p: Vector3 = e[1]
+			e[1] = p + Vector3(0, terrain_h(p.x, p.z), 0)
+
+
+## Ground height at a world point (0 outside the terrain).
+func terrain_h(wx: float, wz: float) -> float:
+	if _th.is_empty():
+		return 0.0
+	var fx := (wx / CELL - _tr.position.x) * TSUB
+	var fz := (wz / CELL - _tr.position.y) * TSUB
+	var nx := _tr.size.x * TSUB + 1
+	var nzc := _tr.size.y * TSUB + 1
+	if fx < 0.0 or fz < 0.0 or fx > nx - 1 or fz > nzc - 1:
+		return 0.0
+	var i := mini(int(fx), nx - 2)
+	var j := mini(int(fz), nzc - 2)
+	var u := fx - i
+	var v := fz - j
+	var a := _th[j * nx + i]
+	var b := _th[j * nx + i + 1]
+	var c := _th[(j + 1) * nx + i]
+	var d := _th[(j + 1) * nx + i + 1]
+	return lerpf(lerpf(a, b, u), lerpf(c, d, u), v)
+
+
+func is_terrain(x: int, z: int) -> bool:
+	return not _th.is_empty() and _tr.has_point(Vector2i(x, z)) and is_out(x, z) and not is_solid(x, z)
+
+
+func _tpoint(wx: float, wz: float) -> Vector3:
+	return Vector3(wx, terrain_h(wx, wz), wz)
+
+
+func _tnormal(wx: float, wz: float) -> Vector3:
+	var e := CELL / TSUB
+	var hx := terrain_h(wx + e, wz) - terrain_h(wx - e, wz)
+	var hz := terrain_h(wx, wz + e) - terrain_h(wx, wz - e)
+	return Vector3(-hx, 2.0 * e, -hz).normalized()
+
+
+## Woods and boulders: level "woods": [[x0, z0, x1, z1, density], ...],
+## "rocks": [[x0, z0, x1, z1, count], ...], "paths": rects kept clear.
+## Trunks / canopies / rocks are merged into one mesh per chunk and material.
+static var _blobs: Array = []
+
+
+static func _blob(seed_i: int) -> ArrayMesh:
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 2.0
+	sm.radial_segments = 10
+	sm.rings = 6
+	var arr := sm.get_mesh_arrays()
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var nz := FastNoiseLite.new()
+	nz.seed = seed_i
+	nz.frequency = 1.3
+	for i in v.size():
+		var p := v[i]
+		v[i] = p * (1.0 + 0.32 * nz.get_noise_3dv(p))
+	arr[Mesh.ARRAY_VERTEX] = v
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var st := SurfaceTool.new()
+	st.create_from(m, 0)
+	st.generate_normals()
+	st.generate_tangents()
+	return st.commit()
+
+
+func _tree_ok(c: Vector2i) -> bool:
+	if not is_terrain(c.x, c.y) or ground_blocked.has(c) or decks.has(c):
+		return false
+	for pr in def.get("paths", []):
+		if c.x >= int(pr[0]) and c.y >= int(pr[1]) and c.x <= int(pr[2]) and c.y <= int(pr[3]):
+			return false
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var nc := ch(c.x + dx, c.y + dz)
+			if nc != "," and not is_solid(c.x + dx, c.y + dz):
+				return false
+	return true
+
+
+func _build_woods() -> void:
+	if not def.has("woods") and not def.has("rocks"):
+		return
+	if _blobs.is_empty():
+		for i in 5:
+			_blobs.append(_blob(31 + i * 7))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 90210
+	var groups := {}   # "mat|chunk|layer" -> items
+	var body := StaticBody3D.new()
+	body.collision_layer = G.L_WORLD
+	body.collision_mask = 0
+	add_child(body)
+	var trunk_m := TexGen.cylinder(1.0, 1.0, 8)
+	var cone_m := TexGen.cylinder(1.0, 1.0, 9)
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.0
+	cm.bottom_radius = 1.0
+	cm.height = 1.0
+	cm.radial_segments = 9
+	cm.rings = 1
+	var cst := SurfaceTool.new()
+	cst.create_from(cm, 0)
+	cst.generate_tangents()
+	cone_m = cst.commit()
+	for wd in def.get("woods", []):
+		for z in range(int(wd[1]), int(wd[3]) + 1):
+			for x in range(int(wd[0]), int(wd[2]) + 1):
+				var c := Vector2i(x, z)
+				if rng.randf() > float(wd[4]) or not _tree_ok(c):
+					continue
+				var wx := (x + rng.randf_range(0.2, 0.8)) * CELL
+				var wz := (z + rng.randf_range(0.2, 0.8)) * CELL
+				var base := _tpoint(wx, wz) - Vector3(0, 0.15, 0)
+				var key := "|%d|%d|%d" % [x / CHUNK, z / CHUNK, layer_of_cell(x, z)]
+				var lit := light_at(base + Vector3(0, 2.0, 0), Vector3.ZERO, -1)
+				var pine := rng.randf() < 0.45
+				var th := rng.randf_range(5.0, 8.5) if pine else rng.randf_range(3.2, 5.0)
+				var tr := rng.randf_range(0.18, 0.3)
+				var lean := Basis(Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized(), rng.randf_range(0.0, 0.08))
+				_add_item(groups, "bark" + key, [trunk_m, Transform3D(lean * Basis.from_scale(Vector3(tr, th, tr)), base + lean * Vector3(0, th * 0.5, 0)), lit * 0.85, true])
+				var top := base + lean * Vector3(0, th, 0)
+				if pine:
+					var layers := rng.randi_range(3, 4)
+					for k in layers:
+						var f := float(k) / layers
+						var cr := lerpf(1.6, 0.55, f) * rng.randf_range(0.85, 1.15)
+						var ch_h := lerpf(2.4, 1.6, f)
+						var cy := lerpf(th * 0.35, th * 0.95, f)
+						_add_item(groups, "foliage" + key, [cone_m, Transform3D(Basis.from_scale(Vector3(cr, ch_h, cr)), base + lean * Vector3(0, cy + ch_h * 0.5, 0)), lit * lerpf(0.75, 1.0, f), true])
+				else:
+					for k in rng.randi_range(4, 7):
+						var off := Vector3(rng.randf_range(-1.1, 1.1), rng.randf_range(-0.4, 1.6), rng.randf_range(-1.1, 1.1))
+						var s := rng.randf_range(0.7, 1.35)
+						var blob: ArrayMesh = _blobs[rng.randi() % _blobs.size()]
+						_add_item(groups, "foliage" + key, [blob, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * 0.8, s)), top + off), lit * (0.8 + 0.12 * off.y), true])
+				var cs := CollisionShape3D.new()
+				var cyl := CylinderShape3D.new()
+				cyl.radius = tr + 0.05
+				cyl.height = th
+				cs.shape = cyl
+				cs.position = base + Vector3(0, th * 0.5, 0)
+				body.add_child(cs)
+	for rd in def.get("rocks", []):
+		for i in int(rd[4]):
+			var c := Vector2i(rng.randi_range(int(rd[0]), int(rd[2])), rng.randi_range(int(rd[1]), int(rd[3])))
+			if not _tree_ok(c):
+				continue
+			var p := _tpoint((c.x + 0.5) * CELL, (c.y + 0.5) * CELL)
+			var sc := Vector3(rng.randf_range(0.8, 1.8), rng.randf_range(0.5, 1.2), rng.randf_range(0.8, 1.8))
+			var tf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(sc), p + Vector3(0, sc.y * 0.35, 0))
+			var blob: ArrayMesh = _blobs[rng.randi() % _blobs.size()]
+			_add_item(groups, "rock|%d|%d|%d" % [c.x / CHUNK, c.y / CHUNK, layer_of_cell(c.x, c.y)], [blob, tf, light_at(p + Vector3(0, 1, 0), Vector3.ZERO, -1), true])
+			var rcs := CollisionShape3D.new()
+			rcs.shape = blob.create_convex_shape(true, true)
+			rcs.transform = tf
+			body.add_child(rcs)
+			if sc.x > 1.3 and sc.z > 1.3:
+				ground_blocked[c] = true
+	for key in groups:
+		var parts: PackedStringArray = (key as String).split("|")
+		var mi := MeshInstance3D.new()
+		mi.mesh = TexGen.merge(groups[key])
+		mi.material_override = TexGen.mat(parts[0])
+		mi.layers = int(parts[3])
+		mi.visibility_range_end = 110.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if parts[0] != "foliage" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+
+
+func _add_item(groups: Dictionary, key: String, item: Array) -> void:
+	if not groups.has(key):
+		groups[key] = []
+	groups[key].append(item)
+
+
+## One terrain cell as TSUB x TSUB smooth-shaded quads (render + collision).
+var _tfaces := PackedVector3Array()
+
+
+func _terrain_cell(x: int, z: int, key: String) -> void:
+	var st := _st("%s|%d|%d|%d" % [key, x / CHUNK, z / CHUNK, layer_of_cell(x, z)])
+	var e := CELL / TSUB
+	for j in TSUB:
+		for i in TSUB:
+			var x0 := x * CELL + i * e
+			var z0 := z * CELL + j * e
+			var q := [_tpoint(x0, z0), _tpoint(x0 + e, z0), _tpoint(x0 + e, z0 + e), _tpoint(x0, z0 + e)]
+			for idx in [0, 1, 2, 0, 2, 3]:
+				var p: Vector3 = q[idx]
+				var n := _tnormal(p.x, p.z)
+				st.set_color(light_at(p, n, 1) * _ao(p, 1))
+				st.set_normal(n)
+				st.set_uv(Vector2(p.x, p.z) / CELL)
+				st.add_vertex(p)
+				_tfaces.append(p)
 
 
 func world_to_cell(p: Vector3) -> Vector2i:
@@ -90,12 +345,14 @@ func build(d: Dictionary = Levels.DEFS["ch1"]) -> void:
 	_parse()
 	_build_heights()
 	_parse_structures()
+	_build_terrain()
 	_build_rooms()
 	_clutter()
 	_build_mesh()
 	_build_collision()
 	_bake_dyn()
 	_build_structures()
+	_build_woods()
 	_build_lamps()
 	_build_doors()
 	_build_nav()
@@ -353,6 +610,8 @@ func _wall_key(c: String) -> String:
 			return "brick"
 		"R":
 			return "rust"
+		"C":
+			return "rock"
 	return "concrete"
 
 
@@ -379,6 +638,9 @@ func _build_mesh() -> void:
 			elif c == "X":
 				fk = "exit"
 			fk = _floor_tex(x, z, fk)
+			if is_terrain(x, z):
+				_terrain_cell(x, z, fk)
+				continue
 			_quad(fk, o, Vector3(CELL, 0, 0), Vector3(0, 0, CELL), Vector3.UP, 2, 2, Vector2.ZERO, Vector2.ONE, 1)
 			if not is_out(x, z):
 				_quad("ceiling", o + Vector3(0, ceil_h(x, z), 0), Vector3(CELL, 0, 0), Vector3(0, 0, CELL), Vector3.DOWN, 2, 2, Vector2.ZERO, Vector2.ONE, 2)
@@ -402,6 +664,7 @@ func _build_mesh() -> void:
 		var st: SurfaceTool = _sts[key]
 		var parts: PackedStringArray = (key as String).split("|")
 		var mi := MeshInstance3D.new()
+		st.generate_tangents()
 		mi.mesh = st.commit()
 		mi.material_override = TexGen.mat(parts[0])
 		mi.layers = int(parts[3])
@@ -429,6 +692,14 @@ func _build_collision() -> void:
 	add_child(body)
 	# floor slab
 	_box_shape(body, Vector3(w * CELL * 0.5, -0.5, h * CELL * 0.5), Vector3(w * CELL, 1.0, h * CELL))
+	if _tfaces.size() > 0:
+		var tcs := CollisionShape3D.new()
+		var cps := ConcavePolygonShape3D.new()
+		# (faces are clockwise from above already; collide from both sides to be safe)
+		cps.backface_collision = true
+		cps.set_faces(_tfaces)
+		tcs.shape = cps
+		body.add_child(tcs)
 	for z in h:
 		# merged horizontal runs of walls
 		var x := 0
@@ -718,7 +989,7 @@ func _build_nav() -> void:
 		for x in w:
 			var c := Vector2i(x, z)
 			if not is_solid(x, z) and not ground_blocked.has(c):
-				surf[0][c] = 0.0
+				surf[0][c] = terrain_h((x + 0.5) * CELL, (z + 0.5) * CELL)
 	for k in structures.size():
 		var st: Dictionary = structures[k]
 		surf[k + 1] = {}

@@ -212,7 +212,7 @@ func _load_world(actors: bool, level_id := "ch1") -> void:
 			var en := Enemy.new()
 			world.add_child(en)
 			en.setup(e[0], e[1])
-			en.tag = e[2]
+			en.tag = str(e[2]) if e.size() > 2 else ""
 		total_enemies = lvl.spawns.enemies.size()
 		var pl := Player.new()
 		world.add_child(pl)
@@ -586,11 +586,14 @@ func _process(dt: float) -> void:
 		var tagn: Control = menu_layer.get_node("tag")
 		tagn.position = Vector2(68, ty + 172)
 		var logo: Control = menu_layer.get_node("logo")
-		logo.position = Vector2(64 + 5 * 60 + 20, ty + 10)
+		logo.visible = false
+		# the level list is tall: the title steps aside while it's open
+		for n in [menu_title, menu_sub, tagn]:
+			n.visible = not level_box.visible
 		var vern: Control = menu_layer.get_node("ver")
 		vern.position = Vector2(vs.x - vern.size.x - 20, vs.y - 34)
 		menu_box.position = Vector2(64, floorf(vs.y - menu_box.size.y - 40))
-		level_box.position = Vector2(64, floorf(vs.y - level_box.size.y - 30))
+		level_box.position = Vector2(64, maxf(16.0, floorf(vs.y - level_box.size.y - 24)))
 	if pause_layer.visible:
 		pause_box.position = Vector2(64, floorf(vs.y - pause_box.size.y - 40))
 	if opt_layer.visible:
@@ -673,7 +676,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 2.9", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.0", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()

@@ -210,6 +210,7 @@ func setup(k: String, pos: Vector3) -> void:
 				add_child(cs2)
 				st.append_from(TexGen.bevel_box(ps, minf(0.035, minf(ps.x, minf(ps.y, ps.z)) * 0.25), 2.0), 0, Transform3D(Basis(), po))
 			var pm_i := MeshInstance3D.new()
+			st.generate_tangents()
 			pm_i.mesh = st.commit()
 			pm_i.material_override = mat
 			pm_i.visibility_range_end = 80.0

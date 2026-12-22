@@ -10,6 +10,25 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Visual pass on new poses (crouch, writhing, dragging, pinned) in screenshots
 - [ ] Play-test on a device (not possible from here)
 
+## Done (v3.0)
+- [x] **Chapter 4 "Harbor"** (story chapter): survivor camp, flooded offices, service tunnels, a Husk-nest pump station, an outdoor park, a freight lift
+  - [x] Story engine: triggers (areas, flags, dead groups, items, NPC distance), actions (dialogue, radio, quests, spawns, doors, collapses, explosions, countdowns, checkpoints, waypoints, data logs, ending)
+  - [x] NPCs: talk (USE), follow, walk places, step aside, catch up when left behind, armed ones fight; can't be killed (they complain when shot)
+  - [x] Quests: main line + 2 side quests (rescue Pell, medical supplies) with rewards; quest log, objective marker with distance
+  - [x] Special tools in the secondary slot (you drop your gun for them): Arc Cutter (welds); breach charges (props you throw with the tether, they stick) + remote detonator (arm / disarm / detonate several)
+  - [x] Power-cell puzzle (tether the cell out of its cradle, carry it home, drop it in the generator)
+  - [x] 5 data logs, scripted events, a 90-second siege, an ending with a reveal
+- [x] Terrain: rolling outdoor ground (heightfield with smooth normals, collision, navigation), woods (broadleaf + pines), boulders, rock cliffs
+- [x] HD look: CC0 photo-scanned PBR materials (ambientCG) with normal + roughness maps and "bumped" baked light, smooth filtering
+- [x] Source-style UI: vector font, rounded translucent panels, HEALTH / SUIT / AMMO readouts, text weapon slots, smooth round touch buttons
+- [x] Debug / UX pass: quest-race fix (finishing a step before it was announced), long text wraps, long messages shrink to fit, skip dialogue, stuck NPCs shove furniture, no gap above the cracked wall
+- [x] Tests: tests/harbor_play (whole chapter, side quests, tools), tests/ui_shots
+
+## Next (visuals)
+- [ ] Characters to the same standard as the environments (new models / proper rigs; now boxy with HD materials)
+- [ ] Viewmodels with HD materials
+- [ ] Leaf-card foliage (alpha-tested leaves) for the trees
+
 ## Done (v2.9)
 - [x] Any pipe moving fast enough (11 m/s+), end first, impales: dropped from high up, knocked flying, thrown by a Brute; blasts send nearby pipes flying point first (shrapnel spears); a pipe that only tumbled in needs 14 m/s to stick into concrete
 - [x] Brutes pick up downed soldiers (who scream and kick up there) and soldiers' corpses, and throw them at other soldiers (or you): leading the target, only with a clear line; a body that hits someone hurts them and can knock a soldier down; a thrown soldier lands downed (or dead); if he dies up there the Brute throws the corpse
