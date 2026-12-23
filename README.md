@@ -85,6 +85,11 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.4:** **The Cistern**: a flooded, green-lit Ooze colony under Harbor's offices, with a side
+  quest from Tomas, a big Ooze, paint cans and barrels to use on them, and a disposal log that
+  reveals what the Oozes really are. Enemies vault waist-high cover (navigation routes over it).
+  Gloved fingers for soldiers, fingers and talking mouths for survivors. Inventory armlet layout
+  fixed on phone screens.
 - **v3.3:** a third faction, the **Ooze**: living jelly that flows across the floor with a brain
   floating inside. Only the brain kills it: shots have to pass through it (the jelly regrows);
   batter the body to expose the brain, then rip it out with the tether. It lashes with

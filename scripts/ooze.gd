@@ -78,7 +78,7 @@ const BASE_COL := Color(0.35, 0.95, 0.6, 0.48)
 func setup(k: String, pos: Vector3) -> void:
 	kind = "ooze"
 	variant = ""
-	bs = 1.0 if not k.begins_with("ooze_small") else 0.55
+	bs = {"ooze_small": 0.55, "ooze_big": 1.45}.get(k, 1.0)
 	_init_body(pos)
 
 
@@ -206,6 +206,7 @@ func _split(dir: Vector3) -> void:
 		var o := Ooze.new()
 		get_parent().add_child(o)
 		o.split_gen = split_gen + 1
+		o.tag = tag
 		o.bs = bs * 0.6
 		var side := Vector3(-dir.z, 0, dir.x).normalized() * (1.0 if k == 0 else -1.0)
 		o._init_body(global_position + side * radius)

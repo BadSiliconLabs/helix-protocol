@@ -576,7 +576,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 3.3", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 3.4", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)
@@ -1037,6 +1037,7 @@ func _build_inventory() -> void:
 		var og := GridContainer.new()
 		og.name = "orbit"
 		og.columns = 3 if inv_rect.size.x > 200.0 else 4
+		var ocw := (_inv_w() - 20.0 - 10.0 * (og.columns - 1)) / float(og.columns)
 		og.add_theme_constant_override("h_separation", 10)
 		og.add_theme_constant_override("v_separation", 10)
 		vb.add_child(og)
@@ -1052,10 +1053,10 @@ func _build_inventory() -> void:
 			if body != null and is_instance_valid(body):
 				var front: bool = body == p.held_body
 				var kk := str(body.get("kind")) if body is Prop else "hand"
-				var b := _card("%s\n%s" % [p.item_name(body), "IN FRONT" if front else "ORBITING"], kk if Ui.ICONS.has(kk) else "hand", Ui.VIOLET, cw, 64, Ui.SM)
+				var b := _card("%s\n%s" % [p.item_name(body), "IN FRONT" if front else "ORBITING"], kk if Ui.ICONS.has(kk) else "hand", Ui.VIOLET, ocw, 64, Ui.SM)
 				b.name = "orbit_%d" % i
 				cell.add_child(b)
-				var d := Ui.make_button("RELEASE", Ui.RED, Ui.XS, cw)
+				var d := Ui.make_button("RELEASE", Ui.RED, Ui.XS, ocw)
 				d.name = "release_%d" % i
 				d.pressed.connect(func():
 					if body == p.held_body:
@@ -1065,7 +1066,7 @@ func _build_inventory() -> void:
 					_build_inventory())
 				cell.add_child(d)
 			else:
-				var b := _card("EMPTY", "", Ui.MUTED, cw, 64, Ui.SM)
+				var b := _card("EMPTY", "", Ui.MUTED, ocw, 64, Ui.SM)
 				b.name = "orbit_%d" % i
 				b.disabled = true
 				cell.add_child(b)

@@ -124,6 +124,9 @@ var stagger_t := 0.0
 var stagger_dir := Vector3.ZERO
 # dying: a short crumple before the ragdoll takes over
 var dying_t := 0.0
+## vaulting over waist-high cover
+var vault_t := 0.0
+var vault_v := Vector3.ZERO
 var die_dir := Vector3.ZERO
 var die_dmg := 0.0
 ## story levels: which scripted group this one belongs to
@@ -514,6 +517,12 @@ func _build_warden() -> void:
 		_rp(el, "cap", Vector3(0.115, 0.26, 0.12), Vector3(0, -0.12, 0), suit, Vector3.ZERO, ab, "fabric")
 		_part(el, Vector3(0.12, 0.16, 0.13), Vector3(0, -0.12, -0.01), plate, Vector3.ZERO, ab, "armor", 0.04)
 		_rp(el, "sph", Vector3(0.1, 0.11, 0.11), Vector3(0, -FOREARM + 0.03, 0), dark, Vector3.ZERO, ab, "fabric")
+		# gloved fingers and a thumb
+		acc = true
+		for k in 4:
+			_rp(el, "cap", Vector3(0.02, 0.075, 0.022), Vector3(-0.03 + k * 0.02, -0.44, -0.018), dark, Vector3(-0.35, 0, 0), ab, "fabric")
+		_rp(el, "cap", Vector3(0.022, 0.06, 0.022), Vector3(-sx * 0.04, -0.38, -0.03), dark, Vector3(-0.6, 0, sx * 0.5), ab, "fabric")
+		acc = false
 		_marker(arm, "shoulder_" + side, Vector3.ZERO)
 	# rifle on its own rig (stock in the right shoulder), so it can aim and kick
 	gun_rig = _pivot(Vector3(0.14, 1.44, -0.12))
@@ -1007,8 +1016,13 @@ func _physics_process(dt: float) -> void:
 		sidestep_t -= dt
 		if hv.length() > 0.1:
 			hv = (hv.normalized() * 0.35 + sidestep_dir).normalized() * hv.length()
+	_try_vault(hv)
 	# (in the air after a leap: keep the momentum)
 	var k := minf(1.0, dt * (0.6 if not is_on_floor() else 8.0))
+	if vault_t > 0.0:
+		vault_t -= dt
+		hv = vault_v
+		k = 1.0
 	velocity.x = lerpf(velocity.x, hv.x, k)
 	velocity.z = lerpf(velocity.z, hv.z, k)
 	velocity.y = maxf(velocity.y - 15.0 * dt, -20.0)
@@ -1244,6 +1258,8 @@ func _animate(dt: float) -> void:
 		model.rotation.z = sw * (0.06 if husk else 0.025)
 	if kind == "warden":
 		_pose_warden(dt, sw)
+	if vault_t > 0.0:
+		_vault_pose(dt)
 	if husk and crawling and wind < 0.0:
 		# hand over hand along the floor
 		arm_l.rotation.x = 1.55 + sw * 0.7
@@ -2055,6 +2071,41 @@ func _getup_pose(dt: float) -> void:
 		(knees["r"] as Node3D).rotation.x = -1.9 * e
 	arm_l.rotation = Vector3(0.9 * e, 0, -0.3 * e)
 	arm_r.rotation = Vector3(0.6 * e, 0, 0.3 * e)
+
+
+## Waist-high cover in the way (and room above it): vault over.
+func _try_vault(hv: Vector3) -> void:
+	if vault_t > 0.0 or hv.length() < 1.0 or not is_on_floor() or crawling or variant == "brute":
+		return
+	var dir := Vector3(hv.x, 0, hv.z).normalized()
+	var space := get_world_3d().direct_space_state
+	var p := global_position
+	var low := PhysicsRayQueryParameters3D.create(p + Vector3(0, 0.5, 0), p + Vector3(0, 0.5, 0) + dir * 0.85, G.L_WORLD | G.L_PROP)
+	low.exclude = [get_rid()]
+	if space.intersect_ray(low).is_empty():
+		return
+	var high := PhysicsRayQueryParameters3D.create(p + Vector3(0, 1.5, 0), p + Vector3(0, 1.5, 0) + dir * 1.6, G.L_WORLD)
+	high.exclude = [get_rid()]
+	if not space.intersect_ray(high).is_empty():
+		return
+	vault_t = 0.55
+	vault_v = dir * 3.6
+	velocity.y = 6.4
+	G.sfx.play("step", p, 0.0, 0.1)
+
+
+## Mid-vault: one hand on the cover, legs tucked to the side.
+func _vault_pose(dt: float) -> void:
+	var k := clampf(vault_t / 0.55, 0.0, 1.0)
+	var s := sin(k * PI)
+	model.rotation.x = lerpf(model.rotation.x, 0.35 * s, dt * 14.0)
+	model.rotation.z = lerpf(model.rotation.z, -0.25 * s, dt * 14.0)
+	leg_l.rotation.x = 1.3 * s
+	leg_r.rotation.x = 0.9 * s
+	if knees.has("l"):
+		(knees["l"] as Node3D).rotation.x = -1.9 * s
+		(knees["r"] as Node3D).rotation.x = -1.6 * s
+	arm_l.rotation = Vector3(1.0 * s, 0, -0.35 * s)
 
 
 ## Staggered by a hard hit: knocked back a step, arms thrown out.

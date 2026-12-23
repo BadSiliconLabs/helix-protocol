@@ -1052,6 +1052,20 @@ func _build_nav() -> void:
 				var b := _nid(layer, n)
 				if not nav.are_points_connected(a, b):
 					nav.connect_points(a, b)
+	# vault links: across a one-cell-thick low block (waist-high cover)
+	for st in structures:
+		if st.t != "block" or float(st.h) > 1.25:
+			continue
+		for c in st.cells:
+			for ax in [Vector2i(1, 0), Vector2i(0, 1)]:
+				var a: Vector2i = c - ax
+				var b: Vector2i = c + ax
+				if not surf[0].has(a) or not surf[0].has(b) or st.cells.has(a) or st.cells.has(b):
+					continue
+				var ia := _nid(0, a)
+				var ib := _nid(0, b)
+				if nav.has_point(ia) and nav.has_point(ib) and not nav.are_points_connected(ia, ib):
+					nav.connect_points(ia, ib)
 	# different surfaces that meet at the same height (ramp ends, landings)
 	for c in nav_cells:
 		for d in DIRS:
@@ -1290,7 +1304,7 @@ func _parse_structures() -> void:
 		lights.append({"pos": Vector3(p.x, float(lp[2]) - 0.3, p.z), "col": _zone_color(lp[0], lp[1]), "r": 13.5})
 	for u in def.get("units", []):
 		var p := cell_center(u[1], u[2]) + Vector3(0, float(u[3]) + 0.05, 0)
-		if u[0] in ["warden", "husk", "brute", "crawler", "shield", "marksman", "ooze"]:
+		if u[0] in ["warden", "husk", "brute", "crawler", "shield", "marksman"] or str(u[0]).begins_with("ooze"):
 			spawns.enemies.append([u[0], p, str(u[4]) if u.size() > 4 else ""])
 		else:
 			spawns.pickups.append([u[0], p])

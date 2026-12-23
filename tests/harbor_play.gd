@@ -102,6 +102,18 @@ func _ready() -> void:
 	tp(Vector2i(33, 43))
 	await talk("okafor")
 	ok(flag("meds_done") and quest_done("meds"), "medical supplies delivered")
+	# --- side quest: the cistern oozes (and the disposal log)
+	await talk("tomas")
+	ok(flag("cistern_quest"), "Tomas asks you to clear the cistern")
+	var oz: Array = G.enemies.filter(func(e): return is_instance_valid(e) and e.tag == "cistern")
+	ok(oz.size() == 5, "five oozes in the cistern (%d)" % oz.size())
+	tp(Vector2i(10, 53))
+	await wait(1.0)
+	for e in oz:
+		if is_instance_valid(e) and e.alive:
+			e.take_damage(999.0, e.core_world() + Vector3(0, 0, 0.5), Vector3(0, 0, -1))
+	await wait(4.0)
+	ok(quest_done("cistern"), "clearing the cistern completes the side quest")
 	# --- tunnels: collapse
 	tp(Vector2i(31, 33))
 	await wait(0.5)

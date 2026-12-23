@@ -107,6 +107,7 @@ func _pivot(parent: Node3D, pos: Vector3) -> Node3D:
 
 
 var skin: SkinnedBody
+var mouth: MeshInstance3D
 
 
 ## One skinned, textured mesh for the body (CharDefs.npc_spec / npc_atlas),
@@ -127,6 +128,14 @@ func _build(lk: Dictionary) -> void:
 	mats.append(skin.mat)
 	# a nose and ears stand out from the head (the rest is painted)
 	var sk: Color = lk.skin
+	# fingers and thumbs
+	for am in [arm_l, arm_r]:
+		var inner := 1.0 if am == arm_l else -1.0
+		for k in 4:
+			_r(am, "cap", Vector3(0.017, 0.07, 0.018), Vector3(-0.026 + k * 0.017, -0.69, -0.004), sk, "skin", Vector3(-0.15, 0, 0))
+		_r(am, "cap", Vector3(0.019, 0.055, 0.019), Vector3(inner * 0.034, -0.635, -0.018), sk, "skin", Vector3(-0.4, 0, inner * 0.45))
+	# a mouth that moves while they talk
+	mouth = _r(head, "sph", Vector3(0.05, 0.014, 0.012), Vector3(0, 0.098, -0.119), Color(0.25, 0.08, 0.07), "skin")
 	_r(head, "cyl", Vector3(0.035, 0.055, 0.04), Vector3(0, 0.15, -0.122), sk, "skin", Vector3(0.3, 0, 0), 0.6)
 	for sx in [-1.0, 1.0]:
 		_r(head, "sph", Vector3(0.025, 0.06, 0.045), Vector3(sx * 0.112, 0.165, 0.012), sk, "skin")
@@ -397,6 +406,9 @@ func _animate(dt: float, spd: float) -> void:
 	if armed and aim_at != null and is_instance_valid(aim_at):
 		arm_r.rotation.x = lerpf(arm_r.rotation.x, 1.5, dt * 10.0)
 	# talking: little nods and hand gestures
+	if mouth:
+		var tt := Time.get_ticks_msec() * 0.001
+		mouth.scale.y = (1.0 + absf(sin(tt * 13.0) * sin(tt * 4.3)) * 3.0) if talk_t > 0.0 else 1.0
 	if talk_t > 0.0:
 		var t := Time.get_ticks_msec() * 0.001
 		head.rotation.x = sin(t * 7.0) * 0.08

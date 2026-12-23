@@ -25,9 +25,15 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [x] Tests: tests/harbor_play (whole chapter, side quests, tools), tests/ui_shots
 
 ## Next
-- [ ] Hands with fingers, more facial detail
-- [ ] Vaulting over low cover (needs nav links over blocks)
-- [ ] Oozes in more places; an Ooze-themed area
+- [ ] Chapter 5 (the surface), using everything built so far
+- [ ] Ooze variants (a spitter, an armoured one)
+- [ ] Device play-test
+
+## Done (v3.4)
+- [x] The Cistern (Harbor): an Ooze colony with a big Ooze, a side quest, a lore log (the Oozes are Helix subjects 1-6)
+- [x] Vaulting: nav links over one-cell low blocks; enemies hop over waist-high cover (tests/vault_test)
+- [x] Fingers (soldiers' gloves, survivors' hands), survivors' mouths move when they talk
+- [x] Armlet inventory: orbit cards sized to fit
 
 ## Done (v3.3)
 - [x] **The Ooze** (third faction): flowing jelly with a brain core (tests/ooze_test)
