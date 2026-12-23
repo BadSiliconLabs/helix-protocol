@@ -29,6 +29,11 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.10)
+- [x] Coherent sound set: one recording per sound, guns from the Free Firearm Sound Library (CC0)
+- [x] Oozes merge (fuse) and bud (split); pseudopod as tapered SDF capsules (no gap) (tests/ooze_test, tests/ooze_fx_shots)
+- [x] Mantle out of water onto ledges; level rim around the Upriver lock (tests/water_test)
+
 ## Done (v3.9)
 - [x] SDF Ooze (scripts/ooze_sdf.gd): raymarched metaballs, depth-correct, LOD steps, option to fall back
 - [x] Recorded sounds (sounds/, scripts/sound_bank.gd, tools/build_sound_bank.py): CC0 / CC-BY, credited

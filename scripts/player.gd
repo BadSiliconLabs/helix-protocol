@@ -524,6 +524,10 @@ func _physics_process(dt: float) -> void:
 		_ghost_fly(dt)
 		_after_move(dt, false)
 		return
+	if not mantle.is_empty():
+		_mantle_tick(dt)
+		_after_move(dt, true)
+		return
 	var wt: Water = G.level.water_at(global_position) if G.level else null
 	_water_tick(wt, dt)
 	# (hysteresis: start swimming chest-deep, stop only once you can stand)
@@ -651,10 +655,9 @@ func _swim(wt: Water, dt: float) -> void:
 	target += Vector3(wt.flow.x, 0, wt.flow.y) * 0.9
 	velocity = velocity.lerp(target, minf(1.0, dt * 3.0))
 	move_and_slide()
-	if up and is_on_wall() and eye_d < 0.6:
-		# haul out onto the bank
-		velocity.y = 6.2
-		G.sfx.play("wade", null, -4.0, 0.1)
+	# at the surface, swimming into a ledge: climb out onto it
+	if eye_d < 0.7 and (up or inp.length() > 0.3):
+		_try_mantle(wt)
 	swim_snd -= dt * inp.length()
 	if swim_snd <= 0.0:
 		swim_snd = 0.9
@@ -663,6 +666,63 @@ func _swim(wt: Water, dt: float) -> void:
 
 
 var swim_snd := 0.0
+## climbing out of the water onto a ledge: [from, over-the-edge point, to, time left]
+var mantle: Array = []
+const MANTLE_T := 0.55
+
+
+## Is there a ledge in front, low enough above the water to pull up onto?
+func _try_mantle(wt: Water) -> void:
+	if not mantle.is_empty():
+		return
+	var fwd := -global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var space := get_world_3d().direct_space_state
+	var chest := global_position + Vector3(0, 1.0, 0)
+	var q := PhysicsRayQueryParameters3D.create(chest, chest + fwd * 0.9, G.L_WORLD | G.L_PROP)
+	q.exclude = [get_rid()]
+	var r := space.intersect_ray(q)
+	if r.is_empty():
+		return
+	# find the top of the ledge past the edge (a sloped lip: look further in)
+	var top := Vector3.INF
+	for dd in [0.4, 0.7, 1.0, 1.3]:
+		var above: Vector3 = (r.position as Vector3) + fwd * dd
+		above.y = wt.y + 2.2
+		var q2 := PhysicsRayQueryParameters3D.create(above, above - Vector3(0, 3.0, 0), G.L_WORLD | G.L_PROP)
+		q2.exclude = [get_rid()]
+		var r2 := space.intersect_ray(q2)
+		if not r2.is_empty() and (r2.normal as Vector3).y > 0.7:
+			top = r2.position
+			break
+	if top == Vector3.INF or top.y < wt.y - 0.1 or top.y > wt.y + 1.45:
+		return
+	# room to stand there?
+	var q3 := PhysicsRayQueryParameters3D.create(top + Vector3(0, 0.1, 0), top + Vector3(0, 1.8, 0), G.L_WORLD)
+	if not space.intersect_ray(q3).is_empty():
+		return
+	var lift := Vector3(global_position.x, top.y + 0.15, global_position.z)
+	mantle = [global_position, lift, top + fwd * 0.25 + Vector3(0, 0.05, 0), MANTLE_T]
+	G.sfx.play("splash", global_position + Vector3(0, 1.0, 0), -8.0, 0.1)
+	G.fx.splash(Vector3(global_position.x, wt.y, global_position.z), 0.6)
+
+
+## The climb itself: up the face, then over onto the top.
+func _mantle_tick(dt: float) -> void:
+	mantle[3] = float(mantle[3]) - dt
+	var k := 1.0 - clampf(float(mantle[3]) / MANTLE_T, 0.0, 1.0)
+	var a: Vector3 = mantle[0]
+	var b: Vector3 = mantle[1]
+	var c: Vector3 = mantle[2]
+	var p := a.lerp(b, clampf(k / 0.6, 0.0, 1.0)) if k < 0.6 else b.lerp(c, (k - 0.6) / 0.4)
+	global_position = p
+	velocity = Vector3.ZERO
+	land_k = maxf(land_k, 0.3 * sin(k * PI))
+	if float(mantle[3]) <= 0.0:
+		global_position = c
+		mantle = []
+		swimming = false
 
 
 ## Touching down: the harder the landing, the deeper the camera dips, the

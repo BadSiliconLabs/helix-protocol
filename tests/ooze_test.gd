@@ -138,5 +138,33 @@ func _ready() -> void:
 					e.take_damage(25.0, cc + Vector3(0, 0, 0.6), Vector3(0, 0, -1))
 	await wait(2.0)
 	ok(G.enemies.filter(func(e): return is_instance_valid(e) and e is Ooze and e.alive).is_empty(), "shooting the brains kills them, they melt away")
+	# two that meet merge into one bigger Ooze
+	var m1 := Ooze.new()
+	G.main.world.add_child(m1)
+	m1.setup("ooze", G.player.global_position + Vector3(6, 0, 0))
+	var m2 := Ooze.new()
+	G.main.world.add_child(m2)
+	m2.setup("ooze", G.player.global_position + Vector3(8, 0, 0))
+	await wait(0.3)
+	m1.fuse_partner = m2
+	m2.fuse_partner = m1
+	var tt := 0.0
+	while is_instance_valid(m1) and is_instance_valid(m2) and tt < 10.0:
+		await wait(0.25)
+		tt += 0.25
+	var mm: Ooze = m1 if is_instance_valid(m1) else m2
+	ok(not (is_instance_valid(m1) and is_instance_valid(m2)) and is_instance_valid(mm) and mm.bs > 1.15, "two Oozes merge into a bigger one (%.0f s, size %.2f)" % [tt, mm.bs if is_instance_valid(mm) else 0.0])
+	# badly hurt, it buds off a smaller one
+	if is_instance_valid(mm):
+		mm.bud_cd = 0.0
+		mm.body_hp = mm.body_max * 0.3
+		for i in 30:
+			if mm.bud != null or mm.bud_from != null:
+				break
+			mm.take_damage(1.0, mm.center() + Vector3(mm.radius * 0.75, 0.2, 0.0), Vector3(0, 0, -1))
+		var bd: Ooze = mm.bud
+		ok(bd != null and bd.bs < mm.bs, "a hurt Ooze buds off a smaller one")
+		await wait(1.2)
+		ok(bd != null and is_instance_valid(bd) and bd.alive and bd.bud_from == null and bd.sdf.visible, "the bud pinches off and goes its own way")
 	print("RESULT: %d failure(s)" % fails)
 	get_tree().quit()

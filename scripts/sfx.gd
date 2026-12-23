@@ -178,7 +178,7 @@ var takes := {}
 ## the synthesised sounds that remain are softened
 const SYNTH_TRIM := {"warden_pain": -7.0, "warden_die": -6.0, "tether_punt": -4.0, "tether_grab": -5.0, "tether_drop": -5.0,
 	"tether_dry": -5.0, "alarm": -6.0, "radio": -4.0, "saw_cut": -6.0, "lance": -5.0, "slowmo_in": -4.0, "slowmo_out": -4.0, "hit": -3.0, "headshot": -3.0}
-const TRIM := {"pistol": -2.0, "smg": 2.0, "shotgun": -3.0, "eshot": -3.0, "explode": -1.0, "step": 2.0, "wade": 1.0}
+const TRIM := {"pistol": -3.0, "smg": -4.0, "shotgun": -3.0, "eshot": -5.0, "explode": -1.0, "step": 2.0, "wade": 1.0}
 
 
 func _load_bank() -> void:
@@ -200,7 +200,9 @@ func play(snd: String, pos = null, vol := 0.0, pr := 0.08) -> void:
 		var list: Array = takes[snd]
 		stream = list[randi() % list.size()]
 		vol += float(TRIM.get(snd, 0.0))
-		pr = minf(pr, 0.06)
+		# one recording per sound: vary it only slightly, so repeats sound
+		# like the same gun / the same thing
+		pr = minf(pr, 0.035)
 	else:
 		vol += float(SYNTH_TRIM.get(snd, 0.0))
 	if pos == null:

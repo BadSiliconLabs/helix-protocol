@@ -85,6 +85,14 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.10:** **Sounds redone as a coherent set**: each gun is ONE clean shot from the CC0 Free
+  Firearm Sound Library (Walther PPQ, Carl Gustaf M45, Mossberg pump, AR-15 for the Wardens),
+  cut tight so rapid fire doesn't smear, and every other sound is a single recording varied only
+  by a little pitch. **Oozes merge and split**: two that meet flow together into one bigger Ooze
+  (you see the liquid join), and a badly hurt one pinches off a bud that crawls away to flank
+  you; the pseudopod is a continuous rope of liquid from deep in the body. **Climb out of
+  water**: swim into a ledge (up to ~1.4 m above the water) and you pull yourself up onto it;
+  the Upriver lock has a level rim, so you can always get out after diving for the cell.
 - **v3.9:** **Fluid Oozes**: the Ooze is now raymarched as a signed distance field: a smooth
   union of metaballs (body, trailing lobes, the pseudopod, drops that pinch off and fall) that
   merge and stretch like real liquid, glossy and translucent with the brain floating inside;

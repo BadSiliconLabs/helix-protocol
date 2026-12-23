@@ -18,6 +18,10 @@ shader_type spatial;
 render_mode blend_mix, cull_front, depth_draw_never, ambient_light_disabled, unshaded;
 uniform vec4 balls[16];
 uniform int nballs = 0;
+// tapered capsules (the pseudopod): a = start xyz + radius, b = end xyz + radius
+uniform vec4 cap_a[4];
+uniform vec4 cap_b[4];
+uniform int ncaps = 0;
 uniform float k = 0.28;
 uniform float floor_y = -100.0;
 uniform vec4 col : source_color = vec4(0.35, 0.95, 0.6, 0.48);
@@ -39,6 +43,13 @@ float sdf(vec3 p) {
 		if (i >= nballs) break;
 		vec4 b = balls[i];
 		d = smin(d, length(p - b.xyz) - b.w, k);
+	}
+	for (int i = 0; i < 4; i++) {
+		if (i >= ncaps) break;
+		vec3 pa = p - cap_a[i].xyz;
+		vec3 ba = cap_b[i].xyz - cap_a[i].xyz;
+		float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+		d = smin(d, length(pa - ba * h) - mix(cap_a[i].w, cap_b[i].w, h), k * 0.6);
 	}
 	// a living surface: slow ripples
 	d += (sin(p.x * 7.0 + TIME * 3.1) * sin(p.z * 6.0 - TIME * 2.3) + sin(p.y * 9.0 + TIME * 4.2) * 0.5) * 0.018 * wob;
@@ -105,6 +116,8 @@ void fragment() {
 static var _shader: Shader
 var mat: ShaderMaterial
 var balls := PackedVector4Array()
+## [a: Vector4, b: Vector4] tapered capsules (up to 4)
+var caps: Array = []
 
 
 func _init() -> void:
@@ -137,6 +150,23 @@ func commit(floor_y: float, blend: float) -> void:
 		var c := Vector3(b.x, b.y, b.z)
 		lo = lo.min(c - Vector3.ONE * b.w)
 		hi = hi.max(c + Vector3.ONE * b.w)
+	var ca := PackedVector4Array()
+	var cb := PackedVector4Array()
+	ca.resize(4)
+	cb.resize(4)
+	var nc := mini(caps.size(), 4)
+	for i in nc:
+		var a4: Vector4 = caps[i][0]
+		var b4: Vector4 = caps[i][1]
+		ca[i] = a4
+		cb[i] = b4
+		for e in [a4, b4]:
+			var c2 := Vector3(e.x, e.y, e.z)
+			lo = lo.min(c2 - Vector3.ONE * e.w)
+			hi = hi.max(c2 + Vector3.ONE * e.w)
+	mat.set_shader_parameter("cap_a", ca)
+	mat.set_shader_parameter("cap_b", cb)
+	mat.set_shader_parameter("ncaps", nc)
 	var m := Vector3.ONE * (blend * 0.5 + 0.08)
 	lo -= m
 	hi += m

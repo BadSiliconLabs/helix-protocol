@@ -87,5 +87,22 @@ func _ready() -> void:
 		cell.global_position += Vector3(0, 1.3, 0)
 		await wait(4.0)
 		check(cell.global_position.y > -1.2, "the cell floats up (%.2f)" % cell.global_position.y)
+	# climbing out of the flooded lock: swim at the wall, pull up onto the rim
+	var lp := lv.cell_center(47, 23)
+	p.global_position = Vector3(lp.x, -2.2, lp.z)
+	p.velocity = Vector3.ZERO
+	p.yaw = -PI * 0.5
+	p.pitch = 0.0
+	p.rotation.y = p.yaw
+	p.head.rotation.x = 0.0
+	await wait(1.5)
+	Input.action_press("move_forward")
+	var t := 0.0
+	while t < 6.0 and p.global_position.y < -0.3:
+		await wait(0.25)
+		t += 0.25
+	Input.action_release("move_forward")
+	await wait(0.6)
+	check(p.global_position.y > -0.3 and not p.swimming, "climbs out of the lock onto the rim (y %.2f after %.1f s)" % [p.global_position.y, t])
 	print("FAILURES: %d" % fails)
 	get_tree().quit()
