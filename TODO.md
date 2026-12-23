@@ -29,6 +29,11 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.12)
+- [x] Map dressing (Level._dress): corner chamfers with collision, pilasters, baseboards, cornices, ceiling beams, pipe runs, outdoor buttresses
+- [x] Rock walls displaced by seamless 3D noise with recomputed normals
+- [x] Dead code removed (Ooze fuse / absorb)
+
 ## Done (v3.11)
 - [x] Shared gel field for all Oozes (clustered SDF volumes), boid flocking brains, walk-through jelly (own collision layer) with slow + burn, burst-and-puddle death (tests/ooze_test, tests/ooze_fx_shots)
 

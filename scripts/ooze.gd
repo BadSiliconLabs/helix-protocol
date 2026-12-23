@@ -334,12 +334,6 @@ func _process(dt: float) -> void:
 
 
 var sdf_mode := false
-# merging: two Oozes flow together into one (guest -> host)
-var fuse_partner: Ooze = null
-var guest: Ooze = null
-var absorbing_into: Ooze = null
-var absorb_t := 0.0
-var fuse_cd := 6.0
 # splitting: a bud pinches off while it's hurt
 var bud: Ooze = null
 var bud_from: Ooze = null
@@ -405,11 +399,7 @@ func _physics_process(dt: float) -> void:
 	if not alive:
 		_melt(dt)
 		return
-	fuse_cd -= dt
 	bud_cd -= dt
-	if absorbing_into != null:
-		_absorb_tick(dt)
-		return
 	if bud_from != null:
 		bud_t -= dt
 		if bud_t <= 0.0 or not is_instance_valid(bud_from):
@@ -457,9 +447,6 @@ func _physics_process(dt: float) -> void:
 
 
 func _think(dt: float) -> Vector3:
-	var fm := _fuse_think()
-	if fm != Vector3.INF:
-		return fm
 	var t = threat
 	if t != null and is_instance_valid(t) and not (t is Enemy and not t.alive):
 		var d := global_position.distance_to((t as Node3D).global_position)
@@ -774,90 +761,10 @@ func _relight() -> void:
 		TexGen.set_amb(m[0], l)
 
 
-# --------------------------------------------------- merging / budding ----
-
-## Two Oozes that meet merge into one bigger one (now and then, more often
-## when nothing is fighting them). Returns a move, or INF to carry on.
-func _fuse_think() -> Vector3:
-	return Vector3.INF
-	if variant != "" or guest != null or bud != null or split_gen > 1:
-		return Vector3.INF
-	if fuse_partner != null:
-		if not is_instance_valid(fuse_partner) or not fuse_partner.alive or fuse_partner.absorbing_into != null:
-			fuse_partner = null
-			return Vector3.INF
-		var d := global_position.distance_to(fuse_partner.global_position)
-		if d < (radius + fuse_partner.radius) * 0.95:
-			# touching: the bigger one takes the smaller one in
-			var host: Ooze = self if bs >= fuse_partner.bs else fuse_partner
-			var g: Ooze = fuse_partner if host == self else self
-			host.guest = g
-			g.absorbing_into = host
-			g.absorb_t = 1.1
-			host.fuse_partner = null
-			g.fuse_partner = null
-			G.sfx.play("splat", host.center(), 2.0, 0.1)
-			return Vector3.ZERO
-		move_to(fuse_partner.global_position)
-		return nav_move()
-	if fuse_cd > 0.0:
-		return Vector3.INF
-	fuse_cd = randf_range(2.0, 4.0)
-	var fighting := threat != null and is_instance_valid(threat) and threat_visible
-	if randf() > (0.2 if fighting else 0.55):
-		return Vector3.INF
-	for e in G.enemies:
-		if not is_instance_valid(e) or not (e is Ooze):
-			continue
-		var o: Ooze = e
-		if o == self or not o.alive or o.variant != "" or o.fuse_partner != null or o.guest != null \
-				or o.absorbing_into != null or o.bud_from != null or o.bud != null:
-			continue
-		if global_position.distance_to(o.global_position) > 8.0 or pow(pow(bs, 3) + pow(o.bs, 3), 1.0 / 3.0) > 1.7:
-			continue
-		fuse_partner = o
-		o.fuse_partner = self
-		return Vector3.INF
-	return Vector3.INF
-
-
-## Being taken in: slide into the host's body (its liquid draws ours), then
-## be gone; the host grows by our volume and takes some of our strength.
-func _absorb_tick(dt: float) -> void:
-	var h := absorbing_into
-	if not is_instance_valid(h) or not h.alive:
-		absorbing_into = null
-		return
-	absorb_t -= dt
-	var to := h.global_position - global_position
-	velocity = Vector3(to.x, 0, to.z) * 2.2
-	velocity.y = maxf(velocity.y - 15.0 * dt, -20.0)
-	move_and_slide()
-	_visuals(dt)
-	jelly.scale = Vector3.ONE * (bs / bs0) * clampf(absorb_t / 1.1, 0.3, 1.0)
-	if absorb_t <= 0.0:
-		var nb := pow(pow(h.bs, 3) + pow(bs, 3), 1.0 / 3.0)
-		h.core_max += core_hp * 0.6
-		h.core_hp += core_hp * 0.6
-		h.bs = nb
-		h._rescale()
-		h.body_hp = h.body_max
-		h.guest = null
-		G.sfx.play("splat", h.center(), 4.0, 0.1)
-		G.fx.blood(h.center(), Vector3.UP, true)
-		alive = false
-		G.enemies.erase(self)
-		for bb in blobs:
-			(bb[0] as Node).queue_free()
-		for pp in pod:
-			(pp as Node).queue_free()
-		queue_free()
-
-
 ## Badly hurt: a bud of jelly pinches off (a neck stretches and snaps) and
 ## crawls away to come at you from the side.
 func _try_bud(dir: Vector3) -> void:
-	if not alive or variant != "" or bs < 0.8 or split_gen > 1 or bud_cd > 0.0 or bud != null or absorbing_into != null:
+	if not alive or variant != "" or bs < 0.8 or split_gen > 1 or bud_cd > 0.0 or bud != null:
 		return
 	if body_hp > body_max * 0.45 or randf() > 0.35:
 		return

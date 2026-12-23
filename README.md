@@ -85,6 +85,12 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.12: less square maps.** Every map gets a dressing pass: inside corners are cut at 45
+  degrees (wider outdoors, widest in the rock), long indoor walls get pilasters, rooms get
+  baseboards, cornices and wall-to-wall ceiling beams, some industrial rooms get pipe runs under
+  the ceiling, and outdoor walls get buttresses. Rock cliffs are no longer flat slabs: they are
+  finely cut and pushed about by 3D noise (seamless at the corners) with proper normals. Code
+  cleanup: the old Ooze absorb logic is gone (the shared gel replaces it).
 - **v3.11: Ooze colonies.** All Oozes are drawn as one field: those near each other share a
   single gel mass, so their jelly flows together and apart continuously as they move, and the
   brains swim inside it like a flock (they keep apart, stay together and move together). The

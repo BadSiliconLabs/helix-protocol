@@ -725,6 +725,208 @@ func _st(key: String) -> SurfaceTool:
 
 
 ## Emit a subdivided quad with per-vertex baked light. kind: 0 wall, 1 floor, 2 ceiling.
+var _rocky := false
+var _rock_noise: FastNoiseLite
+
+
+## Where a rock-wall vertex really is: the same 3D offset for the same point
+## (so neighbouring faces stay joined), bigger in the middle of the wall.
+func _rock_off(p: Vector3) -> Vector3:
+	if _rock_noise == null:
+		_rock_noise = FastNoiseLite.new()
+		_rock_noise.seed = 77
+		_rock_noise.frequency = 0.45
+		_rock_noise.fractal_octaves = 3
+	var nz := _rock_noise
+	var k := clampf(p.y / 1.2, 0.0, 1.0) * 0.6 + 0.4
+	return Vector3(nz.get_noise_3d(p.x, p.y, p.z), nz.get_noise_3d(p.x + 31.0, p.y * 0.6, p.z - 17.0) * 0.5, nz.get_noise_3d(p.x - 53.0, p.y, p.z + 29.0)) * 0.55 * k
+
+
+# ------------------------------------------------------------- dressing ----
+## Breaking up the grid: chamfered inside corners (indoors, outdoors and in
+## the rock), pilasters on long walls, baseboards and cornices indoors, and
+## pipe runs along some walls under the ceiling.
+func _dress() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(str(def.get("title", "")))
+	var body := StaticBody3D.new()
+	body.collision_layer = G.L_WORLD
+	body.collision_mask = 0
+	add_child(body)
+	var pipes: Array = []
+	for z in h:
+		for x in w:
+			if is_solid(x, z) or not in_bounds(x, z):
+				continue
+			var c := ch(x, z)
+			if c == "D" or is_terrain(x, z) or decks.has(Vector2i(x, z)) or ground_blocked.has(Vector2i(x, z)):
+				continue
+			var out := is_out(x, z)
+			var hgt := ceil_h(x, z)
+			# inside corners: a 45-degree wall piece
+			for dx in [-1, 1]:
+				for dz in [-1, 1]:
+					if not (is_solid(x + dx, z) and is_solid(x, z + dz) and is_solid(x + dx, z + dz)):
+						continue
+					if ch(x - dx, z) == "D" or ch(x, z - dz) == "D":
+						continue
+					var wk := _wall_key(ch(x + dx, z))
+					var L := 2.4 if wk == "rock" else (1.7 if out else 1.0)
+					var P := Vector3((x + (1 if dx > 0 else 0)) * CELL, 0, (z + (1 if dz > 0 else 0)) * CELL)
+					var A := P + Vector3(0, 0, -dz * L)
+					var B := P + Vector3(-dx * L, 0, 0)
+					var nn := Vector3(-dx, 0, -dz).normalized()
+					if wk == "rock":
+						_rocky = true
+					_quad(wk, A, B - A, Vector3(0, hgt, 0), nn, 2 if wk != "rock" else 3, maxi(2, int(ceilf(hgt / (1.5 if wk != "rock" else 0.7)))), Vector2.ZERO, Vector2(L / CELL * 1.4, -hgt / H_IN), 0)
+					_rocky = false
+					if out:
+						_tri(wk, A + Vector3(0, hgt, 0), B + Vector3(0, hgt, 0), P + Vector3(0, hgt, 0), Vector3.UP, 0)
+					var cs := CollisionShape3D.new()
+					var cv := ConvexPolygonShape3D.new()
+					cv.points = PackedVector3Array([A, B, P, A + Vector3(0, hgt, 0), B + Vector3(0, hgt, 0), P + Vector3(0, hgt, 0)])
+					cs.shape = cv
+					body.add_child(cs)
+			if out:
+				# outdoor walls: heavy buttresses now and then (not on rock)
+				for d in DIRS:
+					var wx2: int = x + d.x
+					var wz2: int = z + d.y
+					if not is_solid(wx2, wz2) or _wall_key(ch(wx2, wz2)) == "rock":
+						continue
+					var al := Vector2i(absi(d.y), absi(d.x))
+					var ix := x * al.x + z * al.y
+					if ix % 4 != 2 or is_solid(x - al.x, z - al.y) or is_solid(x + al.x, z + al.y):
+						continue
+					var f2 := _face_geom(wx2, wz2, -d)
+					var nn2: Vector3 = f2[2]
+					var sd: Vector3 = (f2[1] as Vector3).normalized()
+					var mid2: Vector3 = (f2[0] as Vector3) + (f2[1] as Vector3) * 0.5
+					var bw := 0.45
+					var bd := 0.55
+					var bh := hgt * 0.8
+					var wk2 := _wall_key(ch(wx2, wz2))
+					_quad(wk2, mid2 - sd * bw + nn2 * bd, sd * bw * 2.0, Vector3(0, bh, 0), nn2, 1, maxi(2, int(bh / 1.5)), Vector2.ZERO, Vector2(0.36, -bh / H_IN), 0)
+					_quad(wk2, mid2 - sd * bw, nn2 * bd, Vector3(0, bh, 0), -sd, 1, maxi(2, int(bh / 1.5)), Vector2.ZERO, Vector2(0.22, -bh / H_IN), 0)
+					_quad(wk2, mid2 + sd * bw + nn2 * bd, -nn2 * bd, Vector3(0, bh, 0), sd, 1, maxi(2, int(bh / 1.5)), Vector2.ZERO, Vector2(0.22, -bh / H_IN), 0)
+					_quad(wk2, mid2 - sd * bw + Vector3(0, bh, 0), sd * bw * 2.0, nn2 * bd, Vector3.UP, 1, 1, Vector2.ZERO, Vector2(0.36, 0.2), 0)
+					var bc := CollisionShape3D.new()
+					var bbx := BoxShape3D.new()
+					bbx.size = Vector3(absf(sd.x) * bw * 2.0 + absf(nn2.x) * bd, bh, absf(sd.z) * bw * 2.0 + absf(nn2.z) * bd)
+					bc.shape = bbx
+					bc.position = mid2 + nn2 * bd * 0.5 + Vector3(0, bh * 0.5, 0)
+					body.add_child(bc)
+				continue
+			# indoor walls: baseboard, cornice, a pilaster every few cells, pipes
+			for d in DIRS:
+				var wx: int = x + d.x
+				var wz: int = z + d.y
+				if not is_solid(wx, wz):
+					continue
+				var wk := _wall_key(ch(wx, wz))
+				var f := _face_geom(wx, wz, -d)
+				var o: Vector3 = f[0]
+				var ua: Vector3 = f[1]
+				var nn: Vector3 = f[2]
+				# baseboard (dark trim) and cornice (pale)
+				_quad("gunmetal", o + nn * 0.035, ua, Vector3(0, 0.14, 0), nn, 1, 1, Vector2.ZERO, Vector2(1, 0.1), 0)
+				_quad("gunmetal", o + nn * 0.035 + Vector3(0, 0.14, 0), ua, -nn * 0.035, Vector3.UP, 1, 1, Vector2.ZERO, Vector2(1, 0.05), 0)
+				_quad("concrete", o + nn * 0.09 + Vector3(0, hgt - 0.16, 0), ua, Vector3(0, 0.16, 0), nn, 1, 1, Vector2.ZERO, Vector2(1, 0.1), 0)
+				_quad("concrete", o + Vector3(0, hgt - 0.16, 0), ua, nn * 0.09, Vector3.DOWN, 1, 1, Vector2.ZERO, Vector2(1, 0.05), 0)
+				# along a straight wall: pilasters every third cell
+				var along := Vector2i(absi(d.y), absi(d.x))
+				var idx := (x * along.x + z * along.y)
+				var run_ok := is_solid(wx - along.x, wz - along.y) and is_solid(wx + along.x, wz + along.y) \
+					and not is_solid(x - along.x, z - along.y) and not is_solid(x + along.x, z + along.y)
+				if run_ok and idx % 3 == 1 and hgt <= 6.0:
+					var mid := o + ua * 0.5
+					var side := ua.normalized()
+					var pw := 0.22
+					var pd := 0.16
+					_quad(wk, mid - side * pw + nn * pd, side * pw * 2.0, Vector3(0, hgt, 0), nn, 1, maxi(2, int(hgt / 1.5)), Vector2.ZERO, Vector2(0.2, -hgt / H_IN), 0)
+					_quad(wk, mid - side * pw, nn * pd, Vector3(0, hgt, 0), -side, 1, maxi(2, int(hgt / 1.5)), Vector2.ZERO, Vector2(0.07, -hgt / H_IN), 0)
+					_quad(wk, mid + side * pw + nn * pd, -nn * pd, Vector3(0, hgt, 0), side, 1, maxi(2, int(hgt / 1.5)), Vector2.ZERO, Vector2(0.07, -hgt / H_IN), 0)
+					var pc := CollisionShape3D.new()
+					var pb := BoxShape3D.new()
+					pb.size = Vector3(absf(side.x) * pw * 2.0 + absf(nn.x) * pd, hgt, absf(side.z) * pw * 2.0 + absf(nn.z) * pd)
+					pc.shape = pb
+					pc.position = mid + nn * pd * 0.5 + Vector3(0, hgt * 0.5, 0)
+					body.add_child(pc)
+				# a pipe run under the ceiling (industrial walls, now and then)
+				if wk in ["metal", "tile", "concrete", "rust"] and run_ok and idx % 5 == 0 and rng.randf() < 0.45:
+					pipes.append([o + ua * 0.5 + nn * 0.16 + Vector3(0, hgt - 0.42, 0), ua.normalized(), CELL * 3.0, layer_of_cell(x, z)])
+	_beams()
+	if not pipes.is_empty():
+		_build_pipes(pipes)
+
+
+## Ceiling beams: wall to wall across indoor rooms, every third row, as one
+## piece per run (runs of 5+ cells under the same ceiling).
+func _beams() -> void:
+	for z in range(1, h - 1):
+		if z % 3 != 0:
+			continue
+		var x := 0
+		while x < w:
+			if is_solid(x, z) or is_out(x, z) or ch(x, z) == "D" or ceil_h(x, z) > 6.0:
+				x += 1
+				continue
+			var x0 := x
+			var hh := ceil_h(x, z)
+			while x < w and not is_solid(x, z) and not is_out(x, z) and ch(x, z) != "D" and absf(ceil_h(x, z) - hh) < 0.01:
+				x += 1
+			if x - x0 < 5 or not is_solid(x0 - 1, z) or not is_solid(x, z):
+				continue
+			var o := Vector3(x0 * CELL, hh - 0.32, (z + 0.5) * CELL - 0.16)
+			var ua := Vector3((x - x0) * CELL, 0, 0)
+			var segs := x - x0
+			_quad("concrete", o, ua, Vector3(0, 0, 0.32), Vector3.DOWN, segs, 1, Vector2.ZERO, Vector2(segs, 0.12), 0)
+			_quad("concrete", o, ua, Vector3(0, 0.32, 0), Vector3(0, 0, -1), segs, 1, Vector2.ZERO, Vector2(segs, 0.12), 0)
+			_quad("concrete", o + Vector3(0, 0, 0.32), ua, Vector3(0, 0.32, 0), Vector3(0, 0, 1), segs, 1, Vector2.ZERO, Vector2(segs, 0.12), 0)
+
+
+func _build_pipes(runs: Array) -> void:
+	var by_layer := {}
+	var cyl := TexGen.prim("cyl", Vector3(0.12, 1.0, 0.12))
+	var band := TexGen.prim("cyl", Vector3(0.15, 0.05, 0.15))
+	for r in runs:
+		var at: Vector3 = r[0]
+		var dir: Vector3 = r[1]
+		var ln: float = r[2]
+		var lay: int = r[3]
+		if not by_layer.has(lay):
+			by_layer[lay] = []
+		var lit := light_at(at, Vector3.UP, 0)
+		var bas := Basis(Vector3.UP.cross(dir).normalized(), PI * 0.5) if absf(dir.x) > 0.5 else Basis(Vector3.RIGHT, PI * 0.5)
+		for k in [-1.0, 1.0]:
+			var p := at + Vector3(0, k * 0.09 + 0.09, 0)
+			by_layer[lay].append([cyl, Transform3D(bas * Basis.from_scale(Vector3(1, ln, 1)), p), lit * (0.75 if k < 0 else 0.6), true])
+		for t in [-0.4, 0.0, 0.4]:
+			by_layer[lay].append([band, Transform3D(bas, at + dir * ln * t + Vector3(0, 0.09, 0)), lit * 0.45, true])
+	for lay in by_layer:
+		var mi := MeshInstance3D.new()
+		mi.mesh = TexGen.merge(by_layer[lay])
+		mi.material_override = TexGen.mat("gunmetal")
+		mi.layers = lay
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+
+
+
+## A single triangle on the level mesh (lit like _quad), facing n.
+func _tri(key: String, a: Vector3, b: Vector3, c: Vector3, n: Vector3, kind: int) -> void:
+	var cc := world_to_cell((a + b + c) / 3.0 + n * 0.2)
+	var st := _st("%s|%d|%d|%d" % [key, cc.x / CHUNK, cc.y / CHUNK, layer_of_cell(cc.x, cc.y)])
+	var pts := [a, b, c]
+	if (b - a).cross(c - a).dot(n) > 0.0:
+		pts = [a, c, b]
+	for p in pts:
+		st.set_color(light_at(p, n, kind) * _ao(p, kind))
+		st.set_normal(n)
+		st.set_uv(Vector2(p.x + p.z, p.y) / CELL)
+		st.add_vertex(p)
+
+
 func _quad(key: String, o: Vector3, ua: Vector3, va: Vector3, n: Vector3, nu: int, nv: int, uv0: Vector2, uvd: Vector2, kind: int) -> void:
 	var cc := world_to_cell(o + ua * 0.5 + va * 0.5 + n * 0.2)
 	var st := _st("%s|%d|%d|%d" % [key, cc.x / CHUNK, cc.y / CHUNK, layer_of_cell(cc.x, cc.y)])
@@ -736,9 +938,28 @@ func _quad(key: String, o: Vector3, ua: Vector3, va: Vector3, n: Vector3, nu: in
 			var fu := float(i) / nu
 			var fv := float(j) / nv
 			var p := o + ua * fu + va * fv
-			pts.append(p)
 			cols.append(light_at(p, n, kind) * _ao(p, kind))
+			if _rocky:
+				p += _rock_off(p)
+			pts.append(p)
 			uvs.append(uv0 + Vector2(uvd.x * fu, uvd.y * fv))
+	# displaced (rock): per-vertex normals from the bumpy grid
+	var nrm := []
+	for j in nv + 1:
+		for i in nu + 1:
+			if not _rocky:
+				nrm.append(n)
+				continue
+			var i0 := maxi(i - 1, 0)
+			var i1 := mini(i + 1, nu)
+			var j0 := maxi(j - 1, 0)
+			var j1 := mini(j + 1, nv)
+			var du: Vector3 = pts[j * (nu + 1) + i1] - pts[j * (nu + 1) + i0]
+			var dv: Vector3 = pts[j1 * (nu + 1) + i] - pts[j0 * (nu + 1) + i]
+			var cn := du.cross(dv).normalized()
+			if cn.dot(n) < 0.0:
+				cn = -cn
+			nrm.append(cn.lerp(n, 0.25).normalized())
 	# Godot's front faces are clockwise: flip the winding if needed, or
 	# lights see the face from behind (inverted normal)
 	var flip := ua.cross(va).dot(n) > 0.0
@@ -750,7 +971,7 @@ func _quad(key: String, o: Vector3, ua: Vector3, va: Vector3, n: Vector3, nu: in
 			var d := a + nu + 1
 			for idx in ([a, c, b, a, d, c] if flip else [a, b, c, a, c, d]):
 				st.set_color(cols[idx])
-				st.set_normal(n)
+				st.set_normal(nrm[idx])
 				st.set_uv(uvs[idx])
 				st.add_vertex(pts[idx])
 
@@ -799,8 +1020,15 @@ func _build_mesh() -> void:
 						# (walls along carved ground reach down past the river bed)
 						fo.y -= 5.0
 						hgt += 5.0
-					_quad(key, fo, f[1], Vector3(0, hgt, 0), f[2], 2, maxi(2, int(ceilf(hgt / 1.5))),
-						Vector2(0, hgt / H_IN), Vector2(1, -hgt / H_IN), 0)
+					if key == "rock":
+						# cliffs: finely cut and pushed about by noise (see _quad)
+						_rocky = true
+						_quad(key, fo, f[1], Vector3(0, hgt, 0), f[2], 5, maxi(3, int(ceilf(hgt / 0.7))),
+							Vector2(0, hgt / H_IN), Vector2(1, -hgt / H_IN), 0)
+						_rocky = false
+					else:
+						_quad(key, fo, f[1], Vector3(0, hgt, 0), f[2], 2, maxi(2, int(ceilf(hgt / 1.5))),
+							Vector2(0, hgt / H_IN), Vector2(1, -hgt / H_IN), 0)
 				continue
 			var c := ch(x, z)
 			var o := Vector3(x * CELL, 0, z * CELL)
@@ -839,6 +1067,7 @@ func _build_mesh() -> void:
 						lo.y = ceil_h(x, z)
 						var lh := nh - lo.y
 						_quad(lk, lo, f[1], Vector3(0, lh, 0), f[2], 2, maxi(2, int(ceilf(lh / 1.5))), Vector2(0, lh / H_IN), Vector2(1, -lh / H_IN), 0)
+	_dress()
 	for key in _sts.keys():
 		var st: SurfaceTool = _sts[key]
 		var parts: PackedStringArray = (key as String).split("|")
