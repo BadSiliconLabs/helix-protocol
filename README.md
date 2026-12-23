@@ -85,6 +85,12 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.15: real houses.** The island's village and hunters' cabins are free-standing houses
+  turned at their own angles: a wooden floor, walls with a door and open windows (you can shoot
+  through them), a pitched roof with gables, a warm lamp inside, furniture, and someone or
+  something at home. Paths go round their walls and in by the door. Level defs can place them
+  with `{"t": "house", "r": [...], "yaw": ..., "door": "s", "wall": ..., "roof": ...}`; units and
+  props can be given exact (fractional) cell positions.
 - **v3.14: off the grid.** Free-standing structures (containers, crates, platforms with their
   ramps, towers, camp cover) are each turned by a few degrees about their middle, so yards and
   camps no longer look laid out on graph paper. Groups that touch turn together (a ramp stays on

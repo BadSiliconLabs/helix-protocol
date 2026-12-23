@@ -39,6 +39,33 @@ func _ready() -> void:
 	ok(ex.x >= 0, "there is an evac pad (%s)" % ex)
 	var path := lv.find_path(p.global_position, lv.cell_center(ex.x, ex.y) + Vector3(0, 0.1, 0))
 	ok(path.size() > 10, "a walkable route from the beach to the evac pad (%d points)" % path.size())
+	# turned houses: walls block, the door lets you (and paths) in
+	var houses := 0
+	var reach := 0
+	var thru := 0
+	for st in lv.structures:
+		if st.t != "house":
+			continue
+		houses += 1
+		var r: Array = st.r
+		var c := Vector3((r[0] + r[2] + 1) * 0.5 * Level.CELL, 0, (r[1] + r[3] + 1) * 0.5 * Level.CELL)
+		c.y = lv.terrain_h(c.x, c.z)
+		var out := c + Vector3(0, 0, 14.0)
+		out.y = lv.terrain_h(out.x, out.z)
+		var hp := lv.find_path(out, c)
+		if hp.size() > 1:
+			reach += 1
+		# a ray straight through the middle of a wall side hits something
+		var yb := Basis(Vector3.UP, float(st.yaw))
+		var side := "e" if st.door != "e" else "w"
+		var dv: Vector3 = yb * (Vector3(1, 0, 0) if side == "e" else Vector3(-1, 0, 0))
+		var hw: float = (r[2] - r[0] + 1) * 0.5 * Level.CELL
+		var q := PhysicsRayQueryParameters3D.create(c + Vector3(0, 0.5, 0) + yb * Vector3(0, 0, 0.9), c + Vector3(0, 0.5, 0) + yb * Vector3(0, 0, 0.9) + dv * (hw + 2.0), G.L_WORLD)
+		if not lv.get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+			thru += 1
+	ok(houses >= 6, "free-standing houses (%d)" % houses)
+	ok(reach == houses, "a path into every house (%d of %d)" % [reach, houses])
+	ok(thru == houses, "house walls are solid (%d of %d)" % [thru, houses])
 	# the sea: deep water off the coast, and an edge you can't swim past
 	var sea := lv.cell_center(2, 56)
 	ok(sea.y < Island.SEA_Y - 1.5, "the sea is deep at the edge (floor %.2f)" % sea.y)

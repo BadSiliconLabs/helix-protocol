@@ -29,6 +29,9 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.15)
+- [x] Free-standing turned houses ("house" structures): walls, door, windows, gabled roof, lamp; nav round walls + door links; island village and cabins use them
+
 ## Done (v3.14)
 - [x] Structures turned off the grid (per touching group, bounded displacement); tests/view_shots helper
 

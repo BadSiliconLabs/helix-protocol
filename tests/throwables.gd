@@ -91,10 +91,10 @@ func _ready() -> void:
 	await wait(0.2)
 	# --- 4. a brute throws a downed soldier, then a corpse, at the others
 	G.ai_off = false
-	var br := mk("brute", Vector2i(35, 31), 0.0)
-	var dn := mk("warden", Vector2i(36, 32))
-	var dead := mk("warden", Vector2i(34, 32))
-	var tgt := mk("warden", Vector2i(35, 24), PI)
+	var br := mk("brute", Vector2i(26, 31), 0.0)
+	var dn := mk("warden", Vector2i(27, 32))
+	var dead := mk("warden", Vector2i(25, 32))
+	var tgt := mk("warden", Vector2i(26, 25), PI)
 	tgt.hp = 3000.0
 	br.hp = 5000.0
 	await wait(0.3)
@@ -126,10 +126,10 @@ func _ready() -> void:
 		if is_instance_valid(x):
 			x.queue_free()
 	await wait(0.3)
-	var br2 := mk("brute", Vector2i(35, 31), 0.0)
+	var br2 := mk("brute", Vector2i(26, 31), 0.0)
 	br2.hp = 5000.0
-	var c2 := mk("warden", Vector2i(34, 32))
-	var tg2 := mk("warden", Vector2i(35, 24), PI)
+	var c2 := mk("warden", Vector2i(27, 32))
+	var tg2 := mk("warden", Vector2i(26, 25), PI)
 	tg2.hp = 3000.0
 	await wait(0.3)
 	c2.take_damage(999.0, c2.global_position + Vector3(0, 1, 0), Vector3.FORWARD)

@@ -92,38 +92,50 @@ class _Gen:
 
 	# ------------------------------------------------------------ features --
 
-	## A cottage: one or two rooms, a door facing the lane, some furniture.
-	func cottage(x0: int, z0: int, wv: int, dv: int, door_side: String, wall: String) -> void:
+	## A cottage: a free-standing house turned at its own angle, furnished,
+	## someone (or something) inside.
+	func cottage(x0: int, z0: int, wv: int, dv: int, door_side: String, wall: String, who := "", loot := "") -> void:
 		var x1 := x0 + wv - 1
 		var z1 := z0 + dv - 1
-		var door := Vector2i((x0 + x1) / 2, z1) if door_side == "s" else (Vector2i((x0 + x1) / 2, z0) if door_side == "n" else (Vector2i(x1, (z0 + z1) / 2) if door_side == "e" else Vector2i(x0, (z0 + z1) / 2)))
-		room(x0, z0, x1, z1, wall, [door], Vector2i((x0 + x1) / 2, (z0 + z1) / 2))
-		if wv >= 8:
-			# a partition with a gap
-			var px := x0 + wv / 2
-			for z in range(z0 + 1, z1):
-				put(px, z, wall)
-			put(px, (z0 + z1) / 2 + 1, ".")
-			put(px, (z0 + z1) / 2, ".")
-			put((x0 + px) / 2, (z0 + z1) / 2, "L")
-			put(x0 + 1, (z0 + z1) / 2, ".")
-		clutter.append([x0 + 1, z0 + 1, x1 - 1, z1 - 1, [["desk", 1], ["chair", 2], ["cabinet", 1], ["cardboard", 2], ["can", 2]]])
-		floors.append([x0 + 1, z0 + 1, x1 - 1, z1 - 1, "planks"])
+		var yaw := rng.randf_range(0.18, 0.6) * (1.0 if rng.randf() < 0.5 else -1.0)
+		var tex: String = {"B": "brick", "T": "concrete", "R": "planks", "M": "metal"}.get(wall, "planks")
+		structures.append({"t": "house", "r": [x0, z0, x1, z1], "yaw": yaw, "door": door_side, "wall": tex,
+			"roof": "rust" if rng.randf() < 0.6 else "planks", "floor": "planks"})
+		var c0 := Vector2((x0 + x1 + 1) * 0.5, (z0 + z1 + 1) * 0.5)
+		var rb := Basis(Vector3.UP, yaw)
+		var hx := wv * 0.5 - 0.75
+		var hz := dv * 0.5 - 0.75
+		var spot := func(fx: float, fz: float) -> Vector2:
+			var q: Vector3 = rb * Vector3(fx * hx, 0, fz * hz)
+			return c0 + Vector2(q.x, q.z)
+		# furniture against the back wall, a box or two
+		var back := -1.0 if door_side == "s" else 1.0
+		for f in [["cabinet", -0.6, back * 0.85], ["desk", 0.4, back * 0.7], ["chair", 0.4, back * 0.2], ["cardboard", -0.7, -back * 0.5], ["can", 0.1, 0.0]]:
+			if door_side in ["e", "w"]:
+				extra.append([f[0], spot.call(float(f[2]) * (1.0 if door_side == "w" else -1.0), float(f[1]))])
+			else:
+				extra.append([f[0], spot.call(float(f[1]), float(f[2]))])
+		if who != "":
+			var p: Vector2 = spot.call(-0.2, 0.1)
+			units.append([who, p.x, p.y, 0.0])
+		if loot != "":
+			var p2: Vector2 = spot.call(0.6, -0.3)
+			units.append([loot, p2.x, p2.y, 0.0])
 		claim(x0, z0, x1, z1, 2)
 
 	func village(cx: int, cz: int) -> void:
 		landmarks.append(["VILLAGE", Vector2i(cx, cz)])
-		var spots := [[-11, -9, 7, 6, "s"], [0, -10, 9, 6, "s"], [-12, 3, 8, 6, "n"], [1, 4, 7, 7, "n"], [10, -3, 6, 6, "w"]]
-		var walls := ["B", "B", "T", "B", "R"]
+		var spots := [[-10, -8, 5, 4, "s"], [-2, -9, 6, 4, "s"], [5, -8, 4, 4, "s"], [-11, 4, 5, 4, "n"], [-3, 4, 5, 5, "n"],
+			[5, 5, 4, 4, "n"], [10, -2, 4, 4, "w"]]
+		var walls := ["B", "B", "R", "T", "B", "R", "T"]
 		var i := 0
 		for s in spots:
 			var x0: int = cx + int(s[0])
 			var z0: int = cz + int(s[1])
-			if open_rect(x0 - 1, z0 - 1, x0 + int(s[2]), z0 + int(s[3])):
-				cottage(x0, z0, int(s[2]), int(s[3]), str(s[4]), walls[i])
-				# someone (or something) is home
-				unit(["husk", "warden", "crawler", "husk", "warden"][i], x0 + 2, z0 + 2)
-				unit(["health", "ammo", "grenade", "ammo", "armor"][i], x0 + int(s[2]) - 2, z0 + int(s[3]) - 2)
+			var m := 1
+			if open_rect(x0 - m, z0 - m, x0 + int(s[2]) + m - 1, z0 + int(s[3]) + m - 1, 0.86):
+				cottage(x0, z0, int(s[2]), int(s[3]), str(s[4]), walls[i],
+					["husk", "warden", "crawler", "husk", "warden", "", "husk"][i], ["health", "ammo", "grenade", "ammo", "armor", "health", ""][i])
 			i += 1
 		# the lane through the middle: dirt, a well, barrels, a cart of crates
 		floors.append([cx - 13, cz - 2, cx + 9, cz + 2, "dirt"])
@@ -356,34 +368,19 @@ class _Gen:
 					break
 			if not placed:
 				push_warning("island: no room for " + str(s[0]))
-		# rolling hills between the landmarks
-		var hills := 0
-		for tries in 300:
-			if hills >= 4:
-				break
-			var sw := rng.randi_range(4, 9)
-			var sd := rng.randi_range(4, 8)
-			var hh := rng.randf_range(2.5, 5.5)
-			var m := int(ceilf(hh * 1.5))
-			var x := rng.randi_range(12, N - 22)
-			var z := rng.randi_range(12, N - 22)
-			if open_rect(x - m, z - m, x + sw + m, z + sd + m, 0.8):
-				hill(x, z, x + sw, z + sd, hh)
-				hills += 1
 		# hunters' cabins and camps in the woods
 
 		var cab := 0
-		for tries in 200:
+		for tries in 800:
 			if cab >= 5:
 				break
 			var x := rng.randi_range(14, N - 22)
 			var z := rng.randi_range(14, N - 22)
-			var wv := rng.randi_range(5, 7)
-			var dv := rng.randi_range(5, 6)
-			if open_rect(x - 2, z - 2, x + wv + 1, z + dv + 1, 0.8):
-				cottage(x, z, wv, dv, ["s", "n", "e", "w"][cab % 4], ["B", "R", "T", "B", "M"][cab])
-				unit(["warden", "husk", "crawler", "hunter", "warden"][cab], x + 2, z + 2)
-				unit(["ammo", "health", "grenade", "armor", "shotgun"][cab], x + wv - 2, z + dv - 2)
+			var wv := rng.randi_range(4, 5)
+			var dv := rng.randi_range(3, 4)
+			if open_rect(x - 2, z - 2, x + wv + 1, z + dv + 1, 0.85):
+				cottage(x, z, wv, dv, ["s", "n", "e", "w"][cab % 4], ["B", "R", "T", "B", "M"][cab],
+					["warden", "husk", "crawler", "hunter", "warden"][cab], ["ammo", "health", "grenade", "armor", "shotgun"][cab])
 				cab += 1
 		var camp := 0
 		for tries in 200:
@@ -404,6 +401,20 @@ class _Gen:
 			unit(["ammo", "medcase", "grenade", "ammo"][camp], x + 1, z + 2)
 			claim(x - 1, z - 1, x + 6, z + 5, 1)
 			camp += 1
+		# rolling hills between the landmarks
+		var hills := 0
+		for tries in 300:
+			if hills >= 4:
+				break
+			var sw := rng.randi_range(4, 9)
+			var sd := rng.randi_range(4, 8)
+			var hh := rng.randf_range(2.5, 5.5)
+			var m := int(ceilf(hh * 1.5))
+			var x := rng.randi_range(12, N - 22)
+			var z := rng.randi_range(12, N - 22)
+			if open_rect(x - m, z - m, x + sw + m, z + sd + m, 0.8):
+				hill(x, z, x + sw, z + sd, hh)
+				hills += 1
 		# lone towers, boulders and stashes about the hills
 
 		for i in 4:

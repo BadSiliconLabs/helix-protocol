@@ -184,7 +184,7 @@ func _build_terrain() -> void:
 			var c := ch(x, z)
 			if c != "," and not is_solid(x, z):
 				flats.append(Vector2(x + 0.5, z + 0.5))
-			elif ground_blocked.has(Vector2i(x, z)) or decks.has(Vector2i(x, z)):
+			elif ground_blocked.has(Vector2i(x, z)) or decks.has(Vector2i(x, z)) or house_cells.has(Vector2i(x, z)):
 				flats.append(Vector2(x + 0.5, z + 0.5))
 			elif _has_base:
 				# flat beside a ledge, so the riser meets the ground cleanly
@@ -349,7 +349,7 @@ static func _blob(seed_i: int) -> ArrayMesh:
 
 
 func _tree_ok(c: Vector2i) -> bool:
-	if not is_terrain(c.x, c.y) or ground_blocked.has(c) or decks.has(c):
+	if not is_terrain(c.x, c.y) or ground_blocked.has(c) or decks.has(c) or house_cells.has(c):
 		return false
 	if not river.is_empty() and _river_dist(Vector2(c.x + 0.5, c.y + 0.5)) < float(river.w) * 0.5 + 1.6:
 		return false
@@ -520,7 +520,7 @@ func _stamp(fb: Dictionary, key: String, src: Flora.Buf, tf: Transform3D, tint: 
 ## Ground cover for a woods cell without a tree: grass tufts, ferns, bushes,
 ## the odd fallen log or stump.
 func _undergrowth(fb: Dictionary, rng: RandomNumberGenerator, c: Vector2i, key: String, dens: float, body: StaticBody3D) -> void:
-	if not is_terrain(c.x, c.y) or decks.has(c) or ch(c.x, c.y) != ",":
+	if not is_terrain(c.x, c.y) or decks.has(c) or house_cells.has(c) or ch(c.x, c.y) != ",":
 		return
 	var on_path := false
 	for pr in def.get("paths", []):
@@ -751,6 +751,10 @@ func _parse() -> void:
 
 func _clutter() -> void:
 	for ep in def.extra:
+		if ep[1] is Vector2:
+			var ev: Vector2 = ep[1]
+			spawns.props.append([ep[0], Vector3(ev.x * CELL, terrain_h(ev.x * CELL, ev.y * CELL) + 0.17, ev.y * CELL)])
+			continue
 		var ec: Vector2i = ep[1]
 		spawns.props.append([ep[0], cell_center(ec.x, ec.y)])
 	var rng := RandomNumberGenerator.new()
@@ -1720,6 +1724,8 @@ func _build_nav() -> void:
 	for k in structures.size():
 		var st: Dictionary = structures[k]
 		surf[k + 1] = {}
+		if st.t == "house":
+			continue
 		for c in st.cells:
 			surf[k + 1][c] = _struct_height_at(st, c)
 	for layer in surf:
@@ -1742,10 +1748,17 @@ func _build_nav() -> void:
 					lim = 1.1
 				if absf(float(cells[c]) - float(cells[n])) > lim:
 					continue
+				if layer == 0 and _crosses_wall(c, n):
+					continue
 				var a := _nid(layer, c)
 				var b := _nid(layer, n)
 				if not nav.are_points_connected(a, b):
 					nav.connect_points(a, b)
+	for dl in _door_links:
+		var ia := _nid(0, dl[0])
+		var ib := _nid(0, dl[1])
+		if dl[0] != dl[1] and nav.has_point(ia) and nav.has_point(ib) and not nav.are_points_connected(ia, ib):
+			nav.connect_points(ia, ib)
 	# vault links: across a one-cell-thick low block (waist-high cover)
 	for st in structures:
 		if st.t != "block" or float(st.h) > 1.25:
@@ -1930,6 +1943,13 @@ var structures: Array = []
 var ground_blocked := {}
 ## Vector2i -> Array of platform / block-top heights over that cell
 var decks := {}
+## Vector2i -> true: under a free-standing house (flat ground, no trees)
+var house_cells := {}
+## Vector2i -> Array of [a: Vector2, b: Vector2]: house walls (world xz) that
+## paths must not cross
+var _walls2d := {}
+## [inside cell, outside cell] pairs: a path through each house door
+var _door_links: Array = []
 
 
 func _build_heights() -> void:
@@ -1989,6 +2009,7 @@ func _parse_structures() -> void:
 	structures.clear()
 	ground_blocked.clear()
 	decks.clear()
+	house_cells.clear()
 	for sd in def.get("structures", []):
 		var st: Dictionary = (sd as Dictionary).duplicate()
 		var r: Array = st.r
@@ -2003,6 +2024,21 @@ func _parse_structures() -> void:
 			for x in range(r[0], r[2] + 1):
 				st.cells.append(Vector2i(x, z))
 		match st.t:
+			"house":
+				# the turned footprint, and a cell round it
+				var c0 := Vector2(float(r[0] + r[2] + 1) * 0.5, float(r[1] + r[3] + 1) * 0.5)
+				var hx := float(r[2] - r[0] + 1) * 0.5
+				var hz := float(r[3] - r[1] + 1) * 0.5
+				var yb := Basis(Vector3.UP, float(st.get("yaw", 0.0)))
+				var lo := Vector2(INF, INF)
+				var hi := -lo
+				for k in [Vector2(-hx, -hz), Vector2(hx, -hz), Vector2(-hx, hz), Vector2(hx, hz)]:
+					var q: Vector3 = yb * Vector3(k.x, 0, k.y)
+					lo = lo.min(c0 + Vector2(q.x, q.z))
+					hi = hi.max(c0 + Vector2(q.x, q.z))
+				for z in range(int(floorf(lo.y)) - 1, int(ceilf(hi.y)) + 1):
+					for x in range(int(floorf(lo.x)) - 1, int(ceilf(hi.x)) + 1):
+						house_cells[Vector2i(x, z)] = true
 			"block":
 				for c in st.cells:
 					ground_blocked[c] = true
@@ -2014,7 +2050,7 @@ func _parse_structures() -> void:
 				if float(st.h) < 2.3:
 					for c in st.cells:
 						ground_blocked[c] = true
-		if st.t != "ramp":
+		if st.t != "ramp" and st.t != "house":
 			for c in st.cells:
 				if not decks.has(c):
 					decks[c] = []
@@ -2036,6 +2072,10 @@ func _parse_structures() -> void:
 
 	for u in def.get("units", []):
 		var p := cell_center(u[1], u[2]) + Vector3(0, float(u[3]) + 0.05, 0)
+		if u[1] is float:
+			# (an exact spot, in cells: inside a turned house)
+			var cc := Vector2i(int(floorf(u[1])), int(floorf(u[2])))
+			p = Vector3(float(u[1]) * CELL, base_at(cc.x, cc.y) + float(u[3]) + 0.05, float(u[2]) * CELL)
 		if u[0] in ["warden", "husk", "brute", "crawler", "shield", "marksman", "hunter"] or str(u[0]).begins_with("ooze"):
 			spawns.enemies.append([u[0], p, str(u[4]) if u.size() > 4 else ""])
 		else:
@@ -2107,6 +2147,12 @@ func _structure_groups() -> Array:
 
 
 func _group_yaw(members: Array, rng: RandomNumberGenerator) -> Array:
+	for i in members:
+		var st: Dictionary = structures[i]
+		if st.has("yaw"):
+			# a free-standing building: turned as it was laid out
+			var r: Array = st.r
+			return [float(st.yaw), Vector3((r[0] + r[2] + 1) * 0.5 * CELL, 0, (r[1] + r[3] + 1) * 0.5 * CELL)]
 	var lo := Vector2(INF, INF)
 	var hi := -lo
 	for i in members:
@@ -2168,6 +2214,8 @@ func _build_structures() -> void:
 		var amb := ambient_at(ctr + Vector3(0, float(st.get("h", st.get("h1", 1.0))), 0))
 		var lay := layer_at(ctr)
 		match st.t:
+			"house":
+				_build_house(body, st, ctr, size, amb, lay)
 			"block":
 				var hh := float(st.h)
 				var b0 := float(st.get("base", st.fb))   # (sunk into water or a pit)
@@ -2246,6 +2294,171 @@ func _build_structures() -> void:
 					var rsz := Vector3(0.06, 0.06, length) if along_z else Vector3(length, 0.06, 0.06)
 					_struct_box(null, centre + bas * side, rsz, "gunmetal", amb, lay, false, bas)
 	_sparent = null
+
+
+## A free-standing house (any angle): a floor, walls with a door and windows,
+## a pitched roof with gables, a lamp inside. Walls are recorded so paths
+## go round them, through the door.
+##   {"t": "house", "r": [...], "yaw": 0.3, "door": "s", "wall": "planks",
+##    "roof": "rust", "wall_h": 2.9}
+func _build_house(body: StaticBody3D, st: Dictionary, ctr: Vector3, size: Vector3, amb: Color, lay: int) -> void:
+	var y0: float = st.fb
+	var hh: float = st.get("wall_h", 2.9)
+	var th := 0.25
+	var wt: String = st.get("wall", "planks")
+	var rt: String = st.get("roof", "rust")
+	var door: String = st.get("door", "s")
+	var hx := size.x * 0.5
+	var hz := size.z * 0.5
+	_struct_box(body, ctr + Vector3(0, y0 + 0.07, 0), Vector3(size.x - 0.05, 0.14, size.z - 0.05), st.get("floor", "planks"), amb * 0.75, lay, true)
+	# walls: [side, from, to] in the house's frame
+	var sides := {"n": [Vector3(-hx, 0, -hz + th * 0.5), Vector3(hx, 0, -hz + th * 0.5)],
+		"s": [Vector3(-hx, 0, hz - th * 0.5), Vector3(hx, 0, hz - th * 0.5)],
+		"w": [Vector3(-hx + th * 0.5, 0, -hz + th), Vector3(-hx + th * 0.5, 0, hz - th)],
+		"e": [Vector3(hx - th * 0.5, 0, -hz + th), Vector3(hx - th * 0.5, 0, hz - th)]}
+	for sd in sides:
+		var a: Vector3 = ctr + sides[sd][0] + Vector3(0, y0, 0)
+		var b: Vector3 = ctr + sides[sd][1] + Vector3(0, y0, 0)
+		var ln := a.distance_to(b)
+		var gaps: Array = []
+		if sd == door:
+			gaps.append([0.5, 1.5, 0.0, 2.25])
+		elif ln > 3.5:
+			if ln > 7.0:
+				gaps.append([0.27, 1.1, 0.95, 2.05])
+				gaps.append([0.73, 1.1, 0.95, 2.05])
+			else:
+				gaps.append([0.5, 1.2, 0.95, 2.05])
+		_wall_run(body, a, b, gaps, hh, th, wt, amb, lay)
+	# (paths in and out by the door, whatever the house's angle)
+	var dn: Vector3 = {"n": Vector3(0, 0, -1), "s": Vector3(0, 0, 1), "w": Vector3(-1, 0, 0), "e": Vector3(1, 0, 0)}[door]
+	var dc := ctr + Vector3(dn.x * hx, y0, dn.z * hz)
+	_door_links.append([world_to_cell(body.transform * (dc - dn * 1.1)), world_to_cell(body.transform * (dc + dn * 1.3))])
+	# the roof: ridge along the long side, two slabs, gables at the ends
+	var long_x := size.x >= size.z
+	var r0 := Basis() if long_x else Basis(Vector3.UP, PI * 0.5)
+	var lng := size.x if long_x else size.z
+	var sht := size.z if long_x else size.x
+	var pitch := deg_to_rad(28.0)
+	var rise := sht * 0.5 * tan(pitch)
+	var span := sht * 0.5 + 0.5
+	var slab_l := span / cos(pitch)
+	for sg in [-1.0, 1.0]:
+		var c := Vector3(0, y0 + hh + rise - span * 0.5 * tan(pitch) + 0.09, sg * span * 0.5)
+		_struct_box(body, ctr + r0 * c, Vector3(lng + 0.8, 0.14, slab_l), rt, amb * 0.9, lay, true, r0 * Basis(Vector3.RIGHT, sg * pitch))
+	_struct_box(null, ctr + r0 * Vector3(0, y0 + hh + rise + 0.12, 0), Vector3(lng + 0.85, 0.16, 0.2), "gunmetal", amb, lay, false, r0)
+	for sg in [-1.0, 1.0]:
+		var gm := _gable_mesh(sht - th * 2.0, rise, th)
+		var mi := MeshInstance3D.new()
+		mi.mesh = gm
+		mi.material_override = TexGen.lit_mat(wt, Color.WHITE, amb)
+		mi.transform = Transform3D(r0, ctr + r0 * Vector3(sg * (lng * 0.5 - th * 0.5), y0 + hh, 0))
+		mi.layers = lay
+		body.add_child(mi)
+	# a lamp inside (warm, no shadows, gone at a distance)
+	var ol := OmniLight3D.new()
+	ol.position = ctr + Vector3(0, y0 + hh - 0.35, 0)
+	ol.light_color = Color(1.0, 0.8, 0.55)
+	ol.light_energy = 1.1
+	ol.omni_range = maxf(size.x, size.z) * 0.75
+	ol.light_cull_mask = lay
+	ol.distance_fade_enabled = true
+	ol.distance_fade_begin = 35.0
+	ol.distance_fade_length = 10.0
+	body.add_child(ol)
+	var bulb := MeshInstance3D.new()
+	bulb.mesh = TexGen.box(Vector3(0.3, 0.08, 0.3))
+	bulb.material_override = TexGen.glow_mat(Color(1.0, 0.85, 0.6))
+	bulb.position = ol.position + Vector3(0, 0.25, 0)
+	body.add_child(bulb)
+
+
+## One wall from a to b (on the floor), with gaps [t, width, bottom, top]:
+## solid stretches, sills and lintels; solid parts (and windows) block paths.
+func _wall_run(body: StaticBody3D, a: Vector3, b: Vector3, gaps: Array, hh: float, th: float, tex: String, amb: Color, lay: int) -> void:
+	var ln := a.distance_to(b)
+	var dir := (b - a) / ln
+	var along_x := absf(dir.x) > 0.5
+	var t := 0.0
+	var pieces: Array = []   # [t0, t1, y0, y1]
+	for gp in gaps:
+		var g0: float = float(gp[0]) * ln - float(gp[1]) * 0.5
+		var g1: float = float(gp[0]) * ln + float(gp[1]) * 0.5
+		pieces.append([t, g0, 0.0, hh])
+		if float(gp[2]) > 0.0:
+			pieces.append([g0, g1, 0.0, float(gp[2])])
+		pieces.append([g0, g1, float(gp[3]), hh])
+		if float(gp[2]) > 0.0:
+			_wall_seg(body, a + dir * g0, a + dir * g1)
+		t = g1
+	pieces.append([t, ln, 0.0, hh])
+	for pc in pieces:
+		var l0: float = pc[0]
+		var l1: float = pc[1]
+		if l1 - l0 < 0.02:
+			continue
+		var mid := a + dir * (l0 + l1) * 0.5 + Vector3(0, (float(pc[2]) + float(pc[3])) * 0.5, 0)
+		var sz := Vector3(l1 - l0, float(pc[3]) - float(pc[2]), th) if along_x else Vector3(th, float(pc[3]) - float(pc[2]), l1 - l0)
+		_struct_box(body, mid, sz, tex, amb, lay, true)
+		if float(pc[2]) == 0.0 and float(pc[3]) >= hh - 0.01:
+			_wall_seg(body, a + dir * l0, a + dir * l1)
+
+
+## Record a wall (in the body's frame) for the path finder.
+func _wall_seg(body: StaticBody3D, a: Vector3, b: Vector3) -> void:
+	var wa := body.transform * a
+	var wb := body.transform * b
+	var s := [Vector2(wa.x, wa.z), Vector2(wb.x, wb.z)]
+	var n := int(ceilf(wa.distance_to(wb) / 0.5)) + 1
+	for i in n + 1:
+		var p := wa.lerp(wb, float(i) / n)
+		var c := world_to_cell(p)
+		for d in DIRS8 + [Vector2i.ZERO]:
+			var k: Vector2i = c + d
+			if not _walls2d.has(k):
+				_walls2d[k] = []
+			if not (_walls2d[k] as Array).has(s):
+				_walls2d[k].append(s)
+
+
+## Does the step between two neighbouring cells go through a house wall?
+func _crosses_wall(c: Vector2i, n: Vector2i) -> bool:
+	if not _walls2d.has(c):
+		return false
+	var a := Vector2((c.x + 0.5) * CELL, (c.y + 0.5) * CELL)
+	var b := Vector2((n.x + 0.5) * CELL, (n.y + 0.5) * CELL)
+	for s in _walls2d[c]:
+		if Geometry2D.segment_intersects_segment(a, b, s[0], s[1]) != null:
+			return true
+	return false
+
+
+## A triangular gable (wide at the bottom, `rise` tall, `th` thick), in its
+## own frame: x across the thickness, z across the width.
+func _gable_mesh(wid: float, rise: float, th: float) -> Mesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw := wid * 0.5
+	for sx in [-th * 0.5, th * 0.5]:
+		var pts := [Vector3(sx, 0, -hw), Vector3(sx, 0, hw), Vector3(sx, rise, 0)]
+		if sx > 0.0:
+			pts = [pts[0], pts[2], pts[1]]
+		for q in pts:
+			st.set_uv(Vector2(q.z, -q.y) / CELL)
+			st.add_vertex(q)
+	# the two sloping undersides (seen through the windows)
+	for sg in [-1.0, 1.0]:
+		var a := Vector3(-th * 0.5, 0, sg * hw)
+		var b := Vector3(th * 0.5, 0, sg * hw)
+		var c := Vector3(th * 0.5, rise, 0)
+		var d := Vector3(-th * 0.5, rise, 0)
+		var quad := [a, b, c, a, c, d] if sg > 0.0 else [a, c, b, a, d, c]
+		for q in quad:
+			st.set_uv(Vector2(q.x, q.y) / CELL)
+			st.add_vertex(q)
+	st.generate_normals()
+	st.generate_tangents()
+	return st.commit()
 
 
 func _struct_box(body, pos: Vector3, size: Vector3, tex: String, amb: Color, lay: int, solid: bool, bas := Basis()) -> void:
