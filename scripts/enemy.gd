@@ -629,8 +629,8 @@ func _build_husk() -> void:
 		_rglow(torso, "sph", Vector3(0.035, 0.025, 0.02), Vector3(ex, 0.845, -0.215), Color(1.0, 0.75, 0.2), Vector3.ZERO, "head")
 	_marker(torso, "waist", Vector3(0, 0.0, 0))
 	_marker(torso, "neck", Vector3(0, 0.63, -0.03))
-	arm_l = _pivot(Vector3(-0.33, 1.32, -0.25))
-	arm_r = _pivot(Vector3(0.33, 1.32, -0.25))
+	arm_l = _pivot(Vector3(-0.29, 1.32, -0.25))
+	arm_r = _pivot(Vector3(0.29, 1.32, -0.25))
 	for side in ["l", "r"]:
 		var arm: Node3D = arm_l if side == "l" else arm_r
 		var ab: String = "arm_" + side

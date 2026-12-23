@@ -126,7 +126,7 @@ func _build_mesh_now(spec: Dictionary) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var per_bone := {}   # bone -> SurfaceTool (static gib meshes)
-	for tube in spec.tubes:
+	for tube in _closed_tubes(spec.tubes):
 		var rect: Rect2i = tube.rect
 		var segs: int = tube.get("segs", 10)
 		var axis: String = tube.get("axis", "y")
@@ -198,6 +198,49 @@ func _build_mesh_now(spec: Dictionary) -> void:
 		sb.generate_normals()
 		sb.generate_tangents()
 		statics[b] = sb.commit()
+
+
+## Make the body watertight: every tube end is capped, and a limb whose
+## first ring blends into its parent bone (shoulder -> chest, hip -> pelvis)
+## gets a root ring buried inside the parent, bound to it, so the limb grows
+## out of the body instead of floating next to it.
+func _closed_tubes(tubes: Array) -> Array:
+	var out: Array = []
+	for tube in tubes:
+		var t: Dictionary = (tube as Dictionary).duplicate()
+		var rings: Array = (t.rings as Array).duplicate()
+		var r0: Array = rings[0]
+		if r0.size() > 5 and str(r0[4]) != "" and bidx.has(str(r0[4])) and bidx.has(str(r0[0])) \
+				and skel.get_bone_parent(bidx[str(r0[0])]) == bidx[str(r0[4])]:
+			var b: String = r0[0]
+			var pb: String = r0[4]
+			var p: Vector3 = (rest_g[b] as Transform3D) * (r0[1] as Vector3)
+			var c: Vector3 = (rest_g[pb] as Transform3D).origin
+			# a root ring toward the parent's axis at the same height (buried in
+			# the body, moves with it), then a fuller ring half way out: the
+			# deltoid / hip that the limb grows from
+			var rx := float(r0[2])
+			var rz := float(r0[3])
+			var root := p.lerp(Vector3(c.x, p.y, c.z), 0.75)
+			var mid := p.lerp(root, 0.45) + Vector3(0, maxf(rx, rz) * 0.3, 0)
+			rings.insert(0, [b, (rest_g[b] as Transform3D).affine_inverse() * mid, rx * 1.28, rz * 1.22, pb, 0.55])
+			rings.insert(0, [pb, (rest_g[pb] as Transform3D).affine_inverse() * root, rx * 1.15, rz * 1.1])
+		# a part that ends against its parent (torso -> pelvis, neck -> chest)
+		# runs on a little way inside it, bound to it: no gap opens when bending
+		var rl: Array = rings[rings.size() - 1]
+		if rings.size() > 1 and rl.size() > 5 and str(rl[4]) != "" and bidx.has(str(rl[4])) and bidx.has(str(rl[0])) \
+				and skel.get_bone_parent(bidx[str(rl[0])]) == bidx[str(rl[4])]:
+			var rp: Array = rings[rings.size() - 2]
+			var pe: Vector3 = (rest_g[str(rl[0])] as Transform3D) * (rl[1] as Vector3)
+			var pp: Vector3 = (rest_g[str(rp[0])] as Transform3D) * (rp[1] as Vector3)
+			var into := pe + (pe - pp).normalized() * maxf(float(rl[2]), float(rl[3])) * 0.6
+			var pb2: String = rl[4]
+			rings.append([pb2, (rest_g[pb2] as Transform3D).affine_inverse() * into, float(rl[2]) * 0.72, float(rl[3]) * 0.72])
+		t.rings = rings
+		t.cap0 = true
+		t.cap1 = true
+		out.append(t)
+	return out
 
 
 func _vert(st: SurfaceTool, p: Vector3, bw: Array, uv: Vector2) -> void:

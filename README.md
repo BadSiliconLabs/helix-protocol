@@ -85,6 +85,9 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.7.2:** characters are watertight: every body part is capped, arms and legs grow out of
+  the shoulders and hips (no more floating limbs on Husks and Brutes), and the torso runs on
+  into the pelvis so no gap opens at the waist when they hunch.
 - **v3.7.1:** the level select scrolls (drag it with a finger, or the scrollbar / mouse wheel);
   the title and BACK stay on screen, so every level is reachable on phones.
 - **v3.7:** **Chapter 7: The Spire** (the finale): the resistance storms the plaza in front of
