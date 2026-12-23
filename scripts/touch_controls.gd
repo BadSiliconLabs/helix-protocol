@@ -48,6 +48,7 @@ func _layout() -> void:
 		"pause": [Vector2(s.x - 50, 50), 34.0, "II"],
 	}
 	buttons["inv"] = [Vector2(s.x - 220, 50), 34.0, "INV"]
+	buttons["map"] = [Vector2(s.x - (390 if G.main and G.main.level_def.sandbox else 305), 50), 34.0, "MAP"]
 	buttons["light"] = [Vector2(s.x - 50, 135), 34.0, "LIGHT"]
 	if G.main and G.main.level_def.sandbox:
 		buttons["spawn"] = [Vector2(s.x - 305, 50), 34.0, "SPAWN"]
@@ -156,6 +157,10 @@ func _down(i: int, p: Vector2) -> void:
 				"inv":
 					if G.hud:
 						G.hud.toggle_inventory()
+				"map":
+					if G.hud:
+						G.hud.toggle_map()
+
 				"light":
 					if pl:
 						pl.toggle_flashlight()
@@ -216,7 +221,7 @@ func release_all() -> void:
 
 
 const ICON_OF := {"fire": "fire", "fire_l": "fire", "jump": "jump", "reload": "reload", "switch": "swap",
-	"nade": "nade", "restart": "restart", "pause": "pause", "inv": "inv", "spawn": "spawn", "light": "flashlight",
+	"nade": "nade", "restart": "restart", "pause": "pause", "inv": "inv", "map": "map", "spawn": "spawn", "light": "flashlight",
 	"ab_graft": "graft", "ab_lance": "lance", "ab_slow": "slow", "ab_barrage": "barrage", "ab_repulse": "repulse",
 	"orbit": "orbit"}
 const USE_ICON := {"helix": "helix", "orbit": "grabber", "pickup": "hand", "putdown": "store", "swap": "swap", "interact": "talk"}

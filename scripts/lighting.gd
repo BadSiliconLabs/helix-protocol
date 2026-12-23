@@ -20,6 +20,8 @@ var lamps: Array = []       # [{light, panel, col, energy, flicker, pulse, seed}
 var beacons: Array = []
 var sun: SpotLight3D
 var sun_box := Rect2()
+var sun_follow := false
+var _sun_at := Vector3.INF
 var pool: Array = []        # [{light, t, dur, energy}]
 var t := 0.0
 var shadow_t := 0.0
@@ -170,7 +172,10 @@ func _make_sun() -> void:
 	s.light_specular = 0.3
 	s.spot_range = dist * 3.0
 	s.spot_attenuation = 0.0
-	s.spot_angle = rad_to_deg(atan(radius / dist))
+	# a big open map: the sun's light (and its shadow map) follows the
+	# camera over a smaller area, so shadows stay sharp
+	sun_follow = radius > 100.0
+	s.spot_angle = rad_to_deg(atan((62.0 if sun_follow else radius) / dist))
 	s.spot_angle_attenuation = 0.05
 	s.light_cull_mask = level.sky_bit()
 	if mode != "classic":
@@ -223,6 +228,14 @@ func _make_beacons() -> void:
 
 func _process(dt: float) -> void:
 	t += dt
+	if sun_follow and sun:
+		var cam := get_viewport().get_camera_3d()
+		if cam:
+			# (snapped, so the shadows don't crawl as you walk)
+			var c := (cam.global_position * Vector3(1, 0, 1)).snapped(Vector3(6, 1, 6))
+			if c != _sun_at:
+				_sun_at = c
+				sun.look_at_from_position(c + Level.SUN.normalized() * 90.0, c, Vector3.UP)
 	shadow_t -= dt
 	if shadow_t <= 0.0:
 		shadow_t = 0.25

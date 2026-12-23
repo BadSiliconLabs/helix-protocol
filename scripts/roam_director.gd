@@ -11,9 +11,18 @@ const WANT_NEAR := 5
 const MAX_ALIVE := 72
 
 var t := 20.0
+var sleep_t := 0.0
+## far from the player, enemies stop thinking (and far, far away aren't drawn)
+const SLEEP := 75.0
+const WAKE := 65.0
+const HIDE := 105.0
 
 
 func _physics_process(dt: float) -> void:
+	sleep_t -= dt
+	if sleep_t <= 0.0:
+		sleep_t = 0.5
+		_sleep()
 	t -= dt
 	if t > 0.0:
 		return
@@ -53,3 +62,19 @@ func _physics_process(dt: float) -> void:
 			e.setup(k, at + Vector3(randf_range(-1.0, 1.0), 0.05, randf_range(-1.0, 1.0)))
 			e.disturbance = pp + Vector3(randf_range(-6, 6), 0, randf_range(-6, 6))
 		return
+
+
+func _sleep() -> void:
+	if not G.alive_player():
+		return
+	var pp: Vector3 = G.player.global_position
+	for e in G.enemies:
+		if not is_instance_valid(e) or not e.alive:
+			continue
+		var d: float = (e as Node3D).global_position.distance_to(pp)
+		if e.process_mode == Node.PROCESS_MODE_DISABLED:
+			if d < WAKE:
+				e.process_mode = Node.PROCESS_MODE_INHERIT
+		elif d > SLEEP:
+			e.process_mode = Node.PROCESS_MODE_DISABLED
+		e.visible = d < HIDE

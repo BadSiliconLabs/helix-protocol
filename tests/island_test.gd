@@ -57,6 +57,32 @@ func _ready() -> void:
 			if lost < 6:
 				print("  lost %s at %s cell %s ground %.2f" % [e.kind, e.global_position, lv.world_to_cell(e.global_position), lv.terrain_h(e.global_position.x, e.global_position.z)])
 	ok(lost == 0, "no enemy fell through the ground (%d)" % lost)
+	# far-off enemies sleep; near ones don't
+	await wait(1.0)
+	var asleep := 0
+	var wrong := 0
+	for e in G.enemies:
+		if not is_instance_valid(e) or not e.alive:
+			continue
+		var dd: float = e.global_position.distance_to(p.global_position)
+		if e.process_mode == Node.PROCESS_MODE_DISABLED:
+			asleep += 1
+			if dd < RoamDirector.WAKE:
+				wrong += 1
+		elif dd > RoamDirector.SLEEP + 5.0:
+			wrong += 1
+	ok(asleep > 10 and wrong == 0, "far enemies sleep (%d asleep, %d wrong)" % [asleep, wrong])
+	ok(lv.lighting.sun_follow, "the sun follows the camera on a big map")
+	# the map
+	G.hud.toggle_map()
+	await wait(0.3)
+	ok(G.hud.map_open() and get_tree().paused, "the map opens and pauses")
+	if OS.get_cmdline_user_args().size() > 0 and OS.get_cmdline_user_args()[0] != "print":
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(OS.get_cmdline_user_args()[0] + "/map.png")
+	G.hud.close_map()
+	await wait(0.2)
+	ok(not G.hud.map_open() and not get_tree().paused, "...and closes")
 	# quiet around the player: the island sends company
 	G.ai_off = true
 	for e in G.enemies.duplicate():

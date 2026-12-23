@@ -50,6 +50,7 @@ class _Gen:
 	var genes: Array = []
 	var stations: Array = []
 	var zones: Array = []
+	var landmarks: Array = []
 
 	func put(x: int, z: int, c: String) -> void:
 		if x > 0 and z > 0 and x < N - 1 and z < N - 1:
@@ -111,6 +112,7 @@ class _Gen:
 		claim(x0, z0, x1, z1, 2)
 
 	func village(cx: int, cz: int) -> void:
+		landmarks.append(["VILLAGE", Vector2i(cx, cz)])
 		var spots := [[-11, -9, 7, 6, "s"], [0, -10, 9, 6, "s"], [-12, 3, 8, 6, "n"], [1, 4, 7, 7, "n"], [10, -3, 6, 6, "w"]]
 		var walls := ["B", "B", "T", "B", "R"]
 		var i := 0
@@ -136,6 +138,7 @@ class _Gen:
 
 	## The soldier compound: a two-room bunker, a container yard, a watchtower.
 	func compound(cx: int, cz: int) -> void:
+		landmarks.append(["COMPOUND", Vector2i(cx, cz)])
 		var x0 := cx - 7
 		var z0 := cz - 5
 		room(x0, z0, x0 + 13, z0 + 9, "M", [Vector2i(x0 + 3, z0 + 9), Vector2i(x0 + 13, z0 + 4)], Vector2i(x0 + 3, z0 + 3))
@@ -185,6 +188,7 @@ class _Gen:
 
 	## A flat-topped rock with a camp on it, stairs cut into one side.
 	func mesa(x0: int, z0: int, x1: int, z1: int, hh: float) -> void:
+		landmarks.append(["MESA CAMP", Vector2i((x0 + x1) / 2, (z0 + z1) / 2)])
 		heights.append([x0, z0, x1, z1, hh, "rock"])
 		var mx := (x0 + x1) / 2
 		structures.append({"t": "ramp", "r": [mx - 1, z1 + 1, mx, z1 + 4], "up": "n", "h0": 0.0, "h1": hh, "steps": true, "tex": "concrete"})
@@ -205,6 +209,7 @@ class _Gen:
 
 	## The northern plateau: lighthouse, radio hut, the evac pad.
 	func headland(x0: int, z0: int, x1: int, z1: int, hh: float) -> void:
+		landmarks.append(["LIGHTHOUSE", Vector2i(x0 + 3, z0 + 2)])
 		# a green hill (no cliffs): walk up any side
 		heights.append([x0, z0, x1, z1, hh, "smooth"])
 		var mx := (x0 + x1) / 2
@@ -243,6 +248,7 @@ class _Gen:
 
 	## Broken walls in the woods, an ooze pit, things moving in the dark.
 	func ruins(cx: int, cz: int) -> void:
+		landmarks.append(["RUINS", Vector2i(cx, cz)])
 		var segs := [[-6, -5, 5, 0], [-6, -5, 0, 6], [2, -4, 6, 0], [-3, 3, 7, 0], [5, -1, 0, 5], [-8, 1, 0, 3]]
 		for s in segs:
 			var x := cx + int(s[0])
@@ -266,6 +272,7 @@ class _Gen:
 		claim(cx - 8, cz - 5, cx + 7, cz + 7, 1)
 
 	func ooze_pit(x0: int, z0: int, x1: int, z1: int) -> void:
+		landmarks.append(["OOZE PIT", Vector2i((x0 + x1) / 2, (z0 + z1) / 2)])
 		heights.append([x0, z0, x1, z1, -1.8, "concrete"])
 		structures.append({"t": "ramp", "r": [x0, z0, x0 + 1, z0 + 2], "up": "w", "h0": 0.0, "h1": 1.8, "steps": true, "tex": "concrete"})
 		structures.append({"t": "ramp", "r": [x1 - 2, z1 - 1, x1, z1], "up": "s", "h0": 0.0, "h1": 1.8, "steps": true, "tex": "concrete"})
@@ -296,6 +303,7 @@ class _Gen:
 		while sz > 0 and Island.coast(sx + 0.5, sz + 0.5) > 0.9:
 			sz -= 1
 		jetty(sx, sz + 1)
+		landmarks.append(["LANDING", Vector2i(sx, sz)])
 		put(sx, sz - 1, "P")
 		claim(sx - 3, sz - 3, sx + 3, sz + 1, 0)
 		paths.append([sx - 2, sz - 8, sx + 2, sz + 1])
@@ -485,5 +493,6 @@ class _Gen:
 			"stations": stations,
 			"light_zones": zones,
 			"genes": genes,
+			"landmarks": landmarks,
 			"free_helix": false,
 		}

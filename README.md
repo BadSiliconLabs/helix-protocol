@@ -85,6 +85,11 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.13: map, sharper island.** **M** (or the **MAP** button) shows the level from above, shaded
+  by height: the coast, buildings, named landmarks, Helix Sequencers, the exit / evac pad and you.
+  It pauses the game; any key or tap closes it. On the island, enemies far from you stop thinking
+  (and very far ones aren't drawn), which keeps a big busy map cheap, and the sun's shadow area
+  follows you instead of being stretched over the whole island, so shadows are sharp.
 - **v3.12.1: smooth hills.** A floor-level area marked `"smooth"` on open terrain becomes a hill
   (or hollow) with gentle walkable slopes instead of a terrace with a cliff. Half and half now:
   the island's north headland and some new rolling hills are smooth, the mesa stays a cliff;
@@ -325,7 +330,7 @@ your genome is listed underneath.
 
 ## Levels
 
-Pick a level from **PLAY** on the main menu:
+Pick a level from **PLAY** on the main menu (**M** / **MAP** shows a map of it in game):
 
 - **Chapter 1: Containment Breach**: the campaign level described above.
 - **Chapter 2: The Foundry**: catwalks, container stacks and a two-storey office block.

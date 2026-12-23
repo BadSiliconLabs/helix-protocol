@@ -81,6 +81,7 @@ func _setup_input() -> void:
 	_add_action("ability_slow", [KEY_C])
 	_add_action("spawn_menu", [KEY_B])
 	_add_action("inventory", [KEY_TAB, KEY_I])
+	_add_action("map", [KEY_M])
 	_add_action("flashlight", [KEY_L])
 	_add_action("ghost", [KEY_F2])
 	_add_action("fire", [], MOUSE_BUTTON_LEFT)
@@ -574,9 +575,13 @@ func level_complete() -> void:
 func toggle_pause() -> void:
 	if state != "play":
 		return
+	if hud and hud.map_open():
+		hud.close_map()
+		return
 	if hud and hud.spawn_menu_open():
 		hud.toggle_spawn_menu()
 		return
+
 	if hud and hud.helix_open():
 		hud.close_helix()
 		return
@@ -622,6 +627,13 @@ func _input(e: InputEvent) -> void:
 		G.ghost = not G.ghost
 	if state == "play" and hud and e.is_action_pressed("inventory") and not e.is_echo():
 		hud.toggle_inventory()
+		get_viewport().set_input_as_handled()
+	elif state == "play" and hud and e.is_action_pressed("map") and not e.is_echo():
+		hud.toggle_map()
+		get_viewport().set_input_as_handled()
+	elif state == "play" and hud and hud.map_open() and e is InputEventKey and e.pressed and not e.is_echo():
+		# (any key closes the map)
+		hud.close_map()
 		get_viewport().set_input_as_handled()
 
 
@@ -763,7 +775,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.12.1", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.13", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()

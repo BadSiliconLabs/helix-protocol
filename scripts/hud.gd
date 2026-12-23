@@ -618,7 +618,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 3.12.1", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 3.13", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)
@@ -1007,7 +1007,42 @@ func spawn(kind: String) -> void:
 	message("PRINTED " + kind.to_upper())
 
 
+# ----------------------------------------------------------------- map ----
+
+var map_view: MapView
+
+
+func map_open() -> bool:
+	return map_view != null and is_instance_valid(map_view)
+
+
+func toggle_map() -> void:
+	if map_open():
+		close_map()
+	elif G.alive_player() and G.level and not inventory_open() and not helix_open() and not spawn_menu_open():
+		get_tree().paused = true
+		if touch:
+			touch.release_all()
+			touch.visible = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		map_view = MapView.new()
+		map_view.setup(G.level)
+		root.add_child(map_view)
+
+
+func close_map() -> void:
+	if map_open():
+		map_view.queue_free()
+	map_view = null
+	get_tree().paused = false
+	if touch:
+		touch.visible = true
+	if not G.touch_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
 # ----------------------------------------------------------- inventory ----
+
 
 func inventory_open() -> bool:
 	return inv_panel != null and is_instance_valid(inv_panel)
