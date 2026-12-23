@@ -42,6 +42,8 @@ func _ready() -> void:
 		"dust": Color(0.5, 0.48, 0.44),
 		"brass": Color(0.95, 0.72, 0.3),
 		"trail": Color(0.5, 1.0, 0.92),
+		"water": Color(0.62, 0.72, 0.72),
+		"foam": Color(0.85, 0.9, 0.9),
 	}
 	for k in defs:
 		var m := StandardMaterial3D.new()
@@ -113,6 +115,19 @@ func blood(pos: Vector3, dir: Vector3, goo: bool) -> void:
 	var k := "goo" if goo else "blood"
 	for i in 6:
 		spawn(k, pos, dir * 1.5 + _rv(1.6) + Vector3(0, 1.0, 0), randf_range(0.3, 0.6), randf_range(0.07, 0.14), 9.0)
+
+
+## Something hit the water: a crown of droplets, a column for big ones, foam.
+func splash(pos: Vector3, size := 1.0) -> void:
+	var n := int(6 + size * 8)
+	for i in n:
+		var a := randf() * TAU
+		var out := Vector3(cos(a), 0, sin(a)) * randf_range(0.6, 2.0) * size
+		spawn("water", pos + out * 0.1, out + Vector3(0, randf_range(2.5, 5.0) * sqrt(size), 0), randf_range(0.45, 0.8), randf_range(0.05, 0.11) * (0.7 + size * 0.3), 12.0)
+	if size > 1.2:
+		for i in 4:
+			spawn("foam", pos + _rv(0.2), Vector3(0, randf_range(4.0, 7.0), 0) + _rv(0.6), randf_range(0.5, 0.8), 0.25 * size, 12.0, 0.6)
+	spawn("foam", pos + Vector3(0, 0.03, 0), Vector3.ZERO, 0.6, 0.4 * size, 0.0, 2.2)
 
 
 func debris(pos: Vector3, count: int) -> void:

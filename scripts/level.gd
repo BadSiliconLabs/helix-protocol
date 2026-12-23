@@ -91,10 +91,30 @@ var _th := PackedFloat32Array()
 var _tr := Rect2i()
 
 
+var river := {}
+var basins: Array = []
+## the ground dips below 0 somewhere (rivers, basins)
+var _sunk := false
+
+
+## Distance (cells) from a point to the river's centre line.
+func _river_dist(p: Vector2) -> float:
+	var best := 1e9
+	var pts: Array = river.pts
+	for i in pts.size() - 1:
+		var a := Vector2(float(pts[i][0]), float(pts[i][1]))
+		var b := Vector2(float(pts[i + 1][0]), float(pts[i + 1][1]))
+		best = minf(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)))
+	return best
+
+
 func _build_terrain() -> void:
 	var td: Dictionary = def.get("terrain", {})
 	if td.is_empty():
 		return
+	river = td.get("river", {})
+	basins = td.get("basins", [])
+	_sunk = not river.is_empty() or not basins.is_empty()
 	var r: Array = td.rect
 	_tr = Rect2i(int(r[0]), int(r[1]), int(r[2]) - int(r[0]) + 1, int(r[3]) - int(r[1]) + 1)
 	var nz := FastNoiseLite.new()
@@ -127,7 +147,21 @@ func _build_terrain() -> void:
 				if fd < 3.2:
 					k *= smoothstep(0.9, 3.2, fd)
 			var n := nz.get_noise_2d(cx * CELL, cz * CELL) * 0.5 + 0.5
-			_th[j * nx + i] = maxf(0.0, n * amp * k)
+			var hv := maxf(0.0, n * amp * k)
+			if not river.is_empty():
+				# the river bed: a smooth trough along the river's course
+				var rd := _river_dist(Vector2(cx, cz))
+				var hw := float(river.w) * 0.5
+				var bank := 1.0 - smoothstep(hw - 0.5, hw + 2.2, rd)
+				var bed := -float(river.depth) * (1.0 - smoothstep(0.0, hw, rd) * 0.75)
+				hv = lerpf(hv * (1.0 - bank * 0.8), bed, bank)
+			for bs in basins:
+				# a sunken chamber with steep sides (a lock, a pit)
+				var dx := maxf(float(bs[0]) - cx, cx - float(bs[2]) - 1.0)
+				var dz := maxf(float(bs[1]) - cz, cz - float(bs[3]) - 1.0)
+				var out := maxf(dx, dz)
+				hv = lerpf(-float(bs[4]), hv, smoothstep(-0.4, 0.2, out))
+			_th[j * nx + i] = hv
 	# units were placed before the ground existed: stand them on it
 	for lst in [spawns.enemies, spawns.pickups]:
 		for e in lst:
@@ -175,8 +209,6 @@ func _tnormal(wx: float, wz: float) -> Vector3:
 ## "rocks": [[x0, z0, x1, z1, count], ...], "paths": rects kept clear.
 ## Trunks / canopies / rocks are merged into one mesh per chunk and material.
 static var _blobs: Array = []
-static var _card_m: ArrayMesh
-static var _bough_m: ArrayMesh
 
 
 static func _blob(seed_i: int) -> ArrayMesh:
@@ -206,6 +238,10 @@ static func _blob(seed_i: int) -> ArrayMesh:
 func _tree_ok(c: Vector2i) -> bool:
 	if not is_terrain(c.x, c.y) or ground_blocked.has(c) or decks.has(c):
 		return false
+	if not river.is_empty() and _river_dist(Vector2(c.x + 0.5, c.y + 0.5)) < float(river.w) * 0.5 + 1.6:
+		return false
+	if terrain_h((c.x + 0.5) * CELL, (c.y + 0.5) * CELL) < -0.1:
+		return false
 	for pr in def.get("paths", []):
 		if c.x >= int(pr[0]) and c.y >= int(pr[1]) and c.x <= int(pr[2]) and c.y <= int(pr[3]):
 			return false
@@ -223,29 +259,6 @@ func _build_woods() -> void:
 	if _blobs.is_empty():
 		for i in 5:
 			_blobs.append(_blob(31 + i * 7))
-	if _card_m == null:
-		# two crossed quads (a "leaf card" pair), UV v = 0 at the top
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for rot in [0.0, PI * 0.5]:
-			var b := Basis(Vector3.UP, rot)
-			var q := [b * Vector3(-0.5, 0.5, 0), b * Vector3(0.5, 0.5, 0), b * Vector3(0.5, -0.5, 0), b * Vector3(-0.5, -0.5, 0)]
-			var uv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-			for idx in [0, 1, 2, 0, 2, 3]:
-				st.set_normal(Vector3.UP)
-				st.set_uv(uv[idx])
-				st.add_vertex(q[idx])
-		_card_m = st.commit()
-		# a single bough card: its local +Y runs from the trunk (v = 1) to the tip (v = 0)
-		var sb := SurfaceTool.new()
-		sb.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var bq := [Vector3(-0.5, 0.5, 0), Vector3(0.5, 0.5, 0), Vector3(0.5, -0.5, 0), Vector3(-0.5, -0.5, 0)]
-		var buv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-		for idx in [0, 1, 2, 0, 2, 3]:
-			sb.set_normal(Vector3(0, 0, 1))
-			sb.set_uv(buv[idx])
-			sb.add_vertex(bq[idx])
-		_bough_m = sb.commit()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90210
 	var groups := {}   # "mat|chunk|layer" -> items
@@ -253,69 +266,62 @@ func _build_woods() -> void:
 	body.collision_layer = G.L_WORLD
 	body.collision_mask = 0
 	add_child(body)
-	var trunk_m := TexGen.cylinder(1.0, 1.0, 8)
-	var cone_m := TexGen.cylinder(1.0, 1.0, 9)
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.0
-	cm.bottom_radius = 1.0
-	cm.height = 1.0
-	cm.radial_segments = 9
-	cm.rings = 1
-	var cst := SurfaceTool.new()
-	cst.create_from(cm, 0)
-	cst.generate_tangents()
-	cone_m = cst.commit()
+	var fb := {}   # "mat|chunk|layer" -> Flora buffer
+	var kinds := {"oak": 6, "tall": 4, "pine": 5, "bush": 4, "fern": 3, "grass": 3, "log": 3, "stump": 2}
 	for wd in def.get("woods", []):
 		for z in range(int(wd[1]), int(wd[3]) + 1):
 			for x in range(int(wd[0]), int(wd[2]) + 1):
 				var c := Vector2i(x, z)
-				if rng.randf() > float(wd[4]) or not _tree_ok(c):
-					continue
-				var wx := (x + rng.randf_range(0.2, 0.8)) * CELL
-				var wz := (z + rng.randf_range(0.2, 0.8)) * CELL
-				var base := _tpoint(wx, wz) - Vector3(0, 0.15, 0)
 				var key := "|%d|%d|%d" % [x / CHUNK, z / CHUNK, layer_of_cell(x, z)]
+				var tree := rng.randf() <= float(wd[4]) and _tree_ok(c)
+				if not tree:
+					_undergrowth(fb, rng, c, key, float(wd[4]), body)
+					continue
+				var wx := (x + rng.randf_range(0.25, 0.75)) * CELL
+				var wz := (z + rng.randf_range(0.25, 0.75)) * CELL
+				var base := _tpoint(wx, wz)
 				var lit := light_at(base + Vector3(0, 2.0, 0), Vector3.ZERO, -1)
-				var pine := rng.randf() < 0.45
-				var th := rng.randf_range(5.0, 8.5) if pine else rng.randf_range(3.2, 5.0)
-				var tr := rng.randf_range(0.18, 0.3)
-				var lean := Basis(Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized(), rng.randf_range(0.0, 0.08))
-				_add_item(groups, "bark" + key, [trunk_m, Transform3D(lean * Basis.from_scale(Vector3(tr, th, tr)), base + lean * Vector3(0, th * 0.5, 0)), lit * 0.85, true])
-				var top := base + lean * Vector3(0, th, 0)
-				if pine:
-					# a slim dark core, then tiers of drooping needle boughs
-					_add_item(groups, "foliage" + key, [cone_m, Transform3D(Basis.from_scale(Vector3(0.7, th * 0.7, 0.7)), base + lean * Vector3(0, th * 0.3 + th * 0.35, 0)), lit * 0.45, true])
-					var tiers := rng.randi_range(5, 7)
-					for k in tiers:
-						var f := float(k) / tiers
-						var ty := lerpf(th * 0.3, th * 0.98, f)
-						var sz := lerpf(2.4, 0.8, f) * rng.randf_range(0.9, 1.1)
-						var n := 6 if f < 0.7 else 4
-						var a0 := rng.randf() * TAU
-						for j in n:
-							var ang := a0 + TAU * j / n
-							var d := Vector3(cos(ang), -0.5 + f * 0.25, sin(ang)).normalized()
-							var bx := Vector3.UP.cross(d).normalized()
-							var bz := bx.cross(d)
-							var bas := Basis(bx, d, bz).scaled(Vector3(sz * 0.8, sz, 1.0))
-							var at := base + lean * Vector3(0, ty, 0) + d * sz * 0.5
-							_add_item(groups, "needles" + key, [_bough_m, Transform3D(bas, at), lit * lerpf(0.7, 1.0, f), true])
-				else:
-					# a dark core (so the crown never looks empty) wrapped in leaf cards
-					var core: ArrayMesh = _blobs[rng.randi() % _blobs.size()]
-					_add_item(groups, "foliage" + key, [core, Transform3D(Basis.from_scale(Vector3(0.75, 0.65, 0.75)), top + Vector3(0, 0.55, 0)), lit * 0.4, true])
-					for k in rng.randi_range(9, 13):
-						var off := Vector3(rng.randf_range(-1.3, 1.3), rng.randf_range(-0.3, 1.7), rng.randf_range(-1.3, 1.3))
-						var s := rng.randf_range(1.5, 2.3)
-						var bas := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.4, 0.4))
-						_add_item(groups, "leaves" + key, [_card_m, Transform3D(bas.scaled(Vector3(s, s, s)), top + off), lit * (0.75 + 0.14 * off.y), true])
+				var roll := rng.randf()
+				var kind := "pine" if roll < 0.42 else ("oak" if roll < 0.78 else "tall")
+				var t: Dictionary = Flora.template(kind, rng.randi() % int(kinds[kind]))
+				var sc := rng.randf_range(0.85, 1.2)
+				var tf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), base)
+				var hue := Color(rng.randf_range(0.88, 1.1), rng.randf_range(0.94, 1.06), rng.randf_range(0.8, 1.0))
+				# near and far versions (the far one is a quarter of the geometry)
+				for lod in ["", "_far"]:
+					_stamp(fb, "bark" + lod + key, t["bark" + lod], tf, lit * Color(0.62, 0.6, 0.58))
+					if t.has("leaves"):
+						_stamp(fb, "leaves" + lod + key, t["leaves" + lod], tf, lit * hue)
+					if t.has("needles"):
+						_stamp(fb, "needles" + lod + key, t["needles" + lod], tf, lit * hue)
 				var cs := CollisionShape3D.new()
 				var cyl := CylinderShape3D.new()
-				cyl.radius = tr + 0.05
-				cyl.height = th
+				cyl.radius = float(t.r) * sc + 0.06
+				cyl.height = 5.0
 				cs.shape = cyl
-				cs.position = base + Vector3(0, th * 0.5, 0)
+				cs.position = base + Vector3(0, 2.4, 0)
 				body.add_child(cs)
+				# ferns and grass at its feet
+				if rng.randf() < 0.5:
+					_stamp(fb, "fern" + key, Flora.template("fern", rng.randi() % 3).ferns, Transform3D(Basis(Vector3.UP, rng.randf() * TAU), _tpoint(wx + rng.randf_range(-0.9, 0.9), wz + rng.randf_range(-0.9, 0.9))), lit * 0.8)
+	for key in fb:
+		var parts: PackedStringArray = (key as String).split("|")
+		var mi := MeshInstance3D.new()
+		mi.mesh = Flora.build(fb[key])
+		var m: String = parts[0]
+		var far := m.ends_with("_far")
+		var near_set := m in ["bark", "leaves", "needles"]
+		m = m.trim_suffix("_far")
+		mi.material_override = TexGen.leaf_mat({"fern": "needles", "grass": "grassblades"}.get(m, m)) if m in ["leaves", "needles", "fern", "grass"] else TexGen.mat(m)
+		mi.layers = int(parts[3])
+		mi.visibility_range_end = {"grass": 42.0, "fern": 60.0}.get(m, 115.0)
+		if near_set:
+			# (switches over at ~50 m from the chunk's centre)
+			mi.visibility_range_end = 52.0
+		elif far:
+			mi.visibility_range_begin = 52.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if m in ["grass", "fern"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		add_child(mi)
 	for rd in def.get("rocks", []):
 		for i in int(rd[4]):
 			var c := Vector2i(rng.randi_range(int(rd[0]), int(rd[2])), rng.randi_range(int(rd[1]), int(rd[3])))
@@ -341,6 +347,128 @@ func _build_woods() -> void:
 		mi.visibility_range_end = 110.0
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if parts[0] != "foliage" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
+
+
+# --------------------------------------------------------------- water ----
+var waters: Array = []
+
+
+func _build_water() -> void:
+	for wd in def.get("water", []):
+		var wt := Water.new()
+		add_child(wt)
+		var r := Rect2(float(wd[0]) * CELL, float(wd[1]) * CELL, (float(wd[2]) - float(wd[0]) + 1.0) * CELL, (float(wd[3]) - float(wd[1]) + 1.0) * CELL)
+		var fl := Vector2(float(wd[6]), float(wd[7])) if wd.size() > 7 else Vector2.ZERO
+		wt.setup(r, float(wd[4]), float(wd[5]), fl, def.get("water_sky", Color(0.42, 0.47, 0.5)))
+		waters.append(wt)
+
+
+## The water a point is in (or over), or null.
+func water_at(p: Vector3) -> Water:
+	for wt in waters:
+		if (wt as Water).contains(p):
+			return wt
+	return null
+
+
+## Where a line crosses a water surface (from above or below), or null.
+func water_cross(a: Vector3, b: Vector3):
+	for wt in waters:
+		var wy: float = (wt as Water).y
+		if (a.y - wy) * (b.y - wy) >= 0.0:
+			continue
+		var p := a.lerp(b, (a.y - wy) / (a.y - b.y))
+		if (wt as Water).rect.has_point(Vector2(p.x, p.z)):
+			return p
+	return null
+
+
+## Water surface height at a cell's centre, or -INF if dry.
+func _water_y(c: Vector2i) -> float:
+	var p := Vector3((c.x + 0.5) * CELL, 0.0, (c.y + 0.5) * CELL)
+	for wt in waters:
+		if (wt as Water).rect.has_point(Vector2(p.x, p.z)):
+			return (wt as Water).y
+	return -INF
+
+
+## Too deep to wade: walkers keep out (swimmers don't care).
+func deep_water(c: Vector2i) -> bool:
+	var wy := _water_y(c)
+	return wy > -INF and terrain_h((c.x + 0.5) * CELL, (c.y + 0.5) * CELL) < wy - 1.05
+
+
+func _stamp(fb: Dictionary, key: String, src: Flora.Buf, tf: Transform3D, tint: Color) -> void:
+	if not fb.has(key):
+		fb[key] = Flora._new_arrays()
+	Flora.stamp(fb[key], src, tf, tint)
+
+
+## Ground cover for a woods cell without a tree: grass tufts, ferns, bushes,
+## the odd fallen log or stump.
+func _undergrowth(fb: Dictionary, rng: RandomNumberGenerator, c: Vector2i, key: String, dens: float, body: StaticBody3D) -> void:
+	if not is_terrain(c.x, c.y) or decks.has(c) or ch(c.x, c.y) != ",":
+		return
+	var on_path := false
+	for pr in def.get("paths", []):
+		if c.x >= int(pr[0]) and c.y >= int(pr[1]) and c.x <= int(pr[2]) and c.y <= int(pr[3]):
+			on_path = true
+	var wx := (c.x + 0.5) * CELL
+	var wz := (c.y + 0.5) * CELL
+	var lit := light_at(_tpoint(wx, wz) + Vector3(0, 1.0, 0), Vector3.ZERO, -1)
+	if terrain_h(wx, wz) < -0.5:
+		return
+	if not river.is_empty():
+		var rd := _river_dist(Vector2(c.x + 0.5, c.y + 0.5))
+		var hw := float(river.w) * 0.5
+		if rd < hw - 1.2:
+			return
+		if rd < hw + 1.8:
+			# reeds along the banks
+			for k in rng.randi_range(2, 4):
+				var p := _tpoint(wx + rng.randf_range(-1.2, 1.2), wz + rng.randf_range(-1.2, 1.2))
+				var s := rng.randf_range(1.6, 2.3)
+				_stamp(fb, "grass" + key, Flora.template("grass", rng.randi() % 3).grass, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s * 0.6, s, s * 0.6)), p), lit * Color(0.9, 0.95, 0.7))
+			return
+	# grass everywhere but thinner on paths
+	for k in (rng.randi_range(0, 1) if on_path else rng.randi_range(1, 3)):
+		var p := _tpoint(wx + rng.randf_range(-1.2, 1.2), wz + rng.randf_range(-1.2, 1.2))
+		var s := rng.randf_range(0.8, 1.3)
+		_stamp(fb, "grass" + key, Flora.template("grass", rng.randi() % 3).grass, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), p), lit * Color(rng.randf_range(0.85, 1.05), 1.0, rng.randf_range(0.8, 1.0)))
+	if on_path or ground_blocked.has(c):
+		return
+	var r := rng.randf()
+	var p := _tpoint(wx + rng.randf_range(-0.6, 0.6), wz + rng.randf_range(-0.6, 0.6))
+	var rot := Basis(Vector3.UP, rng.randf() * TAU)
+	if r < 0.1 + dens * 0.25:
+		_stamp(fb, "fern" + key, Flora.template("fern", rng.randi() % 3).ferns, Transform3D(rot.scaled(Vector3.ONE * rng.randf_range(0.8, 1.3)), p), lit * 0.85)
+	elif r < 0.16 + dens * 0.4:
+		var t: Dictionary = Flora.template("bush", rng.randi() % 4)
+		var tf := Transform3D(rot.scaled(Vector3.ONE * rng.randf_range(0.8, 1.2)), p)
+		_stamp(fb, "leaves" + key, t.leaves, tf, lit * Color(0.9, 1.0, 0.85))
+		_stamp(fb, "leaves_far" + key, t.leaves, tf, lit * Color(0.9, 1.0, 0.85))
+		_stamp(fb, "bark" + key, t.bark, tf, lit * 0.8)
+	elif r < 0.175 + dens * 0.42:
+		# a fallen log or a stump (solid; enemies route round it)
+		var lg := rng.randf() < 0.6
+		var t: Dictionary = Flora.template("log" if lg else "stump", rng.randi() % (3 if lg else 2))
+		var tf := Transform3D(rot, p - Vector3(0, 0.08, 0))
+		_stamp(fb, "bark" + key, t.bark, tf, lit * 0.8)
+		_stamp(fb, "bark_far" + key, t.bark, tf, lit * 0.8)
+		var cs := CollisionShape3D.new()
+		if lg:
+			var bx := BoxShape3D.new()
+			bx.size = Vector3(float(t.h), float(t.r) * 1.7, float(t.r) * 1.9)
+			cs.shape = bx
+			cs.transform = Transform3D(rot, p + rot * Vector3(0, float(t.r) * 0.8, 0))
+		else:
+			var cy := CylinderShape3D.new()
+			cy.radius = float(t.r) * 1.1
+			cy.height = float(t.h) + 0.3
+			cs.shape = cy
+			cs.position = p + Vector3(0, float(t.h) * 0.5, 0)
+		body.add_child(cs)
+		ground_blocked[c] = true
 
 
 func _add_item(groups: Dictionary, key: String, item: Array) -> void:
@@ -391,6 +519,7 @@ func build(d: Dictionary = Levels.DEFS["ch1"]) -> void:
 	_bake_dyn()
 	_build_structures()
 	_build_woods()
+	_build_water()
 	_build_lamps()
 	_build_doors()
 	_build_nav()
@@ -665,7 +794,12 @@ func _build_mesh() -> void:
 						continue
 					var hgt := ceil_h(nx, nz)
 					var f := _face_geom(x, z, d)
-					_quad(key, f[0], f[1], Vector3(0, hgt, 0), f[2], 2, maxi(2, int(ceilf(hgt / 1.5))),
+					var fo: Vector3 = f[0]
+					if _sunk and is_terrain(nx, nz):
+						# (walls along carved ground reach down past the river bed)
+						fo.y -= 5.0
+						hgt += 5.0
+					_quad(key, fo, f[1], Vector3(0, hgt, 0), f[2], 2, maxi(2, int(ceilf(hgt / 1.5))),
 						Vector2(0, hgt / H_IN), Vector2(1, -hgt / H_IN), 0)
 				continue
 			var c := ch(x, z)
@@ -677,6 +811,13 @@ func _build_mesh() -> void:
 				fk = "exit"
 			fk = _floor_tex(x, z, fk)
 			if is_terrain(x, z):
+				if _sunk and fk == "grass":
+					# mud on the river bed and the banks below the waterline
+					var lo := INF
+					for k in 4:
+						lo = minf(lo, terrain_h((x + float(k % 2)) * CELL, (z + float(k / 2)) * CELL))
+					if lo < -0.3:
+						fk = "dirt"
 				_terrain_cell(x, z, fk)
 				continue
 			_quad(fk, o, Vector3(CELL, 0, 0), Vector3(0, 0, CELL), Vector3.UP, 2, 2, Vector2.ZERO, Vector2.ONE, 1)
@@ -728,8 +869,22 @@ func _build_collision() -> void:
 	body.collision_layer = G.L_WORLD
 	body.collision_mask = 0
 	add_child(body)
-	# floor slab
-	_box_shape(body, Vector3(w * CELL * 0.5, -0.5, h * CELL * 0.5), Vector3(w * CELL, 1.0, h * CELL))
+	# floor slab (with carved ground, only under the flat floors: the
+	# terrain's own collision covers the rest)
+	if not _sunk:
+		_box_shape(body, Vector3(w * CELL * 0.5, -0.5, h * CELL * 0.5), Vector3(w * CELL, 1.0, h * CELL))
+	else:
+		_box_shape(body, Vector3(w * CELL * 0.5, -10.5, h * CELL * 0.5), Vector3(w * CELL, 1.0, h * CELL))
+		for z in h:
+			var x := 0
+			while x < w:
+				if not is_terrain(x, z):
+					var x0 := x
+					while x < w and not is_terrain(x, z):
+						x += 1
+					_box_shape(body, Vector3((x0 + (x - x0) * 0.5) * CELL, -0.5, (z + 0.5) * CELL), Vector3((x - x0) * CELL, 1.0, CELL))
+				else:
+					x += 1
 	if _tfaces.size() > 0:
 		var tcs := CollisionShape3D.new()
 		var cps := ConcavePolygonShape3D.new()
@@ -747,7 +902,7 @@ func _build_collision() -> void:
 				while x < w and is_solid(x, z):
 					x += 1
 				var len_c := x - x0
-				_box_shape(body, Vector3((x0 + len_c * 0.5) * CELL, 14.0, (z + 0.5) * CELL), Vector3(len_c * CELL, 30.0, CELL))
+				_box_shape(body, Vector3((x0 + len_c * 0.5) * CELL, 9.5, (z + 0.5) * CELL), Vector3(len_c * CELL, 41.0, CELL))
 			else:
 				x += 1
 		# merged ceiling runs (so shots don't vanish through the roof)
@@ -1026,7 +1181,7 @@ func _build_nav() -> void:
 	for z in h:
 		for x in w:
 			var c := Vector2i(x, z)
-			if not is_solid(x, z) and not ground_blocked.has(c):
+			if not is_solid(x, z) and not ground_blocked.has(c) and not deep_water(c):
 				surf[0][c] = terrain_h((x + 0.5) * CELL, (z + 0.5) * CELL)
 	for k in structures.size():
 		var st: Dictionary = structures[k]
@@ -1364,9 +1519,11 @@ func _build_structures() -> void:
 		match st.t:
 			"block":
 				var hh := float(st.h)
-				_struct_box(body, ctr + Vector3(0, hh * 0.5, 0), Vector3(size.x, hh, size.z), tex, amb, lay, true)
+				var b0 := float(st.get("base", 0.0))   # (sunk into water or a pit)
+				_struct_box(body, ctr + Vector3(0, (hh + b0) * 0.5, 0), Vector3(size.x, hh - b0, size.z), tex, amb, lay, true)
 				# hazard band along the top edge
-				_struct_box(null, ctr + Vector3(0, hh - 0.06, 0), Vector3(size.x + 0.02, 0.12, size.z + 0.02), "hazard", amb, lay, false)
+				if st.get("band", true):
+						_struct_box(null, ctr + Vector3(0, hh - 0.06, 0), Vector3(size.x + 0.02, 0.12, size.z + 0.02), "hazard", amb, lay, false)
 			"platform":
 				var hh := float(st.h)
 				_struct_box(body, ctr + Vector3(0, hh - 0.1, 0), Vector3(size.x, 0.2, size.z), tex, amb, lay, true)
@@ -1381,7 +1538,8 @@ func _build_structures() -> void:
 						var pz := lerpf(z0 + 0.3, z1 - 0.3, float(iz) / (nz - 1))
 						if is_solid(int(px / CELL), int(pz / CELL)):
 							continue
-						_struct_box(body, Vector3(px, (hh - 0.2) * 0.5, pz), Vector3(0.22, hh - 0.2, 0.22), "gunmetal", amb, lay, true)
+						var b0 := float(st.get("base", 0.0))
+						_struct_box(body, Vector3(px, (hh - 0.2 + b0) * 0.5, pz), Vector3(0.22 if b0 == 0.0 else 0.4, hh - 0.2 - b0, 0.22 if b0 == 0.0 else 0.4), "gunmetal" if b0 == 0.0 else st.get("legs", "concrete"), amb, lay, true)
 				if st.get("rail", true):
 					_rails(body, st, amb, lay)
 			"ramp":

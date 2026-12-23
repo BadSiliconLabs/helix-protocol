@@ -25,9 +25,14 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [x] Tests: tests/harbor_play (whole chapter, side quests, tools), tests/ui_shots
 
 ## Next
-- [ ] Chapter 6 (upriver, the resistance base)
-- [ ] Water (the river, the cistern) as a real surface
+- [ ] Chapter 7 (the Spire)
 - [ ] Device play-test
+
+## Done (v3.6)
+- [x] Trees rebuilt: procedural branching trunks with root flare, leaf-card crowns with rounded normals and inner shadow, denser pines (folded boughs, no cone core), per-tree tint; undergrowth (grass, ferns, bushes, reeds, logs, stumps) (tests/tree_shots)
+- [x] Water: river carved into the terrain, basins, swimming / diving / wading, air and drowning, underwater fog, buoyancy and current for props and bodies, splashes, Oozes dissolve (tests/water_test)
+- [x] Chapter 6 "Upriver": the beached ferry, the riverside road, the flooded lock dive, the bridge post (power it or swim), the south bank, Kestrel Mill, Brandt, the assault and a second Hunter (tests/upriver_play)
+- [x] The Chapter 4 cistern is flooded (shallow water)
 
 ## Done (v3.5)
 - [x] Chapter 5 "The Surface": rail yard, street, park, checkpoint, dock; Okafor and Rook follow you; two ways through the checkpoint; a dock holdout; the ending on the ferry (tests/surface_play)

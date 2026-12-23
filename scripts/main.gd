@@ -94,9 +94,21 @@ func _setup_input() -> void:
 	_add_action("pause", [KEY_ESCAPE, KEY_P])
 
 
+var world_env: Environment
+
+
+## Under water: thick green murk instead of the usual haze.
+func set_underwater(on: bool) -> void:
+	if world_env == null:
+		return
+	world_env.fog_light_color = Color(0.05, 0.13, 0.11) if on else Color(0.13, 0.14, 0.15)
+	world_env.fog_density = 0.16 if on else 0.011
+
+
 func _setup_env() -> void:
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
+	world_env = env
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.05, 0.055, 0.06)
 	env.fog_enabled = true
@@ -378,6 +390,7 @@ func explode(pos: Vector3, radius: float, dmg: float) -> void:
 # ----------------------------------------------------------- game flow ----
 
 func start_game(level_id := "") -> void:
+	set_underwater(false)
 	if level_id != "":
 		current_level = level_id
 	G.god = false
@@ -454,6 +467,7 @@ func check_checkpoint(c: Vector2i) -> void:
 ## Bring the player back at the last checkpoint with the loadout they had
 ## there. The world (dead enemies, used pickups) stays as it is.
 func respawn() -> void:
+	set_underwater(false)
 	if checkpoint.is_empty() or world == null:
 		start_game()
 		return
@@ -537,7 +551,7 @@ func _notification(what: int) -> void:
 		elif state == "menu" and opt_layer.visible:
 			_close_options()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		if state == "play" and not get_tree().paused:
+		if state == "play" and not get_tree().paused and not G.no_autopause:
 			toggle_pause()
 
 
@@ -683,7 +697,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.5", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.6", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()

@@ -325,7 +325,19 @@ func _physics_process(dt: float) -> void:
 	exposed_t = maxf(0.0, exposed_t - dt)
 	under_fire_t = maxf(0.0, under_fire_t - dt)
 	attack_cd -= dt
-	if exposed_t <= 0.0:
+	var wt: Water = G.level.water_at(global_position)
+	var soak := (wt.y - global_position.y) if wt != null else 0.0
+	if soak > 0.55:
+		# it dissolves in open water: the jelly thins out and the brain shows
+		body_hp -= dt * 32.0
+		if randf() < dt * 8.0:
+			G.fx.spawn("goo", global_position + Vector3(randf_range(-radius, radius), soak, randf_range(-radius, radius)), Vector3(0, 0.6, 0), 0.6, 0.12, 0.0, 1.2)
+		if body_hp <= 0.0:
+			body_hp = 0.0
+			if exposed_t <= 0.0:
+				exposed_t = 2.5
+				G.sfx.play("splat", global_position, -2.0, 0.2)
+	elif exposed_t <= 0.0:
 		body_hp = minf(body_max, body_hp + dt * 14.0 * bs)
 	var move := Vector3.ZERO
 	if G.alive_player() and not G.ai_off:
@@ -336,7 +348,7 @@ func _physics_process(dt: float) -> void:
 		move = _think(dt)
 	_swallow_tick(dt)
 	_dye_tick(dt)
-	var spd := speed * (0.5 if exposed_t > 0.0 else 1.0) * (0.0 if pod_t > 0.0 else 1.0) * (0.55 if dye_t > 0.0 else 1.0)
+	var spd := speed * (0.5 if exposed_t > 0.0 else 1.0) * (0.0 if pod_t > 0.0 else 1.0) * (0.55 if dye_t > 0.0 else 1.0) * (0.6 if soak > 0.55 else 1.0)
 	var hv := move.normalized() * spd if move.length() > 0.01 else Vector3.ZERO
 	velocity.x = lerpf(velocity.x, hv.x, minf(1.0, dt * 3.0))
 	velocity.z = lerpf(velocity.z, hv.z, minf(1.0, dt * 3.0))

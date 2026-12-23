@@ -576,7 +576,7 @@ static func mat(tname: String) -> ShaderMaterial:
 	m.set_shader_parameter("amb", Color.WHITE)
 	m.set_shader_parameter("vshade", 0.0)
 	m.set_shader_parameter("rough", 0.55 if tname in ["tile", "floor", "metal"] else 0.85)
-	m.set_shader_parameter("spec", 0.4 if tname in ["tile", "floor", "metal"] else 0.2)
+	m.set_shader_parameter("spec", 0.4 if tname in ["tile", "floor", "metal"] else (0.04 if tname in ["grass", "dirt", "forest", "bark", "rock"] else 0.2))
 	_mats[tname] = m
 	return m
 
@@ -760,15 +760,21 @@ shader_type spatial;
 render_mode ambient_light_disabled, cull_disabled;
 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform float gain = 1.0;
+uniform float tip_only = 0.0;
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float sway = sin(TIME * 1.4 + w.x * 0.37 + w.z * 0.29) + 0.5 * sin(TIME * 2.3 + w.y * 0.8);
+	sway *= mix(1.0, (1.0 - UV.y) * 1.6, tip_only);
 	VERTEX += vec3(sway * 0.05, sway * 0.02, sway * 0.04);
 }
 void fragment() {
 	vec4 c = texture(tex, UV);
 	if (c.a < 0.5) {
 		discard;
+	}
+	// two-sided cards keep the crown's rounded normals on both faces
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL;
 	}
 	vec3 a = c.rgb * gain;
 	ALBEDO = a * 0.55;
@@ -786,8 +792,10 @@ static func leaf_mat(tex_name := "leaves") -> ShaderMaterial:
 		sh.code = LEAF_SHADER
 		var m := ShaderMaterial.new()
 		m.shader = sh
-		m.set_shader_parameter("tex", load("res://textures/hd/%s_c.png" % tex_name))
-		m.set_shader_parameter("gain", 1.25 if tex_name == "leaves" else 1.5)
+		var ext := "jpg" if ResourceLoader.exists("res://textures/hd/%s_c.jpg" % tex_name) else "png"
+		m.set_shader_parameter("tex", load("res://textures/hd/%s_c.%s" % [tex_name, ext]))
+		m.set_shader_parameter("gain", {"leaves": 1.25, "grassblades": 1.35}.get(tex_name, 1.5))
+		m.set_shader_parameter("tip_only", 1.0 if tex_name == "grassblades" else 0.0)
 		_leaf_mats[tex_name] = m
 	return _leaf_mats[tex_name]
 

@@ -22,6 +22,8 @@ var enemies: Array = []
 var kills := 0
 var touch_mode := false
 # sandbox cheats
+## tests: keep running when the window loses focus
+var no_autopause := false
 var god := false
 ## spectator levels: you watch (ghost mode), monsters and soldiers fight everywhere
 var spectator := false

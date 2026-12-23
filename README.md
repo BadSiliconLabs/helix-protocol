@@ -85,6 +85,17 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.6:** **Chapter 6: Upriver**: the ferry is holed and beached below a Warden bridge post.
+  Follow the river on foot with Okafor and Rook: a ruined riverside road, a **flooded lock** you
+  dive into for a power cell, a bridge post whose gate it powers (or swim the river instead), the
+  ooze-infested south bank and **Kestrel Mill**, the resistance base, where you meet Brandt and
+  hold the yard against an assault and a second Hunter. **Real water**: a carved river with a
+  current, swimming (look to steer, jump up, crouch to dive, bob up to breathe), wading slows
+  you, an air gauge and drowning, underwater murk, splashes (bodies, bullets, footsteps).
+  Wood and bodies float, metal sinks, the current carries them. **Oozes dissolve in open
+  water**, baring the brain. The Chapter 4 cistern is now flooded. **New trees**: grown
+  branching trunks with root flare, crowns shaded as one soft volume, denser pines with folded
+  boughs; undergrowth of grass, ferns, bushes, reeds, fallen logs and stumps.
 - **v3.5:** **Chapter 5: The Surface**: out of the lift into a ruined city at dusk with Dr. Okafor
   and Rook following you: a rail yard, a dead street, an overgrown park full of Oozes, a Warden
   checkpoint (cut the welded gate with the workshop's cutter, or blow the cracked wall with the
@@ -234,6 +245,7 @@ Pick a level from **PLAY** on the main menu:
 - **Chapter 3: The Containment Ring**: one arena per enemy type (see v2.8 above).
 - **Chapter 4: Harbor**: the story chapter (see v3.0 above).
 - **Chapter 5: The Surface**: the city above, the Hunter, the ferry (see v3.5 above).
+- **Chapter 6: Upriver**: the river, the flooded lock, Kestrel Mill (see v3.6 above).
 - **Arena: Spectator Battle**: you start in ghost mode (fly, unseen); soldiers dig in on the west
   side, monsters come out of the nest in the east, and reinforcements keep both sides going.
   The spawn menu works here too. Turn ghost mode off (F2 / pause menu) to join in.

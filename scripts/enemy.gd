@@ -1025,7 +1025,7 @@ func _physics_process(dt: float) -> void:
 			idle_t = randf_range(2.0, 5.0)
 			model.rotation.y += randf_range(-0.8, 0.8)
 		# hearing: humans investigate noises (G.main.noise alerts us directly)
-	var spd := speed * speed_mul * (0.35 if flinch > 0.0 else 1.0) * (0.55 if crouched else 1.0)
+	var spd := speed * speed_mul * (0.35 if flinch > 0.0 else 1.0) * (0.55 if crouched else 1.0) * _wade_mul()
 	if burst > 0 or fire_t < 0.0:
 		_burst_tick(dt)
 	var hv := move.normalized() * spd * minf(move.length(), 1.0) if move.length() > 0.01 else Vector3.ZERO
@@ -2875,3 +2875,11 @@ func _update_laser() -> void:
 		return
 	laser.global_transform = Transform3D(Basis.looking_at((end - a) / dist, Vector3.UP), (a + end) * 0.5)
 	laser.scale = Vector3(1, 1, dist)
+
+
+## Slower through water (hip-deep halves it).
+func _wade_mul() -> float:
+	var wt: Water = G.level.water_at(global_position) if G.level else null
+	if wt == null:
+		return 1.0
+	return lerpf(1.0, 0.5, clampf((wt.y - global_position.y - 0.2) / 0.8, 0.0, 1.0))

@@ -85,6 +85,14 @@ var want_switch := false
 # crouching (hold Ctrl): shorter capsule, lower eyes, slower
 const STAND_H := 1.8
 const CROUCH_H := 1.1
+# water: wading slows you, deep water means swimming; air runs out under it
+var swimming := false
+var wade_d := 0.0
+var under := false
+var air := 15.0
+const AIR_MAX := 15.0
+var drown_t := 0.0
+var in_water := false
 const EYE_STAND := 1.62
 const EYE_CROUCH := 0.95
 var body_shape: CollisionShape3D
@@ -614,9 +622,17 @@ func _physics_process(dt: float) -> void:
 		_ghost_fly(dt)
 		_after_move(dt, false)
 		return
+	var wt: Water = G.level.water_at(global_position) if G.level else null
+	_water_tick(wt, dt)
+	# (hysteresis: start swimming chest-deep, stop only once you can stand)
+	if wt != null and wt.y - global_position.y > (1.05 if swimming else 1.3):
+		_swim(wt, dt)
+		_after_move(dt, true)
+		return
+	swimming = false
 	var inp := (Input.get_vector("move_left", "move_right", "move_forward", "move_back") + touch_move).limit_length(1.0)
 	_update_crouch(dt)
-	var sprint := (Input.is_action_pressed("sprint") or touch_move.length() > 0.92) and not crouching
+	var sprint := (Input.is_action_pressed("sprint") or touch_move.length() > 0.92) and not crouching and wade_d < 0.7
 	sprinting = sprint
 	rotation.y = yaw
 	var wish := global_transform.basis * Vector3(inp.x, 0, inp.y)
@@ -625,6 +641,8 @@ func _physics_process(dt: float) -> void:
 	var tc := 1.0 / Engine.time_scale
 	var sprint_speed := 9.5 if has_mut("adrenal") else 7.0
 	var wish_speed := wish.length() * (sprint_speed if sprint else (2.3 if crouching else 4.6)) * tc
+	if wade_d > 0.3:
+		wish_speed *= lerpf(1.0, 0.55, clampf((wade_d - 0.3) / 0.9, 0.0, 1.0))
 	var jump_v := 7.6 if has_mut("high_jump") else 5.2
 	var wish_dir := wish.normalized() if wish.length() > 0.01 else Vector3.ZERO
 	var hv := Vector3(velocity.x, 0, velocity.z)
@@ -648,7 +666,11 @@ func _physics_process(dt: float) -> void:
 			step_acc += spd * dt
 			if step_acc > (2.6 if sprint else 2.2):
 				step_acc = 0.0
-				G.sfx.play("step", null, -9.0, 0.15)
+				if wade_d > 0.12:
+					G.sfx.play("wade", null, -8.0, 0.2)
+					G.fx.splash(Vector3(global_position.x, global_position.y + wade_d, global_position.z) + velocity.normalized() * 0.3, 0.25)
+				else:
+					G.sfx.play("step", null, -9.0, 0.15)
 	else:
 		was_air = true
 		hv = _accel(hv, wish_dir, minf(wish_speed, 1.4 * tc), 30.0, dt)
@@ -668,6 +690,75 @@ func _physics_process(dt: float) -> void:
 			(o as RigidBody3D).apply_central_impulse(-c.get_normal() * 1.6)
 
 	_after_move(dt, true)
+
+
+## Water bookkeeping: depth, splashes on the way in, air while under.
+func _water_tick(wt: Water, dt: float) -> void:
+	wade_d = (wt.y - global_position.y) if wt != null else 0.0
+	var now_in := wt != null and wade_d > 0.05
+	if now_in and not in_water and velocity.y < -3.0:
+		wt.splash(global_position, clampf(-velocity.y / 7.0, 0.6, 2.0))
+	in_water = now_in
+	var was_under := under
+	under = wt != null and cam.global_position.y < wt.y - 0.05
+	if under != was_under and G.main:
+		G.main.set_underwater(under)
+	if under:
+		air -= dt
+		if air <= 0.0:
+			drown_t -= dt
+			if drown_t <= 0.0:
+				drown_t = 1.0
+				take_damage(10.0, global_position + Vector3(0, 3, 0))
+	else:
+		if was_under and air < AIR_MAX * 0.55:
+			G.sfx.play("gasp", null, -4.0, 0.1)
+		air = minf(AIR_MAX, air + dt * 4.0)
+		drown_t = 0.0
+
+
+## Deep water: swim where you look, jump rises, crouch dives; with nothing
+## pressed you bob up to breathe. Jump against a bank to climb out.
+func _swim(wt: Water, dt: float) -> void:
+	swimming = true
+	sprinting = false
+	if crouching and _can_stand():
+		crouching = false
+		_set_height(STAND_H)
+	rotation.y = yaw
+	head.position.y = lerpf(head.position.y, EYE_STAND, minf(1.0, dt * 8.0))
+	var inp := (Input.get_vector("move_left", "move_right", "move_forward", "move_back") + touch_move).limit_length(1.0)
+	var wish := cam.global_transform.basis * Vector3(inp.x, 0, inp.y)
+	var up := Input.is_action_pressed("jump") or want_jump
+	var down := Input.is_action_pressed("crouch") or touch_crouch
+	want_jump = false
+	if up:
+		wish.y += 1.0
+	if down:
+		wish.y -= 1.0
+	var spd := 4.3 if Input.is_action_pressed("sprint") else 3.1
+	var target := wish.limit_length(1.0) * spd
+	# keep the head up unless diving on purpose
+	var eye_d := wt.y - (global_position.y + 1.42)
+	if not down and pitch > -0.35:
+		target.y = maxf(target.y, clampf(eye_d * 2.5, -1.0, 1.6))
+	if eye_d < -0.25 and not up:
+		target.y = minf(target.y, -0.6)
+	target += Vector3(wt.flow.x, 0, wt.flow.y) * 0.9
+	velocity = velocity.lerp(target, minf(1.0, dt * 3.0))
+	move_and_slide()
+	if up and is_on_wall() and eye_d < 0.6:
+		# haul out onto the bank
+		velocity.y = 6.2
+		G.sfx.play("wade", null, -4.0, 0.1)
+	swim_snd -= dt * inp.length()
+	if swim_snd <= 0.0:
+		swim_snd = 0.9
+		if not under:
+			G.sfx.play("wade", null, -10.0, 0.25)
+
+
+var swim_snd := 0.0
 
 
 func _after_move(dt: float, can_finish: bool) -> void:
@@ -897,6 +988,11 @@ func _fire(w: Dictionary, d: Dictionary) -> void:
 		var dir := (-b.z + b.x * cos(ang) * rr + b.y * sin(ang) * rr).normalized()
 		var q := PhysicsRayQueryParameters3D.create(o, o + dir * 150.0, G.L_WORLD | G.L_ENEMY | G.L_PROP | G.L_DEBRIS)
 		var r := space.intersect_ray(q)
+		var wx = G.level.water_cross(o, r.position if not r.is_empty() else o + dir * 150.0)
+		if wx != null:
+			G.fx.splash(wx, 0.35)
+			if i == 0:
+				G.sfx.play("wade", wx, -8.0, 0.3)
 		if r.is_empty():
 			continue
 		var col = r.collider

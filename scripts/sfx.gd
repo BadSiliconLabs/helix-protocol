@@ -335,6 +335,34 @@ func _drip() -> PackedFloat32Array:
 	return out
 
 
+## Water: a hollow plunge, then bubbling and droplets.
+func _splash(dur: float, body: float) -> PackedFloat32Array:
+	var out := _buf(dur)
+	var y := 0.0
+	var y2 := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		var w := randf() * 2.0 - 1.0
+		y += 0.08 * (w - y)
+		y2 += 0.5 * (w - y2)
+		var plunge := sin(TAU * (180.0 - t * 140.0) * t) * exp(-t * 14.0) * body
+		var drops := 0.0
+		if hsh_t(i / 300) > 0.82:
+			drops = sin(TAU * (900.0 + hsh_t(i / 300 + 9) * 1400.0) * t) * 0.25
+		out[i] = (y * 2.4 * exp(-t * 5.0) + y2 * 0.35 * exp(-t * 9.0) + plunge + drops * exp(-t * 4.0)) * 0.8
+	return out
+
+
+func _gasp() -> PackedFloat32Array:
+	var out := _buf(0.5)
+	var y := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		y += 0.25 * ((randf() * 2.0 - 1.0) - y)
+		out[i] = y * sin(PI * clampf(t / 0.45, 0.0, 1.0)) * 0.9
+	return out
+
+
 func hsh_t(i: int) -> float:
 	return TexGen.hsh(i, 7, 3)
 
@@ -449,6 +477,9 @@ func _gen() -> void:
 	streams["explode"] = _wav(_shot(1.5, 2600.0, 110.0, 42.0, 1.0, 3.0, 1.0))
 	streams["impact"] = _wav(_shot(0.05, 9000.0, 3000.0, 900.0, 0.2, 60.0, 0.35))
 	streams["step"] = _wav(_shot(0.08, 900.0, 300.0, 75.0, 0.4, 42.0, 0.45))
+	streams["splash"] = _wav(_splash(0.9, 0.6))
+	streams["wade"] = _wav(_splash(0.3, 0.2))
+	streams["gasp"] = _wav(_gasp())
 	streams["swipe"] = _wav(_shot(0.22, 1500.0, 4500.0, 0.0, 0.0, 9.0, 0.45))
 	streams["break"] = _wav(_crunch())
 	streams["reload"] = _wav(_clicks([0.0, 0.35, 0.85], 0.8))
