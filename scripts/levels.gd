@@ -426,7 +426,7 @@ const DEFS := {
 		"start_yaw": -PI * 0.5,
 		"sandbox": false,
 		# floor levels: raised terraces and sunken pits, joined by stairs
-		"heights": [[22, 36, 28, 41, 1.2], [74, 2, 94, 11, 3.0, "rock"]],
+		"heights": [[22, 36, 28, 41, 1.2], [74, 2, 94, 11, 3.0, "smooth"]],
 		"map": [
 			"                                                                                                ",
 			"               MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
@@ -506,7 +506,6 @@ const DEFS := {
 			{"t": "ramp", "r": [29, 37, 30, 38], "up": "w", "h0": 0.0, "h1": 1.2, "steps": true, "tex": "concrete"},
 			{"t": "ramp", "r": [24, 42, 26, 43], "up": "n", "h0": 0.0, "h1": 1.2, "steps": true, "tex": "concrete"},
 
-			{"t": "ramp", "r": [70, 8, 73, 9], "up": "e", "h0": 0.0, "h1": 3.0, "tex": "planks"},
 			# pump station: catwalks, a ramp, pump housings, the power-cell cradle
 			{"t": "platform", "r": [16, 2, 46, 3], "h": 4.5, "tex": "grate"},
 			{"t": "platform", "r": [16, 4, 17, 17], "h": 4.5, "tex": "grate"},

@@ -92,6 +92,16 @@ var fbase := PackedFloat32Array()
 var _has_base := false
 ## cell index -> ledge face texture (from the area's optional 6th entry)
 var _ledge_tex := {}
+## areas given as "smooth" (6th entry): on open terrain they're hills or
+## hollows with gentle slopes instead of terraces with ledges
+var _smooth := PackedByteArray()
+var _smooth_rects: Array = []
+## the smooth hills' height, on the terrain lattice
+var _tb := PackedFloat32Array()
+
+
+func is_smooth(x: int, z: int) -> bool:
+	return not _smooth.is_empty() and in_bounds(x, z) and _smooth[z * w + x] == 1
 ## (_ao's floor reference for the faces being built)
 var _ao_base := 0.0
 
@@ -111,6 +121,8 @@ func base_at_p(p: Vector3) -> float:
 func _build_base() -> void:
 	fbase.resize(w * h)
 	fbase.fill(0.0)
+	_smooth.resize(w * h)
+	_smooth.fill(0)
 	for r in def.get("heights", []):
 		for z in range(int(r[1]), int(r[3]) + 1):
 			for x in range(int(r[0]), int(r[2]) + 1):
@@ -119,6 +131,9 @@ func _build_base() -> void:
 					_has_base = true
 					if r.size() > 5:
 						_ledge_tex[z * w + x] = str(r[5])
+					_smooth[z * w + x] = 1 if r.size() > 5 and str(r[5]) == "smooth" else 0
+		if r.size() > 5 and str(r[5]) == "smooth":
+			_smooth_rects.append(r)
 
 
 # ------------------------------------------------------------- terrain ----
@@ -174,7 +189,8 @@ func _build_terrain() -> void:
 			elif _has_base:
 				# flat beside a ledge, so the riser meets the ground cleanly
 				for d in DIRS8:
-					if absf(base_at(x + d.x, z + d.y) - base_at(x, z)) > 0.01 and not is_solid(x + d.x, z + d.y):
+					if absf(base_at(x + d.x, z + d.y) - base_at(x, z)) > 0.01 and not is_solid(x + d.x, z + d.y) \
+							and not _smooth_edge(x, z, x + d.x, z + d.y):
 						flats.append(Vector2(x + 0.5, z + 0.5))
 						break
 	for f in td.get("flat", []):
@@ -224,6 +240,26 @@ func _build_terrain() -> void:
 				var out := maxf(dx, dz)
 				hv = lerpf(-float(bs[4]), hv, smoothstep(-0.4, 0.2, out))
 			_th[j * nx + i] = hv
+	# smooth hills: full height over their area, easing out round it
+	_tb.resize(0)
+	if not _smooth_rects.is_empty():
+		_tb.resize(nx * nzc)
+		_tb.fill(0.0)
+		for j in nzc:
+			for i in nx:
+				var cx := _tr.position.x + float(i) / TSUB
+				var cz := _tr.position.y + float(j) / TSUB
+				var up := 0.0
+				var dn := 0.0
+				for sr in _smooth_rects:
+					var hh := float(sr[4])
+					var fall := maxf(3.0, absf(hh) * 1.5)
+					var dx := maxf(maxf(float(sr[0]) - cx, cx - float(sr[2]) - 1.0), 0.0)
+					var dz := maxf(maxf(float(sr[1]) - cz, cz - float(sr[3]) - 1.0), 0.0)
+					var v := hh * (1.0 - smoothstep(0.0, fall, Vector2(dx, dz).length()))
+					up = maxf(up, v)
+					dn = minf(dn, v)
+				_tb[j * nx + i] = up + dn
 	# units were placed before the ground existed: stand them on it
 	for lst in [spawns.enemies, spawns.pickups]:
 		for e in lst:
@@ -233,24 +269,32 @@ func _build_terrain() -> void:
 
 ## Ground height at a world point (the floor level outside the terrain).
 func terrain_h(wx: float, wz: float) -> float:
-	var b := base_at(int(floorf(wx / CELL)), int(floorf(wz / CELL)))
+	var cx := int(floorf(wx / CELL))
+	var cz := int(floorf(wz / CELL))
+	var b := base_at(cx, cz)
 	if _th.is_empty():
 		return b
+	# (smooth hills carry their height in the lattice, not per cell)
+	if is_smooth(cx, cz) and is_terrain(cx, cz):
+		b = 0.0
+	return _noise_h(wx, wz) + b
+
+
+## Bilinear sample of a terrain lattice (0 outside the terrain rect).
+func _lat(arr: PackedFloat32Array, wx: float, wz: float) -> float:
+	if arr.is_empty():
+		return 0.0
 	var fx := (wx / CELL - _tr.position.x) * TSUB
 	var fz := (wz / CELL - _tr.position.y) * TSUB
 	var nx := _tr.size.x * TSUB + 1
 	var nzc := _tr.size.y * TSUB + 1
 	if fx < 0.0 or fz < 0.0 or fx > nx - 1 or fz > nzc - 1:
-		return b
+		return 0.0
 	var i := mini(int(fx), nx - 2)
 	var j := mini(int(fz), nzc - 2)
 	var u := fx - i
 	var v := fz - j
-	var a := _th[j * nx + i]
-	var bb := _th[j * nx + i + 1]
-	var c := _th[(j + 1) * nx + i]
-	var d := _th[(j + 1) * nx + i + 1]
-	return lerpf(lerpf(a, bb, u), lerpf(c, d, u), v) + b
+	return lerpf(lerpf(arr[j * nx + i], arr[j * nx + i + 1], u), lerpf(arr[(j + 1) * nx + i], arr[(j + 1) * nx + i + 1], u), v)
 
 
 func is_terrain(x: int, z: int) -> bool:
@@ -261,9 +305,10 @@ func _tpoint(wx: float, wz: float) -> Vector3:
 	return Vector3(wx, terrain_h(wx, wz), wz)
 
 
-## The terrain's own rise at a point (no floor level).
+## The terrain's own rise at a point: noise plus smooth hills (no stepped
+## floor level).
 func _noise_h(wx: float, wz: float) -> float:
-	return terrain_h(wx, wz) - base_at(int(floorf(wx / CELL)), int(floorf(wz / CELL)))
+	return _lat(_th, wx, wz) + _lat(_tb, wx, wz)
 
 
 func _tnormal(wx: float, wz: float) -> Vector3:
@@ -553,7 +598,7 @@ func _terrain_cell(x: int, z: int, key: String) -> void:
 	var st := _st("%s|%d|%d|%d" % [key, x / CHUNK, z / CHUNK, layer_of_cell(x, z)])
 	var e := CELL / TSUB
 	# (this cell's own floor level, also on its far edges)
-	var fb := base_at(x, z)
+	var fb := 0.0 if is_smooth(x, z) else base_at(x, z)
 	# the cell's lattice: each point lit once, shared by the triangles round it
 	var pts: Array[Vector3] = []
 	var nrm: Array[Vector3] = []
@@ -1260,7 +1305,7 @@ func _ledges(x: int, z: int) -> void:
 		if not in_bounds(nx, nz) or is_solid(nx, nz):
 			continue
 		var nb := base_at(nx, nz)
-		if nb > fb - 0.01:
+		if nb > fb - 0.01 or _smooth_edge(x, z, nx, nz):
 			continue
 		var f := _face_geom(x, z, d)
 		var o: Vector3 = f[0]
@@ -1309,6 +1354,11 @@ func _roof_y(x: int, z: int) -> float:
 	if is_out(x, z):
 		return ceil_h(x, z)
 	return maxf(ceil_h(x, z), float(def.get("h_out", H_OUT)) + base_at(x, z))
+
+
+## Two open-terrain cells either side of a smooth hill's edge (no ledge).
+func _smooth_edge(x: int, z: int, nx: int, nz: int) -> bool:
+	return (is_smooth(x, z) or is_smooth(nx, nz)) and is_terrain(x, z) and is_terrain(nx, nz)
 
 
 func _box_shape(body: StaticBody3D, center: Vector3, size: Vector3) -> void:
@@ -1687,6 +1737,9 @@ func _build_nav() -> void:
 					continue
 				# (along a ramp or stairs the slope is smooth: steeper steps are fine)
 				var lim := 1.6 if layer > 0 and structures[layer - 1].t == "ramp" else 0.7
+				# (a hillside is a slope, not a step)
+				if layer == 0 and is_terrain(c.x, c.y) and is_terrain(n.x, n.y):
+					lim = 1.1
 				if absf(float(cells[c]) - float(cells[n])) > lim:
 					continue
 				var a := _nid(layer, c)

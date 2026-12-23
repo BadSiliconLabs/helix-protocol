@@ -29,6 +29,9 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.12.1)
+- [x] Smooth hills ("smooth" floor areas on terrain), mixed with terraces
+
 ## Done (v3.12)
 - [x] Open-world island (scripts/island.gd, scripts/roam_director.gd; tests/island_test, tests/island_shots)
 - [x] Floor levels ("heights"), ledges, stairs ("steps" ramps), nav over them (tests/heights_test, tests/heights_shots)

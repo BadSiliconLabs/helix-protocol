@@ -205,16 +205,15 @@ class _Gen:
 
 	## The northern plateau: lighthouse, radio hut, the evac pad.
 	func headland(x0: int, z0: int, x1: int, z1: int, hh: float) -> void:
-		heights.append([x0, z0, x1, z1, hh, "rock"])
+		# a green hill (no cliffs): walk up any side
+		heights.append([x0, z0, x1, z1, hh, "smooth"])
 		var mx := (x0 + x1) / 2
-		structures.append({"t": "ramp", "r": [mx - 1, z1 + 1, mx + 1, z1 + 4], "up": "n", "h0": 0.0, "h1": hh, "steps": true, "tex": "concrete"})
-		structures.append({"t": "ramp", "r": [x1 + 1, z0 + 3, x1 + 4, z0 + 4], "up": "w", "h0": 0.0, "h1": hh, "tex": "planks"})
 		# lighthouse: a tall tower with a gallery at the top and a lamp
 		var lx := x0 + 3
 		var lz := z0 + 2
 		structures.append({"t": "block", "r": [lx, lz, lx + 1, lz + 1], "h": 13.0, "tex": "brick", "band": false})
 		structures.append({"t": "platform", "r": [lx - 1, lz - 1, lx + 2, lz + 2], "h": 9.0, "tex": "grate"})
-		structures.append({"t": "ramp", "r": [lx + 3, lz - 1, lx + 3, lz + 11], "up": "n", "h0": 0.0, "h1": 9.0, "tex": "grate"})
+		structures.append({"t": "ramp", "r": [lx + 3, lz - 1, lx + 15, lz - 1], "up": "w", "h0": 0.0, "h1": 9.0, "tex": "grate"})
 		lamps.append([lx + 3, lz - 1, 12.8])
 		unit("marksman", lx - 1, lz + 2, 9.0)
 		unit("armor", lx + 2, lz - 1, 9.0)
@@ -232,7 +231,15 @@ class _Gen:
 		floors.append([x1 - 6, z1 - 4, x1 - 2, z1 - 1, "hazard"])
 		unit("shield", x1 - 6, z1 - 2)
 		unit("warden", x1 - 3, z1 - 5)
-		claim(x0, z0, x1 + 4, z1 + 4, 1)
+		claim(x0, z0, x1, z1, 5)
+
+	## A rolling hill: just ground (trees stay), nothing built on its slopes.
+	func hill(x0: int, z0: int, x1: int, z1: int, hh: float) -> void:
+		heights.append([x0, z0, x1, z1, hh, "smooth"])
+		var m := int(ceilf(maxf(3.0, hh * 1.5)))
+		for z in range(z0 - m, z1 + m + 1):
+			for x in range(x0 - m, x1 + m + 1):
+				used[Vector2i(x, z)] = true
 
 	## Broken walls in the woods, an ooze pit, things moving in the dark.
 	func ruins(cx: int, cz: int) -> void:
@@ -341,7 +348,22 @@ class _Gen:
 					break
 			if not placed:
 				push_warning("island: no room for " + str(s[0]))
+		# rolling hills between the landmarks
+		var hills := 0
+		for tries in 300:
+			if hills >= 4:
+				break
+			var sw := rng.randi_range(4, 9)
+			var sd := rng.randi_range(4, 8)
+			var hh := rng.randf_range(2.5, 5.5)
+			var m := int(ceilf(hh * 1.5))
+			var x := rng.randi_range(12, N - 22)
+			var z := rng.randi_range(12, N - 22)
+			if open_rect(x - m, z - m, x + sw + m, z + sd + m, 0.8):
+				hill(x, z, x + sw, z + sd, hh)
+				hills += 1
 		# hunters' cabins and camps in the woods
+
 		var cab := 0
 		for tries in 200:
 			if cab >= 5:

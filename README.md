@@ -85,6 +85,10 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.12.1: smooth hills.** A floor-level area marked `"smooth"` on open terrain becomes a hill
+  (or hollow) with gentle walkable slopes instead of a terrace with a cliff. Half and half now:
+  the island's north headland and some new rolling hills are smooth, the mesa stays a cliff;
+  Chapter 4's plateau is a hill, Chapter 5's rock hill stays a cliff; built-up terraces stay.
 - **v3.12: The Island, floor levels, less square maps.**
   - **Open world: The Island** (PLAY menu, after Chapter 7). No story: a big island to roam,
     generated from a seed into an ordinary level. A ragged coastline in a shallow sea (swim out
