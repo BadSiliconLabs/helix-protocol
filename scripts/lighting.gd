@@ -62,7 +62,7 @@ func setup(lvl: Level) -> void:
 		var e := {"panel": L.get("panel"), "col": col, "seed": rng.randf() * 100.0,
 			"flicker": false, "pulse": false, "light": null, "energy": 0.0}
 		var red := col.r > 0.9 and col.g < 0.4
-		if p.y > 2.0:
+		if p.y > 2.0 and not L.get("glow", false):
 			e.flicker = not red and rng.randf() < 0.14
 			e.pulse = red
 			if level.dynamic:

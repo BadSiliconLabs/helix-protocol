@@ -11,7 +11,7 @@ var span := true
 
 
 func setup(center: Vector3, span_x: bool, light: Color) -> void:
-	position = Vector3(center.x, 0.0, center.z)
+	position = center
 	collision_layer = G.L_WORLD
 	collision_mask = 0
 	var sz := Vector3(Level.CELL, Level.H_IN, 0.3) if span_x else Vector3(0.3, Level.H_IN, Level.CELL)

@@ -10,7 +10,15 @@ extends RefCounted
 ##   stations:    [cell, ...]  Helix Sequencers ("free_helix" makes them free + offer everything)
 ##   genes:       [cell, ...]  gene samples lying around
 
-const ORDER := ["ch1", "ch2", "ch3", "ch4", "ch5", "ch6", "ch7", "sandbox", "arena"]
+const ORDER := ["ch1", "ch2", "ch3", "ch4", "ch5", "ch6", "ch7", "island", "sandbox", "arena"]
+
+
+## A level's definition (the island is generated, the rest are written out).
+static func get_def(id: String) -> Dictionary:
+	if id == "island":
+		return Island.def()
+	return DEFS[id]
+
 
 const DEFS := {
 	"ch1": {
@@ -21,6 +29,9 @@ const DEFS := {
 		"objective": "OBJECTIVE: REACH THE EVAC LIFT",
 		"start_yaw": -PI * 0.5,
 		"sandbox": false,
+		# floor levels: raised terraces and sunken pits, joined by stairs
+		"heights": [[31, 1, 40, 11, 1.5, "concrete"], [41, 5, 46, 11, 1.5], [24, 17, 33, 26, -1.2]],
+		"tall": [[24, 17, 33, 26, 4.2]],
 		"map": [
 			"TTTTTTTTTTTTTTTTTTTT#####################MMMMMMM",
 			"T..L....T...+..L...T#,,,,,,,,,,,,,,,,,,,,MMMMMMM",
@@ -52,6 +63,13 @@ const DEFS := {
 			"T...a......T########....h......c..G.#MMMMMMMMMMM",
 			"T..........T########...L.......*L...#MMMMMMMMMMM",
 			"TTTTTTTTTTTT########################MMMMMMMMMMMM",
+		],
+		"structures": [
+			{"t": "ramp", "r": [29, 4, 30, 7], "up": "e", "h0": 0.0, "h1": 1.5, "steps": true, "tex": "concrete"},
+			{"t": "ramp", "r": [44, 12, 45, 14], "up": "n", "h0": 0.0, "h1": 1.5, "steps": true, "tex": "metal"},
+			{"t": "ramp", "r": [24, 21, 25, 23], "up": "w", "h0": 0.0, "h1": 1.2, "steps": true, "tex": "concrete"},
+			{"t": "ramp", "r": [29, 17, 30, 18], "up": "n", "h0": 0.0, "h1": 1.2, "steps": true, "tex": "concrete"},
+			{"t": "ramp", "r": [32, 20, 33, 21], "up": "e", "h0": 0.0, "h1": 1.2, "steps": true, "tex": "concrete"},
 		],
 		"clutter": [
 			[1, 1, 18, 10, [["desk", 6], ["chair", 7], ["cabinet", 4], ["cardboard", 4], ["can", 3]]],
@@ -89,6 +107,8 @@ const DEFS := {
 		"objective": "OBJECTIVE: REACH THE FREIGHT LIFT",
 		"start_yaw": 0.0,
 		"sandbox": false,
+		# floor levels: raised terraces and sunken pits, joined by stairs
+		"heights": [[38, 15, 46, 22, 2.0, "concrete"]],
 		"map": [
 			"RRRRRRRRRRRRRRRRRRRRR###########################",
 			"R....................#,,,,,,,,,,,,,,,,,,,,,,,,,#",
@@ -128,6 +148,8 @@ const DEFS := {
 		"tall": [[1, 1, 20, 13, 8.0], [1, 16, 20, 30, 7.0]],
 		"floors": [[1, 1, 20, 13, "concrete"], [1, 16, 20, 30, "planks"]],
 		"structures": [
+			{"t": "ramp", "r": [36, 15, 37, 17], "up": "e", "h0": 0.0, "h1": 2.0, "steps": true, "tex": "concrete"},
+			{"t": "ramp", "r": [42, 23, 44, 25], "up": "n", "h0": 0.0, "h1": 2.0, "steps": true, "tex": "concrete"},
 			# foundry hall: catwalks along the north and east walls, ramp up
 			{"t": "platform", "r": [2, 1, 19, 2], "h": 4.0, "tex": "grate"},
 			{"t": "platform", "r": [18, 3, 19, 12], "h": 4.0, "tex": "grate"},
@@ -189,6 +211,8 @@ const DEFS := {
 		"objective": "OBJECTIVE: REACH THE SPECIMEN LIFT",
 		"start_yaw": 0.0,
 		"sandbox": false,
+		# floor levels: raised terraces and sunken pits, joined by stairs
+		"heights": [[7, 24, 16, 32, -1.0]],
 		"map": [
 			"MMMMMMMMMMMMMMMMMMMMMMMRRRRRRRRRRRRBBBBBBBBBBBBB",
 			"M......................RRRRRRRRRRRRB...........B",
@@ -229,9 +253,11 @@ const DEFS := {
 		],
 		"h_out": 9.0,
 		# observation atrium (tall, sniper gallery), killhouse, crawlspace tunnels, feeding hall
-		"tall": [[1, 1, 22, 16, 9.0], [1, 19, 22, 34, 4.0], [24, 1, 34, 16, 2.6], [36, 1, 46, 16, 6.5]],
+		"tall": [[1, 1, 22, 16, 9.0], [1, 19, 22, 34, 4.0], [24, 1, 34, 16, 2.6], [36, 1, 46, 16, 6.5], [7, 24, 16, 32, 5.0]],
 		"floors": [[1, 1, 22, 16, "metal"], [1, 19, 22, 34, "tile"], [24, 1, 34, 16, "grate"], [36, 1, 46, 16, "concrete"]],
 		"structures": [
+			{"t": "ramp", "r": [8, 24, 9, 25], "up": "n", "h0": 0.0, "h1": 1.0, "steps": true, "tex": "concrete"},
+			{"t": "ramp", "r": [15, 31, 16, 32], "up": "s", "h0": 0.0, "h1": 1.0, "steps": true, "tex": "concrete"},
 			# ATRIUM - marksmen: gallery along the north wall, sniper tower, low cover on the floor
 			{"t": "platform", "r": [1, 1, 22, 3], "h": 4.5, "tex": "grate"},
 			{"t": "ramp", "r": [20, 4, 21, 10], "up": "n", "h0": 0.0, "h1": 4.5, "tex": "grate"},
@@ -399,6 +425,8 @@ const DEFS := {
 		"objective": "FIND THE SURVIVORS",
 		"start_yaw": -PI * 0.5,
 		"sandbox": false,
+		# floor levels: raised terraces and sunken pits, joined by stairs
+		"heights": [[22, 36, 28, 41, 1.2], [74, 2, 94, 11, 3.0, "rock"]],
 		"map": [
 			"                                                                                                ",
 			"               MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
@@ -469,12 +497,16 @@ const DEFS := {
 		],
 		"h_out": 8.0,
 		"tall": [[16, 2, 46, 18, 9.0], [47, 12, 47, 12, 9.0], [22, 36, 41, 50, 5.0], [30, 20, 32, 34, 2.8], [34, 26, 37, 30, 2.8],
-			[43, 36, 53, 41, 3.2], [43, 43, 47, 49, 4.5], [2, 30, 20, 50, 3.4], [2, 52, 20, 64, 3.6]],
+			[43, 36, 53, 41, 3.2], [43, 43, 47, 49, 4.5], [2, 30, 20, 50, 3.4], [2, 52, 20, 64, 3.6], [22, 36, 28, 41, 3.8]],
 		"floors": [[54, 3, 90, 5, "dirt"], [86, 5, 90, 30, "dirt"], [54, 30, 90, 33, "dirt"], [58, 11, 72, 24, "grass"],
 			[48, 2, 52, 34, "dirt"], [53, 2, 94, 34, "forest"], [16, 2, 46, 18, "metal"], [22, 36, 41, 50, "concrete"], [30, 20, 37, 34, "grate"],
 			[43, 36, 53, 41, "grate"], [43, 43, 47, 49, "metal"], [2, 30, 20, 50, "planks"], [3, 4, 14, 9, "metal"],
 			[2, 52, 20, 64, "tile"]],
 		"structures": [
+			{"t": "ramp", "r": [29, 37, 30, 38], "up": "w", "h0": 0.0, "h1": 1.2, "steps": true, "tex": "concrete"},
+			{"t": "ramp", "r": [24, 42, 26, 43], "up": "n", "h0": 0.0, "h1": 1.2, "steps": true, "tex": "concrete"},
+
+			{"t": "ramp", "r": [70, 8, 73, 9], "up": "e", "h0": 0.0, "h1": 3.0, "tex": "planks"},
 			# pump station: catwalks, a ramp, pump housings, the power-cell cradle
 			{"t": "platform", "r": [16, 2, 46, 3], "h": 4.5, "tex": "grate"},
 			{"t": "platform", "r": [16, 4, 17, 17], "h": 4.5, "tex": "grate"},
@@ -580,6 +612,8 @@ const DEFS := {
 		"objective": "REACH THE FERRY DOCK",
 		"start_yaw": -PI * 0.5,
 		"sandbox": false,
+		# floor levels: raised terraces and sunken pits, joined by stairs
+		"heights": [[9, 1, 30, 8, 2.5, "concrete"], [36, 47, 59, 57, 3.0, "rock"]],
 		"map": [
 			"#############################################################################               ",
 			"#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,#,,,,,,,,,,,,,,#               ",
@@ -652,6 +686,9 @@ const DEFS := {
 		"rocks": [[1, 27, 60, 58, 30]],
 		"paths": [[10, 27, 13, 58], [27, 27, 29, 40], [44, 27, 47, 58], [1, 48, 60, 50], [19, 39, 28, 47]],
 		"structures": [
+			{"t": "ramp", "r": [18, 9, 19, 10], "up": "n", "h0": 0.0, "h1": 2.5, "steps": true, "tex": "concrete"},
+			{"t": "ramp", "r": [28, 9, 30, 10], "up": "n", "h0": 0.0, "h1": 2.5, "steps": true, "tex": "concrete"},
+			{"t": "ramp", "r": [33, 50, 35, 52], "up": "e", "h0": 0.0, "h1": 3.0, "tex": "planks"},
 			# rail yard: freight wagons on the tracks, low cover by the lift house
 			{"t": "block", "r": [10, 5, 17, 6], "h": 2.6, "tex": "rust"},
 			{"t": "block", "r": [20, 5, 27, 6], "h": 2.6, "tex": "rust"},
@@ -732,6 +769,8 @@ const DEFS := {
 		"objective": "REACH KESTREL MILL",
 		"start_yaw": PI * 0.5,
 		"sandbox": false,
+		# floor levels: raised terraces and sunken pits, joined by stairs
+		"heights": [[74, 23, 98, 43, 2.4, "concrete"]],
 		"map": [
 			"##########################################################################                          ",
 			"#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,#                          ",
@@ -809,6 +848,7 @@ const DEFS := {
 		"rocks": [[1, 18, 72, 58, 26]],
 		"paths": [[4, 18, 12, 33], [10, 18, 12, 22], [26, 18, 28, 26], [42, 18, 44, 20], [49, 20, 53, 27], [61, 27, 61, 46], [61, 45, 72, 49]],
 		"structures": [
+			{"t": "ramp", "r": [78, 44, 80, 46], "up": "n", "h0": 0.0, "h1": 2.4, "steps": true, "tex": "concrete"},
 			# the ferry, run aground on the bank (its hull sits in the water)
 			{"t": "block", "r": [2, 35, 9, 36], "h": 1.4, "base": -1.8, "tex": "gunmetal", "band": false},
 			{"t": "block", "r": [3, 35, 5, 36], "h": 3.0, "tex": "planks"},
@@ -895,6 +935,8 @@ const DEFS := {
 		"objective": "SHUT DOWN THE HELIX CORE",
 		"start_yaw": -PI * 0.5,
 		"sandbox": false,
+		# floor levels: raised terraces and sunken pits, joined by stairs
+		"heights": [[21, 1, 55, 12, 2.0, "concrete"]],
 		"map": [
 			"#########################################################                                 ",
 			"#,,,,,,,,,,,,,,,,,,,#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,#                                 ",
@@ -968,6 +1010,9 @@ const DEFS := {
 		"water_sky": Color(0.4, 0.42, 0.48),
 		"rocks": [[1, 49, 56, 58, 6]],
 		"structures": [
+			{"t": "ramp", "r": [19, 8, 20, 10], "up": "e", "h0": 0.0, "h1": 2.0, "steps": true, "tex": "concrete"},
+			{"t": "ramp", "r": [30, 13, 32, 14], "up": "n", "h0": 0.0, "h1": 2.0, "steps": true, "tex": "concrete"},
+			{"t": "ramp", "r": [48, 13, 50, 14], "up": "n", "h0": 0.0, "h1": 2.0, "steps": true, "tex": "concrete"},
 			# the street: the resistance barricade
 			{"t": "block", "r": [16, 20, 16, 28], "h": 1.2, "tex": "planks"},
 			{"t": "block", "r": [15, 6, 17, 7], "h": 2.4, "tex": "rust"},

@@ -207,7 +207,7 @@ void fragment() {
 func _load_world(actors: bool, level_id := "ch1") -> void:
 	get_tree().paused = false
 	_end_slowmo()
-	level_def = Levels.DEFS[level_id]
+	level_def = Levels.get_def(level_id)
 	if world:
 		remove_child(world)
 		world.queue_free()
@@ -291,6 +291,8 @@ func _load_world(actors: bool, level_id := "ch1") -> void:
 		G.ghost = G.spectator
 		if G.spectator:
 			world.add_child(ArenaDirector.new())
+		if level_def.get("open_world", false):
+			world.add_child(RoamDirector.new())
 		if level_def.has("story"):
 			var st := Story.new()
 			world.add_child(st)
@@ -348,7 +350,7 @@ func _end_slowmo() -> void:
 func spawn_thing(kind: String, pos: Vector3, yaw := 0.0) -> void:
 	if world == null:
 		return
-	pos.y = 0.0
+	pos.y = G.level.terrain_h(pos.x, pos.z) if G.level else 0.0
 	match kind:
 		"warden", "husk", "brute", "crawler", "shield", "marksman", "hunter", "ooze", "ooze_spit", "ooze_armor":
 			var en: Enemy = Ooze.new() if kind.begins_with("ooze") else Enemy.new()
@@ -761,7 +763,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.11", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.12", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()
@@ -801,7 +803,7 @@ func _build_menu() -> void:
 	level_list.add_theme_constant_override("separation", 6)
 	level_scroll.add_child(level_list)
 	for id in Levels.ORDER:
-		var d: Dictionary = Levels.DEFS[id]
+		var d: Dictionary = Levels.get_def(id)
 		var b := Ui.make_button(d.menu_name, Ui.VIOLET if d.sandbox else Ui.TEAL, Ui.SM, 560)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.name = "level_" + id

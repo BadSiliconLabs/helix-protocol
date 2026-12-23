@@ -6,6 +6,7 @@ extends Node3D
 ##
 ## Legend:
 ##   # concrete wall   M metal wall   T tiled wall   C rock / cliff   (space) solid
+##   ~ invisible wall (the edge of an open world)
 ##   . indoor floor    , outdoor floor (open sky)    L floor + ceiling lamp
 ##   D door            X exit lift    P player start
 ##   w Warden (soldier)  h Husk (mutant)
@@ -67,7 +68,7 @@ func ch(x: int, z: int) -> String:
 
 
 func is_solid(x: int, z: int) -> bool:
-	return "#MTBRC ".contains(ch(x, z))
+	return "#MTBRC ~".contains(ch(x, z))
 
 
 func is_out(x: int, z: int) -> bool:
@@ -75,10 +76,49 @@ func is_out(x: int, z: int) -> bool:
 
 
 func cell_center(x: int, z: int) -> Vector3:
-	var p := Vector3((x + 0.5) * CELL, 0.0, (z + 0.5) * CELL)
+	var p := Vector3((x + 0.5) * CELL, base_at(x, z), (z + 0.5) * CELL)
 	if not _th.is_empty():
 		p.y = terrain_h(p.x, p.z)
 	return p
+
+
+# ---------------------------------------------------------- floor levels ----
+## Level "heights": [[x0, z0, x1, z1, y], ...] raise (or sink) the floor of
+## an area; later entries win. Ceilings, walls, doors, lamps, structures and
+## units in that area all stand on it. Where two areas of different height
+## meet, a riser (a ledge) closes the gap; "ramp" structures with
+## "steps": true make stairs between them.
+var fbase := PackedFloat32Array()
+var _has_base := false
+## cell index -> ledge face texture (from the area's optional 6th entry)
+var _ledge_tex := {}
+## (_ao's floor reference for the faces being built)
+var _ao_base := 0.0
+
+
+func base_at(x: int, z: int) -> float:
+	if fbase.is_empty() or not in_bounds(x, z):
+		return 0.0
+	return fbase[z * w + x]
+
+
+## Floor height at a world point (ignoring terrain noise).
+func base_at_p(p: Vector3) -> float:
+	var c := world_to_cell(p)
+	return base_at(c.x, c.y)
+
+
+func _build_base() -> void:
+	fbase.resize(w * h)
+	fbase.fill(0.0)
+	for r in def.get("heights", []):
+		for z in range(int(r[1]), int(r[3]) + 1):
+			for x in range(int(r[0]), int(r[2]) + 1):
+				if in_bounds(x, z):
+					fbase[z * w + x] = float(r[4])
+					_has_base = true
+					if r.size() > 5:
+						_ledge_tex[z * w + x] = str(r[5])
 
 
 # ------------------------------------------------------------- terrain ----
@@ -114,7 +154,7 @@ func _build_terrain() -> void:
 		return
 	river = td.get("river", {})
 	basins = td.get("basins", [])
-	_sunk = not river.is_empty() or not basins.is_empty()
+	_sunk = not river.is_empty() or not basins.is_empty() or td.has("island")
 	var r: Array = td.rect
 	_tr = Rect2i(int(r[0]), int(r[1]), int(r[2]) - int(r[0]) + 1, int(r[3]) - int(r[1]) + 1)
 	var nz := FastNoiseLite.new()
@@ -131,23 +171,45 @@ func _build_terrain() -> void:
 				flats.append(Vector2(x + 0.5, z + 0.5))
 			elif ground_blocked.has(Vector2i(x, z)) or decks.has(Vector2i(x, z)):
 				flats.append(Vector2(x + 0.5, z + 0.5))
+			elif _has_base:
+				# flat beside a ledge, so the riser meets the ground cleanly
+				for d in DIRS8:
+					if absf(base_at(x + d.x, z + d.y) - base_at(x, z)) > 0.01 and not is_solid(x + d.x, z + d.y):
+						flats.append(Vector2(x + 0.5, z + 0.5))
+						break
 	for f in td.get("flat", []):
 		flats.append(Vector2(float(f[0]) + 0.5, float(f[1]) + 0.5))
 	var nx := _tr.size.x * TSUB + 1
 	var nzc := _tr.size.y * TSUB + 1
 	_th.resize(nx * nzc)
+	# flattening round each flat spot (each touches only the lattice near it)
+	var fk := PackedFloat32Array()
+	fk.resize(nx * nzc)
+	fk.fill(1.0)
+	for f in flats:
+		var i0 := maxi(0, int(floorf((f.x - 3.2 - _tr.position.x) * TSUB)))
+		var i1 := mini(nx - 1, int(ceilf((f.x + 3.2 - _tr.position.x) * TSUB)))
+		var j0 := maxi(0, int(floorf((f.y - 3.2 - _tr.position.y) * TSUB)))
+		var j1 := mini(nzc - 1, int(ceilf((f.y + 3.2 - _tr.position.y) * TSUB)))
+		for j in range(j0, j1 + 1):
+			for i in range(i0, i1 + 1):
+				var fd := Vector2(_tr.position.x + float(i) / TSUB, _tr.position.y + float(j) / TSUB).distance_to(f)
+				if fd < 3.2:
+					fk[j * nx + i] *= smoothstep(0.9, 3.2, fd)
+	var isl: Dictionary = td.get("island", {})
 	for j in nzc:
 		for i in nx:
 			var cx := _tr.position.x + float(i) / TSUB
 			var cz := _tr.position.y + float(j) / TSUB
 			var bd := minf(minf(cx - _tr.position.x, _tr.end.x - cx), minf(cz - _tr.position.y, _tr.end.y - cz))
-			var k := smoothstep(0.6, 3.5, bd)
-			for f in flats:
-				var fd := Vector2(cx, cz).distance_to(f)
-				if fd < 3.2:
-					k *= smoothstep(0.9, 3.2, fd)
+			var k := smoothstep(0.6, 3.5, bd) * fk[j * nx + i]
 			var n := nz.get_noise_2d(cx * CELL, cz * CELL) * 0.5 + 0.5
 			var hv := maxf(0.0, n * amp * k)
+			if not isl.is_empty():
+				# hills inland, a beach, then the sea floor
+				var dn := Island.coast(cx, cz)
+				hv = lerpf(hv * (1.0 - smoothstep(0.7, 0.98, dn)), -float(isl.depth), smoothstep(0.9, 1.1, dn))
+
 			if not river.is_empty():
 				# the river bed: a smooth trough along the river's course
 				var rd := _river_dist(Vector2(cx, cz))
@@ -166,28 +228,29 @@ func _build_terrain() -> void:
 	for lst in [spawns.enemies, spawns.pickups]:
 		for e in lst:
 			var p: Vector3 = e[1]
-			e[1] = p + Vector3(0, terrain_h(p.x, p.z), 0)
+			e[1] = p + Vector3(0, terrain_h(p.x, p.z) - base_at_p(p), 0)
 
 
-## Ground height at a world point (0 outside the terrain).
+## Ground height at a world point (the floor level outside the terrain).
 func terrain_h(wx: float, wz: float) -> float:
+	var b := base_at(int(floorf(wx / CELL)), int(floorf(wz / CELL)))
 	if _th.is_empty():
-		return 0.0
+		return b
 	var fx := (wx / CELL - _tr.position.x) * TSUB
 	var fz := (wz / CELL - _tr.position.y) * TSUB
 	var nx := _tr.size.x * TSUB + 1
 	var nzc := _tr.size.y * TSUB + 1
 	if fx < 0.0 or fz < 0.0 or fx > nx - 1 or fz > nzc - 1:
-		return 0.0
+		return b
 	var i := mini(int(fx), nx - 2)
 	var j := mini(int(fz), nzc - 2)
 	var u := fx - i
 	var v := fz - j
 	var a := _th[j * nx + i]
-	var b := _th[j * nx + i + 1]
+	var bb := _th[j * nx + i + 1]
 	var c := _th[(j + 1) * nx + i]
 	var d := _th[(j + 1) * nx + i + 1]
-	return lerpf(lerpf(a, b, u), lerpf(c, d, u), v)
+	return lerpf(lerpf(a, bb, u), lerpf(c, d, u), v) + b
 
 
 func is_terrain(x: int, z: int) -> bool:
@@ -198,10 +261,15 @@ func _tpoint(wx: float, wz: float) -> Vector3:
 	return Vector3(wx, terrain_h(wx, wz), wz)
 
 
+## The terrain's own rise at a point (no floor level).
+func _noise_h(wx: float, wz: float) -> float:
+	return terrain_h(wx, wz) - base_at(int(floorf(wx / CELL)), int(floorf(wz / CELL)))
+
+
 func _tnormal(wx: float, wz: float) -> Vector3:
 	var e := CELL / TSUB
-	var hx := terrain_h(wx + e, wz) - terrain_h(wx - e, wz)
-	var hz := terrain_h(wx, wz + e) - terrain_h(wx, wz - e)
+	var hx := _noise_h(wx + e, wz) - _noise_h(wx - e, wz)
+	var hz := _noise_h(wx, wz + e) - _noise_h(wx, wz - e)
 	return Vector3(-hx, 2.0 * e, -hz).normalized()
 
 
@@ -484,16 +552,28 @@ var _tfaces := PackedVector3Array()
 func _terrain_cell(x: int, z: int, key: String) -> void:
 	var st := _st("%s|%d|%d|%d" % [key, x / CHUNK, z / CHUNK, layer_of_cell(x, z)])
 	var e := CELL / TSUB
+	# (this cell's own floor level, also on its far edges)
+	var fb := base_at(x, z)
+	# the cell's lattice: each point lit once, shared by the triangles round it
+	var pts: Array[Vector3] = []
+	var nrm: Array[Vector3] = []
+	var cols: Array[Color] = []
+	for j in TSUB + 1:
+		for i in TSUB + 1:
+			var wx := x * CELL + i * e
+			var wz := z * CELL + j * e
+			var p := Vector3(wx, _noise_h(wx, wz) + fb, wz)
+			var n := _tnormal(wx, wz)
+			pts.append(p)
+			nrm.append(n)
+			cols.append(light_at(p, n, 1) * _ao(p, 1))
 	for j in TSUB:
 		for i in TSUB:
-			var x0 := x * CELL + i * e
-			var z0 := z * CELL + j * e
-			var q := [_tpoint(x0, z0), _tpoint(x0 + e, z0), _tpoint(x0 + e, z0 + e), _tpoint(x0, z0 + e)]
-			for idx in [0, 1, 2, 0, 2, 3]:
-				var p: Vector3 = q[idx]
-				var n := _tnormal(p.x, p.z)
-				st.set_color(light_at(p, n, 1) * _ao(p, 1))
-				st.set_normal(n)
+			var a := j * (TSUB + 1) + i
+			for idx in [a, a + 1, a + TSUB + 2, a, a + TSUB + 2, a + TSUB + 1]:
+				var p: Vector3 = pts[idx]
+				st.set_color(cols[idx])
+				st.set_normal(nrm[idx])
 				st.set_uv(Vector2(p.x, p.z) / CELL)
 				st.add_vertex(p)
 				_tfaces.append(p)
@@ -505,24 +585,58 @@ func world_to_cell(p: Vector3) -> Vector2i:
 
 # --------------------------------------------------------------- build ----
 
+## print how long each build step takes
+static var profile := false
+
+
 func build(d: Dictionary = Levels.DEFS["ch1"]) -> void:
 	def = d
 	dynamic = G.settings.get("light", "dynamic") != "classic"
+	var _t3 := Time.get_ticks_msec()
 	_parse()
+	if profile: print("_parse() %d ms" % (Time.get_ticks_msec() - _t3))
+	var _t6 := Time.get_ticks_msec()
 	_build_heights()
+	if profile: print("_build_heights() %d ms" % (Time.get_ticks_msec() - _t6))
+	var _t9 := Time.get_ticks_msec()
 	_parse_structures()
+	if profile: print("_parse_structures() %d ms" % (Time.get_ticks_msec() - _t9))
+	var _t12 := Time.get_ticks_msec()
 	_build_terrain()
+	if profile: print("_build_terrain() %d ms" % (Time.get_ticks_msec() - _t12))
+	var _t15 := Time.get_ticks_msec()
 	_build_rooms()
+	if profile: print("_build_rooms() %d ms" % (Time.get_ticks_msec() - _t15))
+	var _t18 := Time.get_ticks_msec()
 	_clutter()
+	if profile: print("_clutter() %d ms" % (Time.get_ticks_msec() - _t18))
+	var _t21 := Time.get_ticks_msec()
 	_build_mesh()
+	if profile: print("_build_mesh() %d ms" % (Time.get_ticks_msec() - _t21))
+	var _t24 := Time.get_ticks_msec()
 	_build_collision()
+	if profile: print("_build_collision() %d ms" % (Time.get_ticks_msec() - _t24))
+	var _t27 := Time.get_ticks_msec()
 	_bake_dyn()
+	if profile: print("_bake_dyn() %d ms" % (Time.get_ticks_msec() - _t27))
+	var _t30 := Time.get_ticks_msec()
 	_build_structures()
+	if profile: print("_build_structures() %d ms" % (Time.get_ticks_msec() - _t30))
+	var _t33 := Time.get_ticks_msec()
 	_build_woods()
+	if profile: print("_build_woods() %d ms" % (Time.get_ticks_msec() - _t33))
+	var _t36 := Time.get_ticks_msec()
 	_build_water()
+	if profile: print("_build_water() %d ms" % (Time.get_ticks_msec() - _t36))
+	var _t39 := Time.get_ticks_msec()
 	_build_lamps()
+	if profile: print("_build_lamps() %d ms" % (Time.get_ticks_msec() - _t39))
+	var _t42 := Time.get_ticks_msec()
 	_build_doors()
+	if profile: print("_build_doors() %d ms" % (Time.get_ticks_msec() - _t42))
+	var _t45 := Time.get_ticks_msec()
 	_build_nav()
+	if profile: print("_build_nav() %d ms" % (Time.get_ticks_msec() - _t45))
 	lighting = Lighting.new()
 	add_child(lighting)
 	lighting.setup(self)
@@ -540,6 +654,7 @@ func _parse() -> void:
 		grid.append(row)
 	outdoor.resize(w * h)
 	outdoor.fill(0)
+	_build_base()
 	for z in h:
 		for x in w:
 			if ch(x, z) == ",":
@@ -560,7 +675,8 @@ func _parse() -> void:
 				"L":
 					lights.append({"pos": Vector3(p.x, H_IN - 0.3, p.z), "col": _zone_color(x, z), "r": 13.5, "cell": Vector2i(x, z)})
 				"X":
-					lights.append({"pos": Vector3(p.x, 1.6, p.z), "col": Color(0.3, 0.9, 0.8), "r": 5.0})
+					lights.append({"pos": Vector3(p.x, p.y + 1.6, p.z), "col": Color(0.3, 0.9, 0.8), "r": 5.0, "glow": true})
+
 				"P":
 					spawns.player = p
 				"w":
@@ -672,7 +788,7 @@ func light_at(p: Vector3, n: Vector3, kind := -1) -> Color:
 	var q := p + n * 0.15
 	var c := world_to_cell(q)
 	var col := Color(0.15, 0.155, 0.17)
-	if is_out(c.x, c.y):
+	if _force_out or is_out(c.x, c.y):
 		var sky := 0.6 + 0.25 * maxf(n.y, 0.0)
 		var sun := maxf(0.0, n.dot(SUN.normalized())) * 0.3 * sun_k
 		if dynamic:
@@ -683,7 +799,7 @@ func light_at(p: Vector3, n: Vector3, kind := -1) -> Color:
 			if is_out(c.x + d.x, c.y + d.y):
 				col += Color(0.16, 0.17, 0.19)
 				break
-	for L in lights:
+	for L in _lights_near(c):
 		var lp: Vector3 = L.pos
 		var dv := lp - q
 		var d := dv.length()
@@ -702,11 +818,36 @@ func light_at(p: Vector3, n: Vector3, kind := -1) -> Color:
 	return Color(minf(col.r, 1.0), minf(col.g, 1.0), minf(col.b, 1.0))
 
 
+## (roofs are lit like open ground)
+var _force_out := false
+## lights that can reach each 4x4-cell block (light_at is called per vertex)
+var _lgrid := {}
+var _lgrid_n := -1
+
+
+func _lights_near(c: Vector2i) -> Array:
+	if _lgrid_n != lights.size():
+		_lgrid.clear()
+		_lgrid_n = lights.size()
+	var k := Vector2i(c.x >> 2, c.y >> 2)
+	if _lgrid.has(k):
+		return _lgrid[k]
+	var r0 := Rect2(Vector2(k.x * 4, k.y * 4) * CELL, Vector2(4, 4) * CELL)
+	var out: Array = []
+	for L in lights:
+		var lp: Vector3 = L.pos
+		var cp := Vector2(clampf(lp.x, r0.position.x, r0.end.x), clampf(lp.z, r0.position.y, r0.end.y))
+		if cp.distance_to(Vector2(lp.x, lp.z)) < float(L.r) + 0.5:
+			out.append(L)
+	_lgrid[k] = out
+	return out
+
+
 func _ao(p: Vector3, kind: int) -> float:
 	if kind == 0:
-		if p.y < 0.01:
+		if p.y - _ao_base < 0.01:
 			return 0.62
-		if p.y > 2.9:
+		if p.y - _ao_base > 2.9:
 			return 0.85
 		return 1.0
 	var s := 0
@@ -762,17 +903,21 @@ func _dress() -> void:
 			if c == "D" or is_terrain(x, z) or decks.has(Vector2i(x, z)) or ground_blocked.has(Vector2i(x, z)):
 				continue
 			var out := is_out(x, z)
-			var hgt := ceil_h(x, z)
+			var fb := base_at(x, z)
+			var hgt := ceil_h(x, z) - fb
+			_ao_base = fb
 			# inside corners: a 45-degree wall piece
 			for dx in [-1, 1]:
 				for dz in [-1, 1]:
 					if not (is_solid(x + dx, z) and is_solid(x, z + dz) and is_solid(x + dx, z + dz)):
 						continue
+					if ch(x + dx, z) == "~" or ch(x, z + dz) == "~" or ch(x + dx, z + dz) == "~":
+						continue
 					if ch(x - dx, z) == "D" or ch(x, z - dz) == "D":
 						continue
 					var wk := _wall_key(ch(x + dx, z))
 					var L := 2.4 if wk == "rock" else (1.7 if out else 1.0)
-					var P := Vector3((x + (1 if dx > 0 else 0)) * CELL, 0, (z + (1 if dz > 0 else 0)) * CELL)
+					var P := Vector3((x + (1 if dx > 0 else 0)) * CELL, fb, (z + (1 if dz > 0 else 0)) * CELL)
 					var A := P + Vector3(0, 0, -dz * L)
 					var B := P + Vector3(-dx * L, 0, 0)
 					var nn := Vector3(-dx, 0, -dz).normalized()
@@ -792,7 +937,7 @@ func _dress() -> void:
 				for d in DIRS:
 					var wx2: int = x + d.x
 					var wz2: int = z + d.y
-					if not is_solid(wx2, wz2) or _wall_key(ch(wx2, wz2)) == "rock":
+					if not is_solid(wx2, wz2) or _wall_key(ch(wx2, wz2)) == "rock" or ch(wx2, wz2) == "~":
 						continue
 					var al := Vector2i(absi(d.y), absi(d.x))
 					var ix := x * al.x + z * al.y
@@ -801,7 +946,7 @@ func _dress() -> void:
 					var f2 := _face_geom(wx2, wz2, -d)
 					var nn2: Vector3 = f2[2]
 					var sd: Vector3 = (f2[1] as Vector3).normalized()
-					var mid2: Vector3 = (f2[0] as Vector3) + (f2[1] as Vector3) * 0.5
+					var mid2: Vector3 = (f2[0] as Vector3) + (f2[1] as Vector3) * 0.5 + Vector3(0, fb, 0)
 					var bw := 0.45
 					var bd := 0.55
 					var bh := hgt * 0.8
@@ -825,7 +970,7 @@ func _dress() -> void:
 					continue
 				var wk := _wall_key(ch(wx, wz))
 				var f := _face_geom(wx, wz, -d)
-				var o: Vector3 = f[0]
+				var o: Vector3 = f[0] + Vector3(0, fb, 0)
 				var ua: Vector3 = f[1]
 				var nn: Vector3 = f[2]
 				# baseboard (dark trim) and cornice (pale)
@@ -855,8 +1000,10 @@ func _dress() -> void:
 				# a pipe run under the ceiling (industrial walls, now and then)
 				if wk in ["metal", "tile", "concrete", "rust"] and run_ok and idx % 5 == 0 and rng.randf() < 0.45:
 					pipes.append([o + ua * 0.5 + nn * 0.16 + Vector3(0, hgt - 0.42, 0), ua.normalized(), CELL * 3.0, layer_of_cell(x, z)])
+	_ao_base = 0.0
 	_beams()
 	if not pipes.is_empty():
+
 		_build_pipes(pipes)
 
 
@@ -1007,15 +1154,20 @@ func _build_mesh() -> void:
 	for z in h:
 		for x in w:
 			if is_solid(x, z):
+				if ch(x, z) == "~":
+					continue   # (the invisible edge of the world: out at sea)
 				var key := _wall_key(ch(x, z))
 				for d in DIRS:
 					var nx: int = x + d.x
 					var nz: int = z + d.y
 					if not in_bounds(nx, nz) or is_solid(nx, nz):
 						continue
-					var hgt := ceil_h(nx, nz)
+					var nb := base_at(nx, nz)
+					var hgt := ceil_h(nx, nz) - nb
 					var f := _face_geom(x, z, d)
 					var fo: Vector3 = f[0]
+					fo.y = nb
+					_ao_base = nb
 					if _sunk and is_terrain(nx, nz):
 						# (walls along carved ground reach down past the river bed)
 						fo.y -= 5.0
@@ -1029,9 +1181,14 @@ func _build_mesh() -> void:
 					else:
 						_quad(key, fo, f[1], Vector3(0, hgt, 0), f[2], 2, maxi(2, int(ceilf(hgt / 1.5))),
 							Vector2(0, hgt / H_IN), Vector2(1, -hgt / H_IN), 0)
+				_ao_base = 0.0
 				continue
 			var c := ch(x, z)
-			var o := Vector3(x * CELL, 0, z * CELL)
+			var fb := base_at(x, z)
+			var o := Vector3(x * CELL, fb, z * CELL)
+			_ao_base = fb
+			if _has_base:
+				_ledges(x, z)
 			var fk := "floor"
 			if is_out(x, z):
 				fk = "ground"
@@ -1039,6 +1196,7 @@ func _build_mesh() -> void:
 				fk = "exit"
 			fk = _floor_tex(x, z, fk)
 			if is_terrain(x, z):
+				_ao_base = 0.0
 				if _sunk and fk == "grass":
 					# mud on the river bed and the banks below the waterline
 					var lo := INF
@@ -1046,13 +1204,18 @@ func _build_mesh() -> void:
 						lo = minf(lo, terrain_h((x + float(k % 2)) * CELL, (z + float(k / 2)) * CELL))
 					if lo < -0.3:
 						fk = "dirt"
+					elif def.terrain.has("island") and lo < 0.6 and Island.coast(x + 0.5, z + 0.5) > 0.86:
+						fk = "dirt"   # (the beach)
+
 				_terrain_cell(x, z, fk)
 				continue
 			_quad(fk, o, Vector3(CELL, 0, 0), Vector3(0, 0, CELL), Vector3.UP, 2, 2, Vector2.ZERO, Vector2.ONE, 1)
 			if not is_out(x, z):
-				_quad("ceiling", o + Vector3(0, ceil_h(x, z), 0), Vector3(CELL, 0, 0), Vector3(0, 0, CELL), Vector3.DOWN, 2, 2, Vector2.ZERO, Vector2.ONE, 2)
+				_quad("ceiling", Vector3(o.x, ceil_h(x, z), o.z), Vector3(CELL, 0, 0), Vector3(0, 0, CELL), Vector3.DOWN, 2, 2, Vector2.ZERO, Vector2.ONE, 2)
+			_ao_base = 0.0
 			# lintel above doors that open onto the courtyard
-			if c == "D":
+			if c == "D" or (_has_base and not is_out(x, z)):
+
 				var lk := "concrete"
 				for d in DIRS:
 					if is_solid(x + d.x, z + d.y):
@@ -1067,6 +1230,8 @@ func _build_mesh() -> void:
 						lo.y = ceil_h(x, z)
 						var lh := nh - lo.y
 						_quad(lk, lo, f[1], Vector3(0, lh, 0), f[2], 2, maxi(2, int(ceilf(lh / 1.5))), Vector2(0, lh / H_IN), Vector2(1, -lh / H_IN), 0)
+	if def.get("roofs", false):
+		_roofs()
 	_dress()
 	for key in _sts.keys():
 		var st: SurfaceTool = _sts[key]
@@ -1078,10 +1243,72 @@ func _build_mesh() -> void:
 		mi.layers = int(parts[3])
 		# walls must block lamp light (shadows), or it bleeds into the next room
 		# only walls can block light; floors and ceilings never need to cast
-		var caster := dynamic and parts[0] not in ["floor", "ground", "exit", "ceiling"]
+		# (open ground doesn't either: it only shades itself, badly, under the sun)
+		var caster := dynamic and parts[0] not in ["floor", "ground", "exit", "ceiling", "grass", "dirt", "forest"]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if caster else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 	_sts.clear()
+
+
+## Where this cell's floor stands above a neighbour's: the ledge face down to
+## it, with a steel nosing along the edge.
+func _ledges(x: int, z: int) -> void:
+	var fb := base_at(x, z)
+	for d in DIRS:
+		var nx: int = x + d.x
+		var nz: int = z + d.y
+		if not in_bounds(nx, nz) or is_solid(nx, nz):
+			continue
+		var nb := base_at(nx, nz)
+		if nb > fb - 0.01:
+			continue
+		var f := _face_geom(x, z, d)
+		var o: Vector3 = f[0]
+		o.y = nb
+		if _sunk and is_terrain(nx, nz):
+			o.y -= 5.0
+		var rh := fb - o.y
+		var out := is_out(x, z) or is_out(nx, nz)
+		var key: String = _ledge_tex.get(z * w + x, def.get("riser", "concrete" if not out else "brick"))
+
+		_ao_base = nb
+		# (no rock displacement here: it would open cracks along the top edge)
+		_quad(key, o, f[1], Vector3(0, rh, 0), f[2], 2 if key != "rock" else 4, maxi(1, int(ceilf(rh / (1.5 if key != "rock" else 0.7)))),
+			Vector2(0, rh / H_IN), Vector2(1, -rh / H_IN), 0)
+
+		if key != "rock":
+			var nn: Vector3 = f[2]
+			_quad("hazard" if rh < 1.3 else "gunmetal", o + Vector3(0, rh - 0.1, 0) + nn * 0.02, f[1], Vector3(0, 0.1, 0), nn, 1, 1, Vector2.ZERO, Vector2(1, 0.08), 0)
+		_ao_base = fb
+
+
+## Seen from the hills, buildings need tops: a roof over every indoor cell at
+## the height of the outside walls, and a cap on every wall.
+func _roofs() -> void:
+	_force_out = true
+	for z in h:
+		for x in w:
+			var o := Vector3(x * CELL, 0, z * CELL)
+			if is_solid(x, z):
+				if ch(x, z) == "~":
+					continue
+				var top := -INF
+				for d in DIRS8:
+					var nx: int = x + d.x
+					var nz: int = z + d.y
+					if in_bounds(nx, nz) and not is_solid(nx, nz):
+						top = maxf(top, _roof_y(nx, nz))
+				if top > -INF:
+					_quad(_wall_key(ch(x, z)), o + Vector3(0, top, 0), Vector3(CELL, 0, 0), Vector3(0, 0, CELL), Vector3.UP, 1, 1, Vector2.ZERO, Vector2.ONE, 2)
+			elif not is_out(x, z):
+				_quad("rust", o + Vector3(0, _roof_y(x, z), 0), Vector3(CELL, 0, 0), Vector3(0, 0, CELL), Vector3.UP, 1, 1, Vector2.ZERO, Vector2.ONE, 2)
+	_force_out = false
+
+
+func _roof_y(x: int, z: int) -> float:
+	if is_out(x, z):
+		return ceil_h(x, z)
+	return maxf(ceil_h(x, z), float(def.get("h_out", H_OUT)) + base_at(x, z))
 
 
 func _box_shape(body: StaticBody3D, center: Vector3, size: Vector3) -> void:
@@ -1100,18 +1327,34 @@ func _build_collision() -> void:
 	add_child(body)
 	# floor slab (with carved ground, only under the flat floors: the
 	# terrain's own collision covers the rest)
-	if not _sunk:
+	if _has_base and not _sunk:
+		# per-row runs of the same floor level, each a slab from below the
+		# lowest ground up to its own floor (so ledges are solid)
+		for z in h:
+			var x := 0
+			while x < w:
+				var x0 := x
+				var b := base_at(x, z)
+				while x < w and absf(base_at(x, z) - b) < 0.001:
+					x += 1
+				var bot := minf(b, 0.0) - 1.0
+				_box_shape(body, Vector3((x0 + (x - x0) * 0.5) * CELL, (b + bot) * 0.5, (z + 0.5) * CELL), Vector3((x - x0) * CELL, b - bot, CELL))
+	elif not _sunk:
 		_box_shape(body, Vector3(w * CELL * 0.5, -0.5, h * CELL * 0.5), Vector3(w * CELL, 1.0, h * CELL))
 	else:
+
 		_box_shape(body, Vector3(w * CELL * 0.5, -10.5, h * CELL * 0.5), Vector3(w * CELL, 1.0, h * CELL))
 		for z in h:
 			var x := 0
 			while x < w:
 				if not is_terrain(x, z):
 					var x0 := x
-					while x < w and not is_terrain(x, z):
+					var b := base_at(x, z)
+					while x < w and not is_terrain(x, z) and absf(base_at(x, z) - b) < 0.001:
 						x += 1
-					_box_shape(body, Vector3((x0 + (x - x0) * 0.5) * CELL, -0.5, (z + 0.5) * CELL), Vector3((x - x0) * CELL, 1.0, CELL))
+					var bot := minf(b, 0.0) - 1.0
+					_box_shape(body, Vector3((x0 + (x - x0) * 0.5) * CELL, (b + bot) * 0.5, (z + 0.5) * CELL), Vector3((x - x0) * CELL, b - bot, CELL))
+
 				else:
 					x += 1
 	if _tfaces.size() > 0:
@@ -1121,7 +1364,13 @@ func _build_collision() -> void:
 		cps.backface_collision = true
 		cps.set_faces(_tfaces)
 		tcs.shape = cps
-		body.add_child(tcs)
+		# (a body of its own: Jolt can't index a big mesh inside a big compound)
+		var tbody := StaticBody3D.new()
+		tbody.collision_layer = G.L_WORLD
+		tbody.collision_mask = 0
+		add_child(tbody)
+		tbody.add_child(tcs)
+
 	for z in h:
 		# merged horizontal runs of walls
 		var x := 0
@@ -1373,7 +1622,12 @@ func update_flow(target: Vector3) -> void:
 			var nz: int = cur.y + d.y
 			if not in_bounds(nx, nz) or is_solid(nx, nz):
 				continue
+			# (a ledge: only where a ramp or stairs climb it)
+			if _has_base and absf(base_at(nx, nz) - base_at(cur.x, cur.y)) > 0.6 \
+					and not ground_blocked.has(Vector2i(nx, nz)) and not ground_blocked.has(cur):
+				continue
 			var i := nz * w + nx
+
 			if flow[i] > cd + 1:
 				flow[i] = cd + 1
 				q.append(Vector2i(nx, nz))
@@ -1395,7 +1649,8 @@ func _nid(layer: int, c: Vector2i) -> int:
 
 func _nav_add(layer: int, c: Vector2i, y: float) -> void:
 	var id := _nid(layer, c)
-	nav.add_point(id, cell_center(c.x, c.y) + Vector3(0, y, 0))
+	var cc := cell_center(c.x, c.y)
+	nav.add_point(id, Vector3(cc.x, y, cc.z))
 	if not nav_cells.has(c):
 		nav_cells[c] = []
 	nav_cells[c].append([id, y])
@@ -1430,7 +1685,9 @@ func _build_nav() -> void:
 					continue
 				if d.x != 0 and d.y != 0 and not (cells.has(Vector2i(c.x + d.x, c.y)) and cells.has(Vector2i(c.x, c.y + d.y))):
 					continue
-				if absf(float(cells[c]) - float(cells[n])) > 0.7:
+				# (along a ramp or stairs the slope is smooth: steeper steps are fine)
+				var lim := 1.6 if layer > 0 and structures[layer - 1].t == "ramp" else 0.7
+				if absf(float(cells[c]) - float(cells[n])) > lim:
 					continue
 				var a := _nid(layer, c)
 				var b := _nid(layer, n)
@@ -1458,7 +1715,13 @@ func _build_nav() -> void:
 				continue
 			for pa in nav_cells[c]:
 				for pb in nav_cells[n]:
-					if int(pa[0]) / (w * h) != int(pb[0]) / (w * h) and absf(float(pa[1]) - float(pb[1])) < 0.45:
+					var la := int(pa[0]) / (w * h)
+					var lb := int(pb[0]) / (w * h)
+					var lim := 0.45
+					if (la > 0 and structures[la - 1].t == "ramp") or (lb > 0 and structures[lb - 1].t == "ramp"):
+						lim = 0.85
+					if la != lb and absf(float(pa[1]) - float(pb[1])) < lim:
+
 						if not nav.are_points_connected(pa[0], pb[0]):
 							nav.connect_points(pa[0], pb[0])
 
@@ -1604,6 +1867,9 @@ func flow_dir(p: Vector3) -> Vector3:
 #   "structures": [{...}, ...]  platforms, blocks, ramps (see _parse_structures)
 #   "lamps": [[x, z, h], ...]   extra lamps at a given height (upper floors)
 #   "units": [[kind, x, z, h], ...] enemies / pickups standing on structures
+#   "heights": [[x0, z0, x1, z1, y(, ledge tex)], ...] floor levels (see base_at);
+#               structure, lamp and unit heights count from the floor they stand on
+#   "roofs": true   roofs over buildings and tops on walls (seen from hills)
 
 var hmap := PackedFloat32Array()
 var structures: Array = []
@@ -1618,15 +1884,16 @@ func _build_heights() -> void:
 	var hout: float = def.get("h_out", H_OUT)
 	for z in h:
 		for x in w:
-			hmap[z * w + x] = 0.0 if is_solid(x, z) else (hout if is_out(x, z) else H_IN)
+			hmap[z * w + x] = 0.0 if is_solid(x, z) else (hout if is_out(x, z) else H_IN) + base_at(x, z)
 	for t in def.get("tall", []):
 		for z in range(t[1], t[3] + 1):
 			for x in range(t[0], t[2] + 1):
 				if in_bounds(x, z) and not is_solid(x, z) and not is_out(x, z) and ch(x, z) != "D":
-					hmap[z * w + x] = float(t[4])
+					hmap[z * w + x] = float(t[4]) + base_at(x, z)
 
 
-## Ceiling height of a cell (outdoor: the height of the walls around it).
+## Ceiling height of a cell (outdoor: the height of the walls around it),
+## in world space (floor level included).
 func ceil_h(x: int, z: int) -> float:
 	if not in_bounds(x, z):
 		return 0.0
@@ -1672,6 +1939,12 @@ func _parse_structures() -> void:
 	for sd in def.get("structures", []):
 		var st: Dictionary = (sd as Dictionary).duplicate()
 		var r: Array = st.r
+		# heights are given from the floor the structure stands on
+		var fb := base_at(int(r[0]), int(r[1]))
+		for k in ["h", "h0", "h1", "base"]:
+			if st.has(k):
+				st[k] = float(st[k]) + fb
+		st.fb = fb
 		st.cells = []
 		for z in range(r[1], r[3] + 1):
 			for x in range(r[0], r[2] + 1):
@@ -1706,7 +1979,8 @@ func _parse_structures() -> void:
 		L.pos.y = y
 	for lp in def.get("lamps", []):
 		var p := cell_center(lp[0], lp[1])
-		lights.append({"pos": Vector3(p.x, float(lp[2]) - 0.3, p.z), "col": _zone_color(lp[0], lp[1]), "r": 13.5})
+		lights.append({"pos": Vector3(p.x, p.y + float(lp[2]) - 0.3, p.z), "col": _zone_color(lp[0], lp[1]), "r": 13.5})
+
 	for u in def.get("units", []):
 		var p := cell_center(u[1], u[2]) + Vector3(0, float(u[3]) + 0.05, 0)
 		if u[0] in ["warden", "husk", "brute", "crawler", "shield", "marksman", "hunter"] or str(u[0]).begins_with("ooze"):
@@ -1769,7 +2043,7 @@ func _build_structures() -> void:
 		match st.t:
 			"block":
 				var hh := float(st.h)
-				var b0 := float(st.get("base", 0.0))   # (sunk into water or a pit)
+				var b0 := float(st.get("base", st.fb))   # (sunk into water or a pit)
 				_struct_box(body, ctr + Vector3(0, (hh + b0) * 0.5, 0), Vector3(size.x, hh - b0, size.z), tex, amb, lay, true)
 				# hazard band along the top edge
 				if st.get("band", true):
@@ -1788,8 +2062,9 @@ func _build_structures() -> void:
 						var pz := lerpf(z0 + 0.3, z1 - 0.3, float(iz) / (nz - 1))
 						if is_solid(int(px / CELL), int(pz / CELL)):
 							continue
-						var b0 := float(st.get("base", 0.0))
-						_struct_box(body, Vector3(px, (hh - 0.2 + b0) * 0.5, pz), Vector3(0.22 if b0 == 0.0 else 0.4, hh - 0.2 - b0, 0.22 if b0 == 0.0 else 0.4), "gunmetal" if b0 == 0.0 else st.get("legs", "concrete"), amb, lay, true)
+						var b0 := float(st.get("base", st.fb))
+						var thin: bool = not st.has("base")
+						_struct_box(body, Vector3(px, (hh - 0.2 + b0) * 0.5, pz), Vector3(0.22 if thin else 0.4, hh - 0.2 - b0, 0.22 if thin else 0.4), "gunmetal" if thin else st.get("legs", "concrete"), amb, lay, true)
 				if st.get("rail", true):
 					_rails(body, st, amb, lay)
 			"ramp":
@@ -1815,7 +2090,29 @@ func _build_structures() -> void:
 				var bsize := Vector3(wid, 0.2, length) if along_z else Vector3(length, 0.2, wid)
 				# top surface flush with h0 at the bottom and h1 at the top
 				var centre := ctr + Vector3(0, (h0 + h1) * 0.5, 0) - bas * Vector3(0, 0.1, 0)
-				_struct_box(body, centre, bsize, tex, amb, lay, true, bas)
+				if st.get("steps", false):
+					# stairs: a smooth slope to walk on, solid steps to look at
+					var cs := CollisionShape3D.new()
+					var bsh := BoxShape3D.new()
+					bsh.size = bsize
+					cs.shape = bsh
+					cs.transform = Transform3D(bas, centre)
+					body.add_child(cs)
+					var u := {"n": Vector3(0, 0, -1), "s": Vector3(0, 0, 1), "e": Vector3(1, 0, 0), "w": Vector3(-1, 0, 0)}[st.up] as Vector3
+					var n_st := maxi(2, int(roundf(absf(rise) / 0.26)))
+					var start := ctr - u * run * 0.5
+					var bot := minf(h0, h1) - 0.02
+					for k in n_st:
+						var top := h0 + rise * float(k + 1) / n_st
+						var sc := start + u * run * (float(k) + 0.5) / n_st
+						var ssz := Vector3(wid, top - bot, run / n_st) if along_z else Vector3(run / n_st, top - bot, wid)
+						_struct_box(null, Vector3(sc.x, (top + bot) * 0.5, sc.z), ssz, tex, amb, lay, false)
+						# a steel nosing on each tread
+						var nsz := Vector3(wid, 0.04, 0.06) if along_z else Vector3(0.06, 0.04, wid)
+						_struct_box(null, Vector3(sc.x, top + 0.01, sc.z) - u * (run / n_st * 0.5 - 0.03), nsz, "hazard" if k == n_st - 1 else "gunmetal", amb, lay, false)
+				else:
+					_struct_box(body, centre, bsize, tex, amb, lay, true, bas)
+
 				# side rails
 				for sgn in [-1.0, 1.0]:
 					var side := Vector3(sgn * (wid * 0.5 - 0.05), 0.55, 0) if along_z else Vector3(0, 0.55, sgn * (wid * 0.5 - 0.05))

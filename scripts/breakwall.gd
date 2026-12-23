@@ -16,7 +16,7 @@ func setup(c: Vector2i, k: String, ident: String) -> void:
 	collision_layer = G.L_WORLD
 	collision_mask = 0
 	add_to_group("breakwalls")
-	var hgt: float = G.level.ceil_h(c.x, c.y)
+	var hgt: float = G.level.ceil_h(c.x, c.y) - position.y
 	var amb: Color = G.level.sample_light(position + Vector3(0, 1, 0)) * 1.1
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()

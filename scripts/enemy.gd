@@ -829,6 +829,14 @@ func move_to(p: Vector3) -> void:
 	nav_repath_t = 0.8
 	nav_path = G.level.find_path(global_position, p)
 	nav_i = 0
+	# the path starts at the centre of the cell we're in: if that's behind us
+	# (we're past it, heading for the next), don't turn back for it
+	if nav_path.size() >= 2:
+		var a := nav_path[0] - global_position
+		var b := nav_path[1] - nav_path[0]
+		if Vector2(a.x, a.z).dot(Vector2(b.x, b.z)) < 0.0:
+			nav_i = 1
+
 	nav_arrived = flat_dist(p) < 0.5
 	nav_failed = nav_path.is_empty() and not nav_arrived and flat_dist(p) > 2.0
 

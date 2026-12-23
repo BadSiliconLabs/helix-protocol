@@ -30,6 +30,11 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Device play-test
 
 ## Done (v3.12)
+- [x] Open-world island (scripts/island.gd, scripts/roam_director.gd; tests/island_test, tests/island_shots)
+- [x] Floor levels ("heights"), ledges, stairs ("steps" ramps), nav over them (tests/heights_test, tests/heights_shots)
+- [x] Elevation in every chapter
+- [x] Roofs and wall caps ("roofs"); invisible world edge ("~")
+- [x] Faster level build (terrain lattice lighting, local flats, light buckets); terrain collision in its own body (Jolt sub-shape limit)
 - [x] Map dressing (Level._dress): corner chamfers with collision, pilasters, baseboards, cornices, ceiling beams, pipe runs, outdoor buttresses
 - [x] Rock walls displaced by seamless 3D noise with recomputed normals
 - [x] Dead code removed (Ooze fuse / absorb)

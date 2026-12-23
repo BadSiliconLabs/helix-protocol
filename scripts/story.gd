@@ -372,7 +372,7 @@ func _collapse(a: Array) -> void:
 	var z1 := int(a[4])
 	for i in int(a[5]):
 		var c := Vector2i(randi_range(x0, x1), randi_range(z0, z1))
-		var p: Vector3 = G.level.cell_center(c.x, c.y) + Vector3(randf_range(-1, 1), G.level.ceil_h(c.x, c.y) - 0.6, randf_range(-1, 1))
+		var p: Vector3 = G.level.cell_center(c.x, c.y) * Vector3(1, 0, 1) + Vector3(randf_range(-1, 1), G.level.ceil_h(c.x, c.y) - 0.6, randf_range(-1, 1))
 		var pr := Prop.new()
 		G.main.world.add_child(pr)
 		pr.setup(["block", "block", "pipe", "crate"][randi() % 4], p)

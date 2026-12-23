@@ -15,6 +15,7 @@ class P:
 	var size := 0.1
 	var grav := 0.0
 	var grow := 0.0
+	var floor_y := 0.0
 
 
 var parts: Array = []
@@ -129,6 +130,9 @@ func spawn(kind: String, pos: Vector3, vel: Vector3, life: float, size: float, g
 	p.size = size
 	p.grav = grav
 	p.grow = grow
+	p.floor_y = 0.0
+	if grav != 0.0 and G.level and is_instance_valid(G.level):
+		p.floor_y = G.level.terrain_h(pos.x, pos.z)
 	p.mi.transparency = 0.0
 
 
@@ -442,7 +446,8 @@ func _process(dt: float) -> void:
 			continue
 		pp.vel.y -= pp.grav * dt
 		pp.mi.position += pp.vel * dt
-		if pp.mi.position.y < 0.03 and pp.vel.y < 0.0:
+		if pp.mi.position.y < pp.floor_y + 0.03 and pp.vel.y < 0.0:
+
 			pp.vel = Vector3(pp.vel.x * 0.3, 0.0, pp.vel.z * 0.3)
 		var k := pp.life / pp.max_life
 		var s := pp.size * (k if pp.grow == 0.0 else 1.0 + (1.0 - k) * pp.grow)

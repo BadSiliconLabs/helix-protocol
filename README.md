@@ -85,7 +85,27 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
-- **v3.12: less square maps.** Every map gets a dressing pass: inside corners are cut at 45
+- **v3.12: The Island, floor levels, less square maps.**
+  - **Open world: The Island** (PLAY menu, after Chapter 7). No story: a big island to roam,
+    generated from a seed into an ordinary level. A ragged coastline in a shallow sea (swim out
+    and you hit the edge of the world), rolling wooded hills, a cliff headland in the north with
+    a lighthouse, a radio hut and the evac pad (reach it to finish), a mesa with a camp on top, a
+    fishing village, a soldier compound with a container yard and a watchtower, overgrown ruins,
+    a sunken ooze pit, hunters' cabins, camps, lone towers and supply stashes, and a jetty at the
+    landing beach. Soldiers and monsters fight each other near you, and when it gets quiet a
+    patrol or a pack turns up somewhere out of sight (`scripts/roam_director.gd`).
+  - **Maps go up and down.** Level defs take `"heights"`: areas with their own floor level
+    (raised terraces, sunken pits). Ceilings, walls, doors, lamps, structures and units in an
+    area stand on it; ledges get a face and a nosing; `"ramp"` structures with `"steps": true`
+    are stairs (smooth to walk, stepped to look at). Every chapter got some: a raised courtyard
+    terrace and a sunken warehouse floor in Chapter 1, a terrace in the Foundry yard, a sunken
+    feeding pit in Chapter 3, a raised hall and a rocky plateau in Chapter 4, a concrete terrace
+    and a rock hill in Chapter 5, a raised compound in Chapter 6, a terrace round the tower in
+    Chapter 7. Enemies path over stairs and no longer turn back to the cell they just left.
+  - Buildings seen from above have roofs and wall tops (`"roofs"` in a level def). Level
+    building is faster (lattice-shared terrain light, flats spread only where they reach,
+    lights bucketed by area).
+  - Every map gets a dressing pass: inside corners are cut at 45
   degrees (wider outdoors, widest in the rock), long indoor walls get pilasters, rooms get
   baseboards, cornices and wall-to-wall ceiling beams, some industrial rooms get pipe runs under
   the ceiling, and outdoor walls get buttresses. Rock cliffs are no longer flat slabs: they are
@@ -310,6 +330,8 @@ Pick a level from **PLAY** on the main menu:
 - **Chapter 5: The Surface**: the city above, the Hunter, the ferry (see v3.5 above).
 - **Chapter 6: Upriver**: the river, the flooded lock, Kestrel Mill (see v3.6 above).
 - **Chapter 7: The Spire**: the plaza, the storm canal, the Helix Core (see v3.7 above).
+- **Open World: The Island**: no story; roam a big island, reach the evac pad when you want out
+  (see v3.12 above).
 - **Arena: Spectator Battle**: you start in ghost mode (fly, unseen); soldiers dig in on the west
   side, monsters come out of the nest in the east, and reinforcements keep both sides going.
   The spawn menu works here too. Turn ghost mode off (F2 / pause menu) to join in.
