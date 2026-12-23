@@ -6,7 +6,7 @@ extends Node
 const SOLDIER_GATES := [Vector2i(1, 8), Vector2i(1, 9), Vector2i(1, 18), Vector2i(1, 19), Vector2i(5, 1), Vector2i(5, 26)]
 const MONSTER_GATES := [Vector2i(38, 6), Vector2i(38, 7), Vector2i(38, 13), Vector2i(38, 14), Vector2i(38, 20), Vector2i(38, 21)]
 const SOLDIER_MIX := ["warden", "warden", "warden", "shield", "marksman"]
-const MONSTER_MIX := ["husk", "husk", "crawler", "crawler", "crawler", "brute"]
+const MONSTER_MIX := ["husk", "husk", "crawler", "crawler", "crawler", "brute", "ooze"]
 const MIN_SOLDIERS := 5
 const MIN_MONSTERS := 6
 
@@ -40,9 +40,10 @@ func _send(gates: Array, mix: Array, n: int, rally: Vector2i) -> void:
 	var g0: int = randi() % gates.size()
 	for i in n:
 		var c: Vector2i = gates[(g0 + i) % gates.size()]
-		var e := Enemy.new()
+		var k: String = mix[randi() % mix.size()]
+		var e: Enemy = Ooze.new() if k == "ooze" else Enemy.new()
 		G.main.world.add_child(e)
-		e.setup(mix[randi() % mix.size()], G.level.cell_center(c.x, c.y) + Vector3(randf_range(-0.6, 0.6), 0, randf_range(-0.6, 0.6)))
+		e.setup(k, G.level.cell_center(c.x, c.y) + Vector3(randf_range(-0.6, 0.6), 0, randf_range(-0.6, 0.6)))
 		e.alert()
 		e.disturbance = G.level.cell_center(rally.x, rally.y)
 

@@ -38,7 +38,7 @@ var inv_panel: Control = null
 var helix_panel: Control = null
 var helix_station = null
 
-const SPAWN_ITEMS := [["WARDEN", "warden"], ["HUSK", "husk"], ["BRUTE", "brute"], ["CRAWLER", "crawler"],
+const SPAWN_ITEMS := [["WARDEN", "warden"], ["HUSK", "husk"], ["BRUTE", "brute"], ["CRAWLER", "crawler"], ["OOZE", "ooze"],
 	["SHIELD TROOPER", "shield"], ["MARKSMAN", "marksman"], ["CRATE", "crate"], ["BARREL", "barrel"],
 	["SAWBLADE", "saw"], ["CARDBOARD", "cardboard"], ["CABINET", "cabinet"], ["DESK", "desk"],
 	["CHAIR", "chair"], ["PIPE", "pipe"], ["CINDER BLOCK", "block"], ["PAINT CAN", "can"],
@@ -576,7 +576,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 3.2", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 3.3", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)
@@ -739,6 +739,7 @@ func _page(accent: Color) -> Array:
 	frame.size = Vector2(_pw() + 48, vs.y - 28)
 	pg.add_child(frame)
 	_fit_page.call_deferred(frame)
+	inv_rect = Rect2()
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	frame.add_child(scroll)
@@ -748,6 +749,85 @@ func _page(accent: Color) -> Array:
 	vb.add_theme_constant_override("separation", 10)
 	scroll.add_child(vb)
 	return [pg, vb]
+
+
+var inv_rect := Rect2()
+
+
+func _wrap_all(n: Node, w: float) -> void:
+	for c in n.get_children():
+		if c is Label:
+			(c as Label).autowrap_mode = TextServer.AUTOWRAP_WORD
+			(c as Label).custom_minimum_size.x = minf((c as Label).custom_minimum_size.x, w)
+		elif c is Button:
+			(c as Button).custom_minimum_size.x = minf((c as Button).custom_minimum_size.x, w)
+			(c as Button).clip_text = true
+		_wrap_all(c, w)
+
+
+func _inv_w() -> float:
+	return inv_rect.size.x - 70.0 if inv_rect.size.x > 200.0 else _pw()
+
+
+## Semi-diegetic inventory: the page becomes the screen of the wrist
+## computer, which is raised into view; a CRT look (phosphor glow, scanlines).
+func _wristify(pg: Control, p: Player) -> void:
+	inv_rect = p.wrist_screen_rect(1.0)
+	var bg: Control = pg.get_child(0)
+	if bg is ColorRect:
+		(bg as ColorRect).color = Color(0, 0, 0, 0.3)
+	var frame: PanelContainer = pg.get_child(pg.get_child_count() - 1)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.02, 0.07, 0.04, 0.9)
+	sb.set_corner_radius_all(14)
+	sb.set_content_margin_all(18)
+	sb.shadow_color = Color(0.4, 1.0, 0.6, 0.18)
+	sb.shadow_size = 10
+	frame.add_theme_stylebox_override("panel", sb)
+	frame.set_meta("wrist", true)
+	var lines := Scanlines.new()
+	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pg.add_child(lines)
+	var follow := WristFollow.new()
+	follow.hud = self
+	follow.frame = frame
+	follow.lines = lines
+	follow.player = p
+	pg.add_child(follow)
+	p.wrist_k = 0.0
+
+
+class Scanlines extends Control:
+	func _draw() -> void:
+		for y in range(0, int(size.y), 3):
+			draw_line(Vector2(0, y), Vector2(size.x, y), Color(0, 0, 0, 0.16), 1.0)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.3, 1.0, 0.5, 0.03))
+
+
+## Runs while the game is paused: raises the armlet and keeps the page on its screen.
+class WristFollow extends Node:
+	var hud
+	var frame: Control
+	var lines: Control
+	var player: Player
+
+	func _ready() -> void:
+		process_mode = Node.PROCESS_MODE_ALWAYS
+
+	func _process(dt: float) -> void:
+		if not is_instance_valid(player):
+			return
+		player.wrist_k = minf(1.0, player.wrist_k + dt * 4.0)
+		player.wrist_pose(player.wrist_k)
+		var r: Rect2 = player.wrist_screen_rect(player.wrist_k)
+		var rr := r.grow(-4.0)
+		frame.position = rr.position
+		frame.size = rr.size
+		frame.modulate.a = clampf((player.wrist_k - 0.35) / 0.4, 0.0, 1.0)
+		lines.position = rr.position
+		lines.size = rr.size
+		lines.modulate.a = frame.modulate.a
+		lines.queue_redraw()
 
 
 ## Content width for overlay pages: capped so they don't sprawl on wide screens.
@@ -843,7 +923,7 @@ func _build_spawn_menu() -> void:
 	var cw := (vs.x - 80 - 24) / 5.0
 	for it in SPAWN_ITEMS:
 		var kind: String = it[1]
-		var acc := Ui.RED if kind in ["warden", "husk", "brute", "crawler", "shield", "marksman"] else (Ui.AMBER if kind in ["health", "armor", "ammo", "grenade"] else Ui.TEAL)
+		var acc := Ui.RED if kind in ["warden", "husk", "brute", "crawler", "shield", "marksman", "ooze"] else (Ui.AMBER if kind in ["health", "armor", "ammo", "grenade"] else Ui.TEAL)
 		var b := _card(it[0], ITEM_ICON.get(kind, "spawn"), acc, cw, 40, Ui.XS)
 		b.text = it[0]
 		b.pressed.connect(func(): spawn(kind))
@@ -900,6 +980,7 @@ func toggle_inventory() -> void:
 			touch.release_all()
 			touch.visible = false
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		painter.visible = false
 		_build_inventory()
 
 
@@ -907,6 +988,9 @@ func close_inventory() -> void:
 	if inventory_open():
 		inv_panel.queue_free()
 	inv_panel = null
+	painter.visible = true
+	if G.alive_player():
+		G.player.wrist_pose(0.0)
 	get_tree().paused = false
 	if touch:
 		touch.visible = true
@@ -922,14 +1006,16 @@ func _build_inventory() -> void:
 	var pv := _page(Ui.TEAL)
 	inv_panel = pv[0]
 	var vb: VBoxContainer = pv[1]
+	_wristify(pv[0], p)
 	vb.add_child(Ui.label("WEAPONS", Ui.MD, Ui.BONE))
 	var grid := GridContainer.new()
 	grid.name = "weapons"
-	grid.columns = 4
+	grid.columns = 2 if inv_rect.size.x > 200.0 else 4
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
 	vb.add_child(grid)
-	var cw := (_pw() - 30) / 4.0
+	var cols := 2 if inv_rect.size.x > 200.0 else 4
+	var cw := (_inv_w() - 30) / float(cols)
 	var lo := p.owned_weapons()
 	for i in 2:
 		var k: String = lo[i] if i < lo.size() else ""
@@ -944,10 +1030,13 @@ func _build_inventory() -> void:
 		grid.add_child(b)
 	if p.tether_owned():
 		vb.add_child(Ui.label("ORBIT   %d / %d" % [p.held_count(), p.orbit_cap], Ui.MD, Ui.VIOLET))
-		vb.add_child(Ui.label("GRAB TO ADD (E PULLS SMALL THINGS IN). WHEEL / ORBIT BUTTON CYCLES. FIRE LAUNCHES THE ONE IN FRONT.", Ui.XS, Ui.MUTED))
+		var hl := Ui.label("GRAB TO ADD (E PULLS SMALL THINGS IN). WHEEL / ORBIT BUTTON CYCLES. FIRE LAUNCHES THE ONE IN FRONT.", Ui.XS, Ui.MUTED)
+		hl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		hl.custom_minimum_size = Vector2(_inv_w(), 0)
+		vb.add_child(hl)
 		var og := GridContainer.new()
 		og.name = "orbit"
-		og.columns = 4
+		og.columns = 3 if inv_rect.size.x > 200.0 else 4
 		og.add_theme_constant_override("h_separation", 10)
 		og.add_theme_constant_override("v_separation", 10)
 		vb.add_child(og)
@@ -990,11 +1079,14 @@ func _build_inventory() -> void:
 		var tag := "[%s] " % d.button if d.active else ""
 		var ml := Ui.label("%s%s%s - %s" % [tag, d.name, (" x%d" % p.mutations[id]) if int(p.mutations[id]) > 1 else "", d.desc], Ui.XS, Ui.BONE)
 		ml.autowrap_mode = TextServer.AUTOWRAP_WORD
-		ml.custom_minimum_size = Vector2(_pw(), 0)
+		ml.custom_minimum_size = Vector2(_inv_w(), 0)
 		vb.add_child(ml)
 	var close := Ui.make_button("CLOSE", Ui.BONE, Ui.SM)
 	close.pressed.connect(close_inventory)
 	vb.add_child(close)
+	if inv_rect.size.x > 200.0:
+		# on the armlet: everything wraps to its screen, nothing pushes it wider
+		_wrap_all(vb, inv_rect.size.x - 70.0)
 
 
 # ------------------------------------------------------- helix sequencer ----

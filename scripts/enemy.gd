@@ -119,6 +119,13 @@ var acc := false
 var fall_t := 1.0
 var getup_t := 0.0
 var crawl_left := 0.0
+# a hard hit: stagger back for a moment
+var stagger_t := 0.0
+var stagger_dir := Vector3.ZERO
+# dying: a short crumple before the ragdoll takes over
+var dying_t := 0.0
+var die_dir := Vector3.ZERO
+var die_dmg := 0.0
 ## story levels: which scripted group this one belongs to
 var tag := ""
 ## walking into something and not moving: kick it aside / step around it
@@ -621,6 +628,9 @@ func _build_husk() -> void:
 		_rp(arm, "blob", Vector3(0.1, 0.09, 0.03), Vector3(0, -0.6, -0.05), wound, Vector3.ZERO, ab, "skin", 1.0, 41)
 		_rp(arm, "blob", Vector3(0.12, 0.1, 0.07), Vector3(0, -0.92, -0.01), skin, Vector3.ZERO, ab, "skin", 1.0, 43)
 		acc = true
+		if side == "r" and variant == "":
+			# one arm ends in a long bone blade
+			_rp(arm, "cyl", Vector3(0.05, 0.5, 0.03), Vector3(0.0, -1.18, -0.08), bone, Vector3(PI - 0.25, 0, 0), ab, "skin", 0.05)
 		for cx in [-0.04, -0.013, 0.013, 0.04]:
 			_rp(arm, "cyl", Vector3(0.024, 0.22, 0.024), Vector3(cx, -1.08, -0.05), bone, Vector3(-0.35 + PI, 0, 0), ab, "skin", 0.15)
 		acc = false
@@ -655,10 +665,15 @@ func _build_skin() -> void:
 	model.add_child(skin)
 	if kind == "warden":
 		var visor := Color(1.0, 0.3, 0.2) if variant == "marksman" else Color(0.35, 1.0, 0.85)
-		skin.setup(CharDefs.warden_spec(bs), drv, CharDefs.warden_atlas(Color(0.36, 0.41, 0.48), Color(0.3, 0.33, 0.3), visor), "fabric", 0.45)
+		skin.setup(CharDefs.warden_spec(bs), drv, CharDefs.warden_atlas(Color(0.36, 0.41, 0.48), Color(0.3, 0.33, 0.3), visor, randi() % 3), "fabric", 0.45)
 	else:
-		var skin_c := Color(0.86, 0.72, 0.66) if variant == "brute" else Color(0.92, 0.84, 0.76)
-		skin.setup(CharDefs.husk_spec(bs), drv, CharDefs.husk_atlas(skin_c, Color(0.5, 0.54, 0.48), randi() % 1000), "", 0.0)
+		match variant:
+			"brute":
+				skin.setup(CharDefs.brute_spec(bs), drv, CharDefs.brute_atlas(randi()), "", 0.0)
+			"crawler":
+				skin.setup(CharDefs.crawler_spec(bs), drv, CharDefs.crawler_atlas(randi()), "", 0.0)
+			_:
+				skin.setup(CharDefs.husk_spec(bs), drv, CharDefs.husk2_atlas(randi()), "", 0.0)
 	mats.append([skin.mat, Color.WHITE])
 
 
@@ -670,7 +685,7 @@ func _drv(parent: Node3D, pos: Vector3) -> Node3D:
 
 
 func _process(_dt: float) -> void:
-	if skin and alive:
+	if skin and (alive or dying_t > 0.0):
 		skin.sync()
 
 
@@ -908,6 +923,8 @@ func _physics_process(dt: float) -> void:
 		if hit_flash <= 0.0:
 			_relight()
 	if not alive:
+		if dying_t > 0.0:
+			_throe(dt)
 		return
 	time += dt
 	if not G.alive_player() or G.ai_off:
@@ -956,6 +973,9 @@ func _physics_process(dt: float) -> void:
 		_getup_pose(dt)
 		velocity = Vector3(0, velocity.y - 15.0 * dt, 0)
 		move_and_slide()
+		return
+	if stagger_t > 0.0:
+		_stagger(dt)
 		return
 	_face_req = Vector3.INF
 	_update_laser()
@@ -1417,6 +1437,9 @@ func take_damage(dmg: float, hit_pos: Vector3, dir: Vector3) -> void:
 	if hp <= 0.0:
 		_die(dir, dmg)
 		return
+	if dmg >= 22.0 and state == "normal" and variant != "brute":
+		stagger_t = 0.45
+		stagger_dir = Vector3(dir.x, 0, dir.z).normalized()
 	if randf() < 0.35:
 		G.sfx.play("warden_pain" if kind == "warden" else "husk_pain", global_position + Vector3(0, 1.5, 0))
 	if kind == "warden" and state == "normal" and hp < 14.0 and randf() < 0.1 + 0.5 * (1.0 - float(trt("toughness"))):
@@ -1441,7 +1464,18 @@ func _die(dir: Vector3, dmg: float) -> void:
 	var fly_v := velocity
 	if carrier and is_instance_valid(carrier):
 		remove_collision_exception_with(carrier)
+	var was_standing := state == "normal" and not crawling
 	state = "normal"
+	if was_standing and not was_pinned and not flying and dmg < 40.0 and randf() < 0.65:
+		dying_t = 0.5
+		die_dir = dir
+		die_dmg = dmg
+		return
+	_finish_death(dir, dmg, was_pinned, flying, fly_v)
+
+
+func _finish_death(dir: Vector3, dmg: float, was_pinned: bool, flying: bool, fly_v: Vector3) -> void:
+	var away := Vector3(dir.x, 0, dir.z)
 	var rd := Ragdoll.new()
 	get_parent().add_child(rd)
 	rd.build(self, dir, clampf(dmg * 0.07, 2.0, 5.0))
@@ -2023,6 +2057,43 @@ func _getup_pose(dt: float) -> void:
 	arm_r.rotation = Vector3(0.6 * e, 0, 0.3 * e)
 
 
+## Staggered by a hard hit: knocked back a step, arms thrown out.
+func _stagger(dt: float) -> void:
+	stagger_t -= dt
+	var k := clampf(stagger_t / 0.45, 0.0, 1.0)
+	velocity.x = stagger_dir.x * 2.8 * k
+	velocity.z = stagger_dir.z * 2.8 * k
+	velocity.y = maxf(velocity.y - 15.0 * dt, -20.0)
+	move_and_slide()
+	var s1 := sin(time * 18.0)
+	model.rotation.x = lerpf(model.rotation.x, -0.32 * k, dt * 14.0)
+	model.rotation.z = s1 * 0.06 * k
+	arm_l.rotation = arm_l.rotation.lerp(Vector3(1.3 + s1 * 0.4, 0, -0.9), dt * 14.0)
+	arm_r.rotation = arm_r.rotation.lerp(Vector3(1.1 - s1 * 0.4, 0, 0.9), dt * 14.0)
+	leg_l.rotation.x = lerpf(leg_l.rotation.x, -0.3 * k, dt * 10.0)
+	leg_r.rotation.x = lerpf(leg_r.rotation.x, 0.35 * k, dt * 10.0)
+
+
+## Shot dead: a hand to the wound, the knees go, the body folds... then the
+## ragdoll takes over from that pose.
+func _throe(dt: float) -> void:
+	dying_t -= dt
+	var k := 1.0 - clampf(dying_t / 0.5, 0.0, 1.0)
+	var e := k * k
+	model.position.y = -0.35 * e
+	model.rotation.x = lerpf(model.rotation.x, 0.55 * e, dt * 10.0)
+	leg_l.rotation.x = 1.0 * e
+	leg_r.rotation.x = 0.6 * e
+	if knees.has("l"):
+		(knees["l"] as Node3D).rotation.x = -1.5 * e
+		(knees["r"] as Node3D).rotation.x = -1.2 * e
+	arm_l.rotation = arm_l.rotation.lerp(Vector3(1.2, 0, 0.65), dt * 9.0)
+	arm_r.rotation = arm_r.rotation.lerp(Vector3(0.3, 0, 0.5 * e), dt * 6.0)
+	if dying_t <= 0.0:
+		dying_t = 0.0
+		_finish_death(die_dir, die_dmg, false, false, Vector3.ZERO)
+
+
 func _writhe(dt: float) -> void:
 	if conscious:
 		arm_l.rotation.x = 0.4 + sin(time * 9.0) * 0.7
@@ -2148,8 +2219,12 @@ func _variant_body() -> void:
 
 func _variant_body_parts() -> void:
 	match variant:
+		"crawler":
+			var bone := Color(0.25, 0.23, 0.2)
+			for k in 5:
+				_rp(husk_torso, "cyl", Vector3(0.04, 0.16, 0.04), Vector3(0, 0.12 + k * 0.11, 0.13), bone, Vector3(-0.7, 0, 0), "chest", "skin", 0.1)
 		"brute":
-			var hide := Color(0.85, 0.72, 0.66)
+			var hide := Color(0.8, 0.74, 0.6)
 			var bone := Color(0.95, 0.9, 0.78)
 			# hunched shoulder hump, bone spurs along the spine, swollen arms, club fists
 			_rp(husk_torso, "blob", Vector3(0.66, 0.36, 0.46), Vector3(0, 0.55, 0.06), hide, Vector3.ZERO, "chest", "skin", 1.0, 51)

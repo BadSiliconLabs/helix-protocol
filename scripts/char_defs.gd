@@ -142,6 +142,43 @@ static func husk_spec(s: float) -> Dictionary:
 	return {"bones": BONES_FULL, "tubes": tubes, "key": "husk%.2f" % s}
 
 
+## Reshape a spec: per atlas region, multiply ring radii (and shift centres).
+static func _morph(spec: Dictionary, key: String, mul: Dictionary) -> Dictionary:
+	var out := {"bones": spec.bones, "tubes": [], "key": key}
+	for t in spec.tubes:
+		var tt: Dictionary = (t as Dictionary).duplicate()
+		var m: Array = mul.get(tt.rect, [1.0, 1.0, Vector3.ZERO])
+		var rings: Array = []
+		for r in tt.rings:
+			var rr: Array = (r as Array).duplicate()
+			rr[2] = float(rr[2]) * float(m[0])
+			rr[3] = float(rr[3]) * float(m[1])
+			rr[1] = (rr[1] as Vector3) + (m[2] as Vector3) * ((rr[1] as Vector3).y if m.size() > 3 else 1.0)
+			rings.append(rr)
+		tt.rings = rings
+		out.tubes.append(tt)
+	return out
+
+
+## Brute: a hulk. Huge chest and back, the head sunk between the shoulders,
+## club arms, thick short legs.
+static func brute_spec(s: float) -> Dictionary:
+	return _morph(husk_spec(s), "brute%.2f" % s, {
+		R_TORSO: [1.55, 1.5, Vector3(0, 0, 0.02)], R_PELVIS: [1.3, 1.3, Vector3.ZERO],
+		R_HEAD: [0.78, 0.8, Vector3(0, -0.06, -0.04) * s], R_UPPER: [1.9, 1.9, Vector3.ZERO],
+		R_FORE: [2.1, 2.1, Vector3.ZERO], R_THIGH: [1.45, 1.45, Vector3.ZERO],
+		R_SHIN: [1.4, 1.4, Vector3.ZERO], R_FOOT: [1.3, 1.2, Vector3.ZERO]})
+
+
+## Crawler: spindly, long-limbed, a stretched head.
+static func crawler_spec(s: float) -> Dictionary:
+	return _morph(husk_spec(s), "crawler%.2f" % s, {
+		R_TORSO: [0.85, 0.8, Vector3.ZERO], R_PELVIS: [0.8, 0.8, Vector3.ZERO],
+		R_HEAD: [0.85, 1.35, Vector3(0, 0, -0.05) * s], R_UPPER: [0.75, 0.75, Vector3.ZERO],
+		R_FORE: [0.75, 0.75, Vector3.ZERO], R_THIGH: [0.8, 0.8, Vector3.ZERO],
+		R_SHIN: [0.75, 0.75, Vector3.ZERO], R_FOOT: [0.8, 0.8, Vector3.ZERO]})
+
+
 ## Survivors: single-piece limbs (no elbow / knee pivots in Npc).
 static func npc_spec() -> Dictionary:
 	var tubes: Array = [
@@ -339,12 +376,14 @@ static func _new() -> Image:
 	return img
 
 
-static func warden_atlas(plate: Color, suit: Color, visor: Color) -> Texture2D:
-	return atlas("warden_%s_%s" % [plate.to_html(), visor.to_html()], func(): return _paint_warden(plate, suit, visor))
+static func warden_atlas(plate: Color, suit: Color, visor: Color, v := 0) -> Texture2D:
+	return atlas("warden_%s_%s_%d" % [plate.to_html(), visor.to_html(), v], func(): return _paint_warden(plate, suit, visor, v))
 
 
-static func _paint_warden(plate: Color, suit: Color, visor: Color) -> Image:
+static func _paint_warden(plate: Color, suit: Color, visor: Color, v := 0) -> Image:
 	var img := _new()
+	# variants: a different grime pattern, a unit number, a tweak to the cloth
+	suit = suit * [1.0, 0.92, 1.08][v % 3]
 	var dark := Color(0.12, 0.13, 0.14)
 	var strap := Color(0.24, 0.23, 0.19)
 	var metal := Color(0.55, 0.57, 0.6)
@@ -374,8 +413,10 @@ static func _paint_warden(plate: Color, suit: Color, visor: Color) -> Image:
 		_disc(img, R_TORSO, u + 0.05, 0.645, 1.0, metal)
 	_box(img, R_TORSO, 0.6, 0.23, 0.66, 0.29, Color(1.0, 0.65, 0.2), Color(0, 0, 0, 0), false)
 	_box(img, R_TORSO, 0.37, 0.43, 0.48, 0.47, Color(0.85, 0.85, 0.8), Color(0, 0, 0, 0), false)
+	for k in v + 1:
+		_box(img, R_TORSO, 0.36 + k * 0.035, 0.24, 0.385 + k * 0.035, 0.34, Color(0.85, 0.83, 0.75), Color(0, 0, 0, 0), false)
 	_shade(img, R_TORSO, 0.4, 0.2, 0.3)
-	_grime(img, R_TORSO, 0.35, 21)
+	_grime(img, R_TORSO, 0.35, 21 + v * 7)
 	# belt with buckle, pouches, holster
 	_box(img, R_PELVIS, 0.0, 0.0, 1.0, 0.3, strap, strap * 0.5)
 	_box(img, R_PELVIS, 0.46, 0.02, 0.54, 0.28, metal, metal * 0.5)
@@ -428,6 +469,69 @@ static func _paint_warden(plate: Color, suit: Color, visor: Color) -> Image:
 static func husk_atlas(skin: Color, rag: Color, rng_seed := 3) -> Texture2D:
 	var v := rng_seed % 4
 	return atlas("husk_%s_%d" % [skin.to_html(), v], func(): return _paint_husk(skin, rag, v))
+
+
+## Husk: necrotic grey-green skin peeling off red muscle.
+static func husk2_atlas(rng_seed := 3) -> Texture2D:
+	var v := rng_seed % 3
+	return atlas("husk2_%d" % v, func():
+		var img := _paint_husk(Color(0.66, 0.7, 0.6), Color(0.42, 0.45, 0.4), v)
+		_peel(img, v, Color(0.55, 0.12, 0.1))
+		return img)
+
+
+## Brute: raw striated muscle under pale bony plates and scars.
+static func brute_atlas(rng_seed := 3) -> Texture2D:
+	var v := rng_seed % 2
+	return atlas("brute_%d" % v, func():
+		var img := _paint_husk(Color(0.62, 0.22, 0.18), Color(0.3, 0.26, 0.22), v + 10)
+		var bone := Color(0.86, 0.8, 0.66)
+		for part in [R_TORSO, R_UPPER, R_FORE, R_THIGH]:
+			# muscle fibres
+			var rp := _px(part)
+			for x in range(rp.position.x, rp.end.x, 3):
+				_line(img, part, float(x - rp.position.x) / rp.size.x, 0.0, float(x - rp.position.x) / rp.size.x + 0.02, 1.0, Color(0.42, 0.1, 0.08))
+		# bony plates on the back, the shoulders and the forearms (clubs)
+		_box(img, R_TORSO, -0.25, 0.05, 0.25, 0.5, bone, bone * 0.55)
+		_box(img, R_TORSO, -0.18, 0.55, 0.18, 0.85, bone * 0.92, bone * 0.55)
+		_box(img, R_UPPER, 0.0, 0.0, 1.0, 0.35, bone, bone * 0.55)
+		_box(img, R_FORE, 0.0, 0.55, 1.0, 1.0, bone * 0.95, bone * 0.55)
+		for k in 6:
+			_line(img, R_TORSO, 0.3 + k * 0.08, 0.2, 0.36 + k * 0.08, 0.5, Color(0.85, 0.6, 0.55), 2)
+		for part in [R_TORSO, R_UPPER, R_FORE, R_THIGH, R_SHIN, R_HEAD]:
+			_shade(img, part, 0.3, 0.1, 0.25)
+		return img)
+
+
+## Crawler: dark leathery hide with glowing spots.
+static func crawler_atlas(rng_seed := 3) -> Texture2D:
+	var v := rng_seed % 2
+	return atlas("crawler_%d" % v, func():
+		var img := _paint_husk(Color(0.3, 0.28, 0.26), Color(0.2, 0.19, 0.17), v + 20)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 99 + v
+		for part in [R_TORSO, R_UPPER, R_FORE, R_THIGH, R_SHIN, R_HEAD]:
+			for k in 14:
+				var u := rng.randf()
+				var vv := rng.randf()
+				_disc(img, part, u, vv, rng.randf_range(1.5, 3.0), Color(0.55, 1.0, 0.6))
+				_disc(img, part, u, vv, 0.8, Color(0.9, 1.0, 0.9))
+		return img)
+
+
+## Skin peeled back in patches to show red muscle.
+static func _peel(img: Image, rng_seed: int, muscle: Color) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = rng_seed + 300
+	for k in 9:
+		var part: Rect2i = [R_TORSO, R_TORSO, R_UPPER, R_FORE, R_SHIN, R_THIGH, R_HEAD, R_UPPER, R_FORE][k]
+		var u := rng.randf_range(0.1, 0.9)
+		var vv := rng.randf_range(0.2, 0.8)
+		var w := rng.randf_range(0.08, 0.18)
+		var h := rng.randf_range(0.08, 0.2)
+		_box(img, part, u, vv, u + w, vv + h, muscle, Color(0.85, 0.75, 0.65))
+		for f in 4:
+			_line(img, part, u + w * f / 4.0, vv, u + w * f / 4.0 + 0.01, vv + h, muscle * 0.7)
 
 
 static func _paint_husk(skin: Color, rag: Color, rng_seed: int) -> Image:

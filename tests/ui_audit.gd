@@ -32,7 +32,7 @@ func _ready() -> void:
 	G.player.genes = 12
 	await snap("hud")
 	G.hud.toggle_inventory()
-	await wait(0.3)
+	await wait(0.8)
 	await snap("inventory")
 	G.hud.close_inventory()
 	await wait(0.2)

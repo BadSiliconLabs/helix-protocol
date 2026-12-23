@@ -209,7 +209,7 @@ func _load_world(actors: bool, level_id := "ch1") -> void:
 
 	if actors:
 		for e in lvl.spawns.enemies:
-			var en := Enemy.new()
+			var en: Enemy = Ooze.new() if str(e[0]) == "ooze" else Enemy.new()
 			world.add_child(en)
 			en.setup(e[0], e[1])
 			en.tag = str(e[2]) if e.size() > 2 else ""
@@ -283,8 +283,8 @@ func spawn_thing(kind: String, pos: Vector3, yaw := 0.0) -> void:
 		return
 	pos.y = 0.0
 	match kind:
-		"warden", "husk", "brute", "crawler", "shield", "marksman":
-			var en := Enemy.new()
+		"warden", "husk", "brute", "crawler", "shield", "marksman", "ooze":
+			var en: Enemy = Ooze.new() if kind == "ooze" else Enemy.new()
 			world.add_child(en)
 			en.setup(kind, pos)
 			en.model.rotation.y = yaw
@@ -332,6 +332,9 @@ func explode(pos: Vector3, radius: float, dmg: float) -> void:
 	G.sfx.play("explode", pos, 4.0, 0.1)
 	noise(pos, 30.0)
 	for e in G.enemies:
+		if is_instance_valid(e) and e.alive and e is Ooze and (e as Ooze).center().distance_to(pos) < (e as Ooze).radius:
+			(e as Ooze).inner_blast(dmg)
+			continue
 		if is_instance_valid(e) and e.alive:
 			var d: float = (e.global_position + Vector3(0, 0.9, 0)).distance_to(pos)
 			if d < radius:
@@ -680,7 +683,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.2", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.3", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()

@@ -5,3 +5,4 @@ crate Planks021, desk Wood049, armor Metal032, fabric Fabric030, gunmetal Metal0
 dirt Ground037, forest Ground048, rock Rock051, bark Bark014, foliage Grass002.
 Downscaled to 512 px.
 leaves_c.png built from ambientCG LeafSet024 (CC0).
+needles_c.png generated procedurally (tools/make_needles.gd).

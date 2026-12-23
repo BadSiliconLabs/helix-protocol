@@ -1,0 +1,560 @@
+class_name Ooze
+extends Enemy
+## The Ooze: a third faction. A mass of living jelly that flows across the
+## floor, with a pulsing brain floating inside it. Only the brain (the core)
+## can kill it: bullets and spears must reach it through the jelly; hits on
+## the body just splash it, and the body regrows. Batter the body down and
+## the core is exposed for a few seconds. Big blasts split it in two.
+## It lashes out with a pseudopod, eats corpses to grow, and engulfs the
+## helpless. It attacks Wardens, Husks and you alike.
+
+const JELLY_SHADER := """
+shader_type spatial;
+render_mode blend_mix, cull_back, depth_draw_opaque, ambient_light_disabled;
+uniform vec4 col : source_color = vec4(0.4, 0.95, 0.6, 0.5);
+uniform vec3 vel = vec3(0.0);
+uniform float wob = 1.0;
+uniform float hurt = 0.0;
+uniform float thin = 0.0;
+uniform vec4 amb : source_color = vec4(0.5, 0.5, 0.5, 1.0);
+void vertex() {
+	vec3 p = VERTEX;
+	float w = sin(TIME * 3.1 + p.y * 7.0 + p.x * 5.0) * 0.06 + sin(TIME * 4.7 + p.z * 8.0 + p.y * 3.0) * 0.05;
+	VERTEX += NORMAL * w * wob;
+	// it sags onto the floor
+	if (VERTEX.y < -0.25) {
+		VERTEX.y = -0.25 + (VERTEX.y + 0.25) * 0.25;
+		VERTEX.xz *= 1.12;
+	}
+	// and smears out in the direction it flows
+	float s = dot(normalize(p + vec3(0.0001)), normalize(vel + vec3(0.0001)));
+	VERTEX += vel * max(s, 0.0) * 0.35;
+	VERTEX.y -= length(vel) * 0.08;
+}
+void fragment() {
+	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.2);
+	ALBEDO = col.rgb * 0.35;
+	EMISSION = col.rgb * (0.12 + fres * 0.9) * (amb.rgb + 0.35) + vec3(hurt, hurt * 0.15, 0.0);
+	ALPHA = clamp(col.a * (1.0 - thin * 0.6) + fres * 0.35, 0.05, 0.92);
+	ROUGHNESS = 0.06;
+	SPECULAR = 0.9;
+}
+"""
+static var _jelly_shader: Shader
+
+var radius := 0.8
+var core_hp := 60.0
+var core_max := 60.0
+var body_hp := 120.0
+var body_max := 120.0
+var exposed_t := 0.0
+var jelly: MeshInstance3D
+var jmat: ShaderMaterial
+var core: MeshInstance3D
+var core_pos := Vector3.ZERO
+var blobs: Array = []        # [mesh, mat, lag position, offset]
+var pod: Array = []          # pseudopod segments
+var pod_t := 0.0             # >0: extending / retracting (seconds left)
+var pod_target: Node3D = null
+var pod_hit := false
+var attack_cd := 0.0
+var hurt_flash := 0.0
+var melt_t := 0.0
+var flow := Vector3.ZERO
+var eat_t := 0.0
+var split_gen := 0
+var bs0 := 1.0
+var spat := 0
+## things caught in the jelly: [body, local offset, seconds until spat out]
+var swallowed: Array = []
+var swallow_cd := 0.0
+## paint: dyed and gummed up for a while (slower, leaves a trail)
+var dye := Color(0, 0, 0, 0)
+var dye_t := 0.0
+var trail_t := 0.0
+const BASE_COL := Color(0.35, 0.95, 0.6, 0.48)
+
+
+func setup(k: String, pos: Vector3) -> void:
+	kind = "ooze"
+	variant = ""
+	bs = 1.0 if not k.begins_with("ooze_small") else 0.55
+	_init_body(pos)
+
+
+func _init_body(pos: Vector3) -> void:
+	kind = "ooze"
+	bs0 = bs
+	radius = 0.8 * bs
+	core_max = 60.0 * bs
+	core_hp = core_max
+	body_max = 120.0 * bs
+	body_hp = body_max
+	hp = core_hp
+	speed = 2.3
+	armed = false
+	position = pos + Vector3(0, 0.05, 0)
+	collision_layer = G.L_ENEMY
+	collision_mask = G.L_WORLD | G.L_PROP | G.L_ENEMY | G.L_PLAYER
+	cs_body = CollisionShape3D.new()
+	var sh := SphereShape3D.new()
+	sh.radius = radius * 0.9
+	cs_body.shape = sh
+	cs_body.position.y = radius * 0.8
+	add_child(cs_body)
+	model = Node3D.new()
+	add_child(model)
+	if _jelly_shader == null:
+		_jelly_shader = Shader.new()
+		_jelly_shader.code = JELLY_SHADER
+	# the brain inside (drawn first, through the jelly)
+	core = MeshInstance3D.new()
+	core.mesh = TexGen.prim("blob", Vector3(0.36, 0.3, 0.32) * bs, 1.0, 61)
+	var cm := TexGen.lit_mat("skin", Color(0.95, 0.55, 0.62), Color(0.9, 0.5, 0.55))
+	core.material_override = cm
+	mats.append([cm, Color.WHITE])
+	model.add_child(core)
+	for k in 3:
+		var vein := MeshInstance3D.new()
+		vein.mesh = TexGen.prim("cyl", Vector3(0.025, 0.28, 0.025) * bs, 0.3)
+		vein.material_override = TexGen.glow_mat(Color(0.5, 1.0, 0.75))
+		vein.rotation = Vector3(randf() * TAU, randf() * TAU, 0)
+		core.add_child(vein)
+	# the jelly body and a few lagging lobes
+	jelly = _jelly(radius * 2.0, Vector3(0, radius * 0.8, 0))
+	jmat = jelly.material_override
+	for k in 3:
+		var r := radius * randf_range(0.55, 0.8)
+		var m := _jelly(r * 2.0, Vector3.ZERO)
+		m.top_level = true
+		blobs.append([m, m.material_override, global_position, Vector3(randf_range(-0.5, 0.5), 0, randf_range(-0.5, 0.5)) * radius])
+	for k in 7:
+		var seg := _jelly(radius * lerpf(0.5, 0.18, k / 6.0), Vector3.ZERO)
+		seg.top_level = true
+		seg.visible = false
+		pod.append(seg)
+	traits = {"reaction": randf_range(0.2, 0.4), "hunger": 1.0}
+	G.enemies.append(self)
+	alive = true
+	_relight()
+
+
+func _jelly(d: float, pos: Vector3) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = d * 0.5
+	sm.height = d
+	sm.radial_segments = 20
+	sm.rings = 12
+	mi.mesh = sm
+	var m := ShaderMaterial.new()
+	m.shader = _jelly_shader
+	m.set_shader_parameter("col", Color(0.35, 0.95, 0.6, 0.48))
+	mi.material_override = m
+	mi.position = pos
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	model.add_child(mi)
+	mats.append([m, Color.WHITE])
+	return mi
+
+
+func core_world() -> Vector3:
+	return core.global_position
+
+
+# ------------------------------------------------------------- damage ----
+
+## Bullets and spears go through the jelly: only a line that passes the
+## brain hurts it. Everything else splashes the body (which regrows).
+func take_damage(dmg: float, hit_pos: Vector3, dir: Vector3) -> void:
+	if not alive:
+		return
+	var c := core_world()
+	var to := c - hit_pos
+	var along := to.dot(dir)
+	var miss := (to - dir * along).length()
+	var cr := 0.22 * bs
+	var core_hit := along > -0.2 and miss < cr * 1.35
+	if not alerted:
+		alert()
+	under_fire_t = 2.5
+	G.fx.blood(hit_pos, -dir, true)
+	if core_hit or exposed_t > 0.0:
+		var k := 1.0 if core_hit else 0.5
+		core_hp -= dmg * k * (1.5 if exposed_t > 0.0 else 1.0)
+		hurt_flash = 0.25
+		G.sfx.play("husk_pain", c, 2.0, 0.3)
+		last_hit_head = core_hit
+		if core_hp <= 0.0:
+			_die(dir, dmg)
+			return
+	if not core_hit:
+		var before := body_hp
+		body_hp -= dmg
+		G.sfx.play("splat", hit_pos, -4.0, 0.2)
+		if body_hp <= 0.0 and before > 0.0:
+			exposed_t = 3.0
+			body_hp = 0.0
+		# a big blast splits it
+		if dmg > 55.0 and bs > 0.75 and split_gen < 2:
+			_split(dir)
+	hp = core_hp
+
+
+func _split(dir: Vector3) -> void:
+	for k in 2:
+		var o := Ooze.new()
+		get_parent().add_child(o)
+		o.split_gen = split_gen + 1
+		o.bs = bs * 0.6
+		var side := Vector3(-dir.z, 0, dir.x).normalized() * (1.0 if k == 0 else -1.0)
+		o._init_body(global_position + side * radius)
+		o.velocity = side * 4.0 + Vector3(0, 3, 0)
+		o.alert()
+		o.threat = threat
+	G.sfx.play("splat", global_position, 4.0, 0.1)
+	G.fx.blood(global_position + Vector3(0, radius, 0), Vector3.UP, true)
+	# the original keeps the brain, shrunk
+	bs *= 0.75
+	_rescale()
+
+
+func _rescale() -> void:
+	radius = 0.8 * bs
+	(cs_body.shape as SphereShape3D).radius = radius * 0.9
+	cs_body.position.y = radius * 0.8
+	body_max = 120.0 * bs
+	body_hp = minf(body_hp, body_max)
+
+
+func _die(dir: Vector3, dmg: float) -> void:
+	alive = false
+	collision_layer = 0
+	collision_mask = 0
+	G.kills += 1
+	G.sfx.play("husk_die", core_world(), 2.0)
+	G.fx.blood(core_world(), Vector3.UP, true)
+	G.fx.blood(core_world(), -dir, true)
+	melt_t = 1.6
+	for p in pod:
+		p.visible = false
+	for s in swallowed:
+		if is_instance_valid(s[0]):
+			(s[0] as RigidBody3D).freeze = false
+			remove_collision_exception_with(s[0])
+	swallowed.clear()
+
+
+func limb_at(_p: Vector3) -> String:
+	return ""
+
+
+## A spear sinks into the jelly instead of pinning it (unless it hits the brain).
+func absorb_pin() -> bool:
+	return true
+
+
+func sever(_limb: String, _dir: Vector3, _speed: float) -> void:
+	pass
+
+
+func go_down() -> void:
+	pass
+
+
+func knock(dir: Vector3, sp: float) -> void:
+	take_damage(sp * 1.5, global_position + Vector3(0, radius, 0), dir)
+	velocity += Vector3(dir.x, 0, dir.z) * sp * 0.3
+
+
+func shield_blocks(_p: Vector3, _d: Vector3) -> bool:
+	return false
+
+
+func top_height() -> float:
+	return radius * 1.6
+
+
+func _process(_dt: float) -> void:
+	pass
+
+
+# ---------------------------------------------------------------- life ----
+
+func _physics_process(dt: float) -> void:
+	time += dt
+	hurt_flash = maxf(0.0, hurt_flash - dt)
+	if not alive:
+		_melt(dt)
+		return
+	light_t -= dt
+	if light_t <= 0.0:
+		light_t = 0.25
+		_relight()
+	exposed_t = maxf(0.0, exposed_t - dt)
+	under_fire_t = maxf(0.0, under_fire_t - dt)
+	attack_cd -= dt
+	if exposed_t <= 0.0:
+		body_hp = minf(body_max, body_hp + dt * 14.0 * bs)
+	var move := Vector3.ZERO
+	if G.alive_player() and not G.ai_off:
+		sense_t -= dt
+		if sense_t <= 0.0:
+			sense_t = randf_range(0.25, 0.4)
+			_sense()
+		move = _think(dt)
+	_swallow_tick(dt)
+	_dye_tick(dt)
+	var spd := speed * (0.5 if exposed_t > 0.0 else 1.0) * (0.0 if pod_t > 0.0 else 1.0) * (0.55 if dye_t > 0.0 else 1.0)
+	var hv := move.normalized() * spd if move.length() > 0.01 else Vector3.ZERO
+	velocity.x = lerpf(velocity.x, hv.x, minf(1.0, dt * 3.0))
+	velocity.z = lerpf(velocity.z, hv.z, minf(1.0, dt * 3.0))
+	velocity.y = maxf(velocity.y - 15.0 * dt, -20.0)
+	move_and_slide()
+	_check_stuck(hv, dt)
+	_visuals(dt)
+
+
+func _think(dt: float) -> Vector3:
+	var t = threat
+	if t != null and is_instance_valid(t) and not (t is Enemy and not t.alive):
+		var d := global_position.distance_to((t as Node3D).global_position)
+		# engulf the helpless
+		if t is Enemy and (t.state == "downed" or t.state == "pinned") and d < radius + 0.9:
+			t.take_damage(40.0 * dt * 4.0, t.global_position + Vector3(0, 0.6, 0), Vector3.UP)
+			_grow(dt * 0.05)
+			return Vector3.ZERO
+		if d < 3.6 * maxf(bs, 0.7) and attack_cd <= 0.0 and threat_visible:
+			_lash(t)
+			return Vector3.ZERO
+		move_to(target_pos(t))
+		return nav_move()
+	# nothing to fight: eat the dead
+	eat_t -= dt
+	for n in get_tree().get_nodes_in_group("ragdolls"):
+		var rd := n as Ragdoll
+		if rd == null or not rd.bodies.has("chest") or not is_instance_valid(rd.bodies["chest"]):
+			continue
+		var cp: Vector3 = (rd.bodies["chest"] as Node3D).global_position
+		var dd := global_position.distance_to(cp)
+		if dd < radius + 0.6:
+			if eat_t <= 0.0:
+				eat_t = 2.5
+				G.sfx.play("splat", cp, 0.0, 0.2)
+				G.fx.blood(cp, Vector3.UP, true)
+				rd.queue_free()
+				_grow(0.12)
+			return Vector3.ZERO
+		if dd < 14.0:
+			move_to(cp)
+			return nav_move()
+	return Vector3(sin(time * 0.3), 0, cos(time * 0.23)) * 0.3
+
+
+func _grow(k: float) -> void:
+	if bs >= 1.6:
+		return
+	bs = minf(1.6, bs + k)
+	core_max = 60.0 * bs
+	core_hp = minf(core_max, core_hp + 15.0 * k * 10.0)
+	_rescale()
+
+
+## A pseudopod shoots out at the target and slaps it.
+func _lash(t: Node3D) -> void:
+	attack_cd = randf_range(1.4, 2.2)
+	pod_t = 0.55
+	pod_target = t
+	pod_hit = false
+	G.sfx.play("swipe", global_position + Vector3(0, radius, 0), 0.0, 0.2)
+	for p in pod:
+		p.visible = true
+
+
+func _visuals(dt: float) -> void:
+	# flow: the jelly smears along its motion; lobes trail behind it
+	var hv := Vector3(velocity.x, 0, velocity.z)
+	flow = flow.lerp(model.global_transform.basis.inverse() * hv * 0.25, minf(1.0, dt * 4.0))
+	jmat.set_shader_parameter("vel", flow)
+	jmat.set_shader_parameter("hurt", hurt_flash * 2.0)
+	jmat.set_shader_parameter("thin", 1.0 if exposed_t > 0.0 else clampf(1.0 - body_hp / body_max, 0.0, 1.0) * 0.6)
+	var squash := 1.0 + sin(time * 2.4) * 0.05
+	jelly.scale = Vector3(squash, 1.0 / squash, squash) * (bs / bs0)
+	for b in blobs:
+		var want: Vector3 = global_position + (b[3] as Vector3) * bs + Vector3(0, radius * 0.45, 0) - hv * 0.25
+		b[2] = (b[2] as Vector3).lerp(want, minf(1.0, dt * 3.5))
+		(b[0] as MeshInstance3D).global_position = b[2]
+		(b[0] as MeshInstance3D).scale = Vector3.ONE * (bs / bs0)
+		(b[1] as ShaderMaterial).set_shader_parameter("vel", (want - (b[2] as Vector3)) * 0.5)
+	# the brain bobs and pulses inside, drifting towards whatever it hunts
+	var pulse := 1.0 + sin(time * 5.0) * 0.06 + hurt_flash * 0.5
+	core_pos = core_pos.lerp(Vector3(sin(time * 0.9) * 0.12, radius * 0.85 + sin(time * 1.7) * 0.06, cos(time * 0.7) * 0.1) * 1.0, minf(1.0, dt * 2.0))
+	core.position = core_pos
+	core.scale = Vector3.ONE * pulse
+	core.rotation.y += dt * 0.6
+	if threat != null and is_instance_valid(threat):
+		var to := (threat as Node3D).global_position - global_position
+		model.rotation.y = lerp_angle(model.rotation.y, atan2(-to.x, -to.z), dt * 2.0)
+	# pseudopod
+	if pod_t > 0.0:
+		pod_t -= dt
+		var ext := sin(clampf(1.0 - pod_t / 0.55, 0.0, 1.0) * PI)
+		var from := global_position + Vector3(0, radius * 0.9, 0)
+		var tgt: Vector3 = from - model.global_transform.basis.z * 3.0
+		if pod_target != null and is_instance_valid(pod_target):
+			tgt = pod_target.global_position + Vector3(0, 1.0, 0)
+		var tip := from.lerp(tgt, ext)
+		for i in pod.size():
+			var f := float(i + 1) / pod.size()
+			var p: Vector3 = from.lerp(tip, f) + Vector3(0, sin(f * PI) * 0.4 * ext, 0)
+			(pod[i] as MeshInstance3D).global_position = p
+		if not pod_hit and ext > 0.9 and pod_target != null and is_instance_valid(pod_target) and tip.distance_to(tgt) < 1.0:
+			pod_hit = true
+			var dir := (tgt - from).normalized()
+			if pod_target == G.player:
+				G.player.take_damage(15.0, global_position)
+				G.player.velocity += dir * 5.0
+			elif pod_target.has_method("take_damage"):
+				pod_target.take_damage(22.0, tgt, dir)
+			G.sfx.play("splat", tgt, 2.0, 0.2)
+		if pod_t <= 0.0:
+			for p in pod:
+				p.visible = false
+
+
+# ------------------------------------------------------ interactions ----
+
+func center() -> Vector3:
+	return global_position + Vector3(0, radius * 0.8, 0)
+
+
+## Thrown things sink into the jelly and hang there... then get spat back.
+## Paint cans burst inside and dye it; grenades go off inside (see inner_blast).
+func _swallow_tick(dt: float) -> void:
+	swallow_cd -= dt
+	var c := center()
+	if swallowed.size() < 3:
+		for n in get_tree().get_nodes_in_group("physics"):
+			var rb := n as RigidBody3D
+			if rb == null or rb.freeze or rb.mass > 35.0 or rb.get("held") == true or rb is RagdollPart:
+				continue
+			if rb.global_position.distance_to(c) > radius * 1.2:
+				continue
+			if swallowed.any(func(s): return s[0] == rb):
+				continue
+			if rb is Prop and (rb as Prop).kind == "can":
+				dye_with((rb as Prop).paint_col)
+				(rb as Prop)._burst(Vector3.UP)
+				continue
+			rb.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+			rb.set_deferred("freeze", true)
+			add_collision_exception_with(rb)
+			var off := (rb.global_position - c).limit_length(radius * 0.45)
+			swallowed.append([rb, off, randf_range(1.8, 3.0)])
+			G.sfx.play("splat", rb.global_position, -2.0, 0.2)
+			break
+	for i in range(swallowed.size() - 1, -1, -1):
+		var s: Array = swallowed[i]
+		var rb = s[0]
+		if not is_instance_valid(rb):
+			swallowed.remove_at(i)
+			continue
+		s[2] = float(s[2]) - dt
+		var off: Vector3 = (s[1] as Vector3).rotated(Vector3.UP, dt * 0.8)
+		s[1] = off
+		(rb as Node3D).global_position = c + off + Vector3(0, sin(time * 2.0 + i) * 0.05, 0)
+		(rb as Node3D).rotate_y(dt * 0.5)
+		if float(s[2]) <= 0.0:
+			swallowed.remove_at(i)
+			_spit(rb)
+
+
+func _spit(rb: RigidBody3D) -> void:
+	spat += 1
+	rb.freeze = false
+	remove_collision_exception_with(rb)
+	var tgt: Vector3 = (threat as Node3D).global_position + Vector3(0, 1.1, 0) if threat != null and is_instance_valid(threat) else center() - model.global_transform.basis.z * 6.0
+	var dir := (tgt - rb.global_position).normalized()
+	rb.global_position = center() + dir * (radius + 0.3)
+	if rb is Prop and (rb as Prop).kind == "pipe":
+		(rb as Prop).launch_spear(dir, 24.0)
+	else:
+		rb.linear_velocity = dir * 17.0 + Vector3(0, 1.5, 0)
+	if rb is Prop:
+		(rb as Prop).hostile_t = 2.0
+		(rb as Prop).trail_t = 0.6
+	G.sfx.play("whoosh", rb.global_position, 0.0, 0.1)
+	G.sfx.play("splat", rb.global_position, 0.0, 0.2)
+
+
+## A blast INSIDE the jelly (a swallowed grenade or barrel): nowhere for it to
+## go but through the brain.
+func inner_blast(dmg: float) -> void:
+	exposed_t = 3.0
+	body_hp = 0.0
+	G.fx.blood(center(), Vector3.UP, true)
+	take_damage(dmg * 3.0, core_world() + Vector3(0, 0, 0.3), Vector3(0, 0, -1))
+
+
+## Paint dyes the jelly and gums it up: slower, leaves coloured tracks,
+## and you can see it coming.
+func dye_with(c: Color) -> void:
+	dye = c if dye_t <= 0.0 else dye.lerp(c, 0.5)
+	dye_t = 25.0
+	G.sfx.play("splat", center(), 2.0, 0.1)
+
+
+func _dye_tick(dt: float) -> void:
+	if dye_t <= 0.0:
+		return
+	dye_t -= dt
+	var k := clampf(dye_t / 3.0, 0.0, 1.0)
+	var col := BASE_COL.lerp(Color(dye.r, dye.g, dye.b, 0.8), 0.85 * k)
+	for m in [jmat] + blobs.map(func(b): return b[1]) + pod.map(func(p): return p.material_override):
+		(m as ShaderMaterial).set_shader_parameter("col", col)
+	trail_t -= dt
+	if trail_t <= 0.0 and Vector2(velocity.x, velocity.z).length() > 0.4:
+		trail_t = 0.45
+		G.fx.paint_splat(global_position + Vector3(0, 0.02, 0), Vector3.UP, dye, randf_range(0.5, 0.9) * bs)
+
+
+## The tether can rip an exposed brain right out of the jelly.
+func rip_core() -> Prop:
+	if not alive or exposed_t <= 0.0:
+		return null
+	var p := core_world()
+	core.visible = false
+	core_hp = 0.0
+	_die(Vector3.UP, 999.0)
+	var pr := Prop.new()
+	get_parent().add_child(pr)
+	pr.setup("brain", p)
+	pr.global_position = p
+	G.sfx.play("gib", p, 4.0, 0.1)
+	return pr
+
+
+func _melt(dt: float) -> void:
+	melt_t -= dt
+	var k := clampf(melt_t / 1.6, 0.0, 1.0)
+	jelly.scale = Vector3(1.0 + (1.0 - k) * 0.8, k * 0.9 + 0.05, 1.0 + (1.0 - k) * 0.8) * (bs / bs0)
+	jelly.position.y = radius * 0.8 * k
+	core.position.y = lerpf(0.1, core_pos.y, k)
+	jmat.set_shader_parameter("thin", 1.0 - k)
+	for b in blobs:
+		(b[0] as MeshInstance3D).scale = Vector3.ONE * (bs / bs0) * k
+	if melt_t <= 0.0:
+		G.enemies.erase(self)
+		for b in blobs:
+			(b[0] as Node).queue_free()
+		for p in pod:
+			(p as Node).queue_free()
+		queue_free()
+
+
+func _relight() -> void:
+	if G.level == null:
+		return
+	var l: Color = G.level.ambient_at(global_position + Vector3(0, 0.6, 0))
+	for m in mats:
+		TexGen.set_amb(m[0], l)

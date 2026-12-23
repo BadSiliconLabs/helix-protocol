@@ -329,7 +329,7 @@ func _spawn(a: Array) -> void:
 	var p: Vector3 = G.level.cell_center(int(a[2]), int(a[3])) + Vector3(0, h, 0)
 	if opts.has("drop"):
 		p.y += 5.0
-	var e := Enemy.new()
+	var e: Enemy = Ooze.new() if kind == "ooze" else Enemy.new()
 	G.main.world.add_child(e)
 	e.setup(kind, p)
 	e.tag = tag

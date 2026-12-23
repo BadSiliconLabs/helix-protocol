@@ -85,6 +85,15 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.3:** a third faction, the **Ooze**: living jelly that flows across the floor with a brain
+  floating inside. Only the brain kills it: shots have to pass through it (the jelly regrows);
+  batter the body to expose the brain, then rip it out with the tether. It lashes with
+  pseudopods, swallows thrown objects and spits them back (pipes as spears), eats corpses to
+  grow, splits in two from big blasts; a grenade inside it is fatal; paint dyes it, slows it and
+  makes it leave coloured tracks. Monsters redesigned: necrotic Husks with a bone blade, Brutes
+  as red-muscled hulks with bone plates, spiny dark Crawlers with glowing spots. The inventory is
+  now on the **Helix Armlet**, a wrist computer you raise into view. Stagger on hard hits, death
+  throes before the ragdoll, pine trees with needle boughs, soldier texture variants.
 - **v3.2:** characters are now proper single-mesh models: one skinned, textured mesh per
   character (smooth knees, elbows and waist) with a painted 512 px texture (plates, straps,
   pouches, faces, ribs, wounds, grime, baked shading) and photo detail on top. Ragdolls and

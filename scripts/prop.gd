@@ -22,6 +22,8 @@ const KINDS := {
 		"tex": "gunmetal", "tint": Color(0.75, 0.7, 0.62), "mat": "metal"},
 	"charge": {"shape": "box", "size": Vector3(0.38, 0.26, 0.14), "mass": 4.0, "hp": -1.0,
 		"tex": "fabric", "tint": Color(0.5, 0.48, 0.3), "mat": "soft"},
+	"brain": {"shape": "box", "size": Vector3(0.32, 0.26, 0.3), "mass": 3.0, "hp": -1.0,
+		"tex": "skin", "tint": Color(0.95, 0.55, 0.62), "mat": "soft"},
 	"cell": {"shape": "box", "size": Vector3(0.34, 0.62, 0.34), "mass": 12.0, "hp": -1.0,
 		"tex": "metal", "tint": Color(0.75, 0.78, 0.82), "mat": "metal"},
 	"cabinet": {"shape": "box", "size": Vector3(0.5, 1.3, 0.6), "mass": 55.0, "hp": -1.0,
@@ -228,6 +230,17 @@ func setup(k: String, pos: Vector3) -> void:
 		strap.mesh = TexGen.bevel_box(Vector3(0.4, 0.05, 0.16), 0.005, 4.0)
 		strap.material_override = TexGen.lit_mat("gunmetal", Color(0.15, 0.15, 0.15))
 		add_child(strap)
+	if k == "brain":
+		# an ooze's brain, ripped out: lumpy, wet, glowing veins
+		for c in get_children():
+			if c is MeshInstance3D:
+				(c as MeshInstance3D).mesh = TexGen.prim("blob", def.size, 1.0, 61)
+		for v in 3:
+			var vein := MeshInstance3D.new()
+			vein.mesh = TexGen.prim("cyl", Vector3(0.025, 0.26, 0.025), 0.3)
+			vein.material_override = TexGen.glow_mat(Color(0.5, 1.0, 0.75))
+			vein.rotation = Vector3(randf() * TAU, randf() * TAU, 0)
+			add_child(vein)
 	if k == "cell":
 		# a power cell: glowing core bands, terminals on top
 		var gm := TexGen.glow_mat(Color(0.35, 1.0, 0.7))
@@ -612,6 +625,9 @@ func _burst(dir: Vector3) -> void:
 	var amount := maxf(paint, 0.15)
 	G.sfx.play("splat", p, 2.0, 0.1)
 	G.fx.paint_spray(p, Vector3(0, 2.2, 0) + dir * 1.5, paint_col, int(34 * amount) + 6, 3.2)
+	for e in G.enemies:
+		if is_instance_valid(e) and e.alive and e is Ooze and (e as Ooze).center().distance_to(p) < (e as Ooze).radius + 2.5:
+			(e as Ooze).dye_with(paint_col)
 	G.fx.sparks(p, Vector3.UP, 3)
 	var space := get_world_3d().direct_space_state
 	# big pool under the can

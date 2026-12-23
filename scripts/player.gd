@@ -118,7 +118,7 @@ const CHARGE_TIME := 0.7
 const BARRAGE_CD := 6.0
 const REPULSE_CD := 8.0
 ## small physics objects that fit in the inventory
-const STORABLE := {"can": "PAINT CAN", "block": "CINDER BLOCK", "pipe": "PIPE", "cardboard": "BOX", "saw": "SAWBLADE", "cell": "POWER CELL", "charge": "BREACH CHARGE"}
+const STORABLE := {"can": "PAINT CAN", "block": "CINDER BLOCK", "pipe": "PIPE", "cardboard": "BOX", "saw": "SAWBLADE", "cell": "POWER CELL", "charge": "BREACH CHARGE", "brain": "OOZE BRAIN"}
 const WEAPON_KINDS := ["pistol", "smg", "shotgun", "tether"]
 const SHORT := {"pistol": "P-9", "smg": "SMG", "shotgun": "BREACHER", "tether": "TETHER", "cutter": "CUTTER", "detonator": "REMOTE"}
 const LANCE_CD := 8.0
@@ -251,6 +251,67 @@ func _vr(parent: Node3D, kind: String, size: Vector3, pos: Vector3, col: Color, 
 	if glow:
 		m.set_shader_parameter("amb", Color(1.25, 1.25, 1.25))
 		glow_mats.append([m, col])
+
+
+## The Helix Armlet: a wrist computer on the left forearm. Raised into view
+## for the inventory (semi-diegetic: the inventory shows on its screen).
+var wrist: Node3D
+var wrist_k := 0.0
+var wrist_up := false
+const WRIST_POSE := Vector3(-0.172, 0.15, -0.09)
+const WRIST_SCREEN := Vector2(0.2, 0.14)
+
+
+func _build_wrist() -> void:
+	wrist = Node3D.new()
+	vm.add_child(wrist)
+	var dark := Color(0.16, 0.17, 0.18)
+	var body := Color(0.34, 0.36, 0.38)
+	# forearm coming up from the bottom left, glove beyond the device
+	var arm := Node3D.new()
+	arm.position = Vector3(0.0, 0.0, 0.0)
+	arm.rotation = Vector3(0.0, 0.0, 0.0)
+	wrist.add_child(arm)
+	_vr(arm, "cap", Vector3(0.14, 0.62, 0.14), Vector3(-0.2, -0.17, -0.06), SLEEVE, Vector3(0.0, 0.0, -0.95), false, "fabric")
+	_vp(arm, Vector3(0.11, 0.1, 0.1), Vector3(0.18, 0.1, -0.05), GLOVE, Vector3(0, 0, -0.95), false, "fabric")
+	# the device: a chunky housing, a recessed screen, knobs, a strap, a lamp
+	_vp(wrist, Vector3(0.25, 0.185, 0.055), Vector3(0, 0, 0.0), body, Vector3.ZERO, false, "gunmetal")
+	_vp(wrist, Vector3(0.235, 0.17, 0.01), Vector3(0, 0, 0.03), dark, Vector3.ZERO, false, "gunmetal")
+	_vp(wrist, WRIST_SCREEN.x * Vector3(1, 0, 0) + WRIST_SCREEN.y * Vector3(0, 1, 0) + Vector3(0, 0, 0.004), Vector3(0, 0, 0.036), Color(0.05, 0.09, 0.06), Vector3.ZERO, true)
+	for k in 3:
+		_vr(wrist, "cyl", Vector3(0.026, 0.02, 0.026), Vector3(0.137, 0.05 - k * 0.045, 0.01), dark, Vector3(0, 0, PI * 0.5))
+	_vp(wrist, Vector3(0.27, 0.05, 0.07), Vector3(0, -0.11, 0.01), Color(0.24, 0.22, 0.19), Vector3.ZERO, false, "fabric")
+	_vp(wrist, Vector3(0.27, 0.05, 0.07), Vector3(0, 0.11, 0.01), Color(0.24, 0.22, 0.19), Vector3.ZERO, false, "fabric")
+	_vp(wrist, Vector3(0.016, 0.016, 0.01), Vector3(-0.11, 0.08, 0.033), Color(1.2, 0.7, 0.2), Vector3.ZERO, true)
+	wrist.scale = Vector3.ONE * 1.45
+	wrist.visible = false
+
+
+## Pose of the armlet: k = 0 lowered out of view, 1 raised.
+func wrist_pose(k: float) -> void:
+	var e := k * k * (3.0 - 2.0 * k)
+	wrist.position = WRIST_POSE + Vector3(-0.08, -0.22, 0.06) * (1.0 - e)
+	wrist.rotation = Vector3(0.5 * (1.0 - e), 0.0, 0.35 * (1.0 - e))
+	wrist.visible = k > 0.01
+	(vm_guns[cur] as Node3D).visible = k < 0.3 and not hand_carry
+
+
+## The armlet's screen on the real screen (for laying the inventory on it).
+func wrist_screen_rect(k := 1.0) -> Rect2:
+	var save_p := wrist.position
+	var save_r := wrist.rotation
+	wrist_pose(k)
+	var pts := []
+	for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		var local := Vector3(c.x * WRIST_SCREEN.x * 0.5, c.y * WRIST_SCREEN.y * 0.5, 0.04)
+		var vmp: Vector3 = vm.transform * (wrist.transform * local)
+		pts.append(cam.unproject_position(cam.global_transform * _vm_view(vmp)))
+	wrist.position = save_p
+	wrist.rotation = save_r
+	var r := Rect2(pts[0], Vector2.ZERO)
+	for q in pts:
+		r = r.expand(q)
+	return r
 
 
 const GLOVE := Color(0.3, 0.31, 0.29)
@@ -460,6 +521,7 @@ func _build_vm() -> void:
 	_vp(g, Vector3(0.016, 0.016, 0.016), Vector3(0.025, 0.25, -0.01), Color(1.0, 0.8, 0.2), Vector3.ZERO, true)
 	_vm_grip_hand(g, Vector3(0, -0.04, 0.02), 1.0, 0.1)
 	muzzles["detonator"] = Vector3(0, 0.12, -0.04)
+	_build_wrist()
 	# muzzle points were given in each gun's grip space
 	for k in muzzles:
 		muzzles[k] = (vm_guns[k] as Node3D).transform * (muzzles[k] as Vector3)
@@ -1446,6 +1508,17 @@ func _tether_find(reach: float) -> RigidBody3D:
 ## GRAB: take what you aim at into the front (the current one moves into the
 ## orbit); aiming at nothing sets the front object down.
 func _tether_grab() -> void:
+	# an ooze with its core exposed in the beam: rip the brain out (first)
+	var oz := _ooze_in_view()
+	if oz != null and oz.exposed_t > 0.0 and held_count() < orbit_cap:
+		var br: Prop = oz.rip_core()
+		if br:
+			_take(br, true)
+			G.fx.light(br.global_position, Color(0.5, 1.0, 0.75), 2.0, 4.0, 0.2)
+			kick = 1.0
+			if G.hud:
+				G.hud.message("BRAIN RIPPED OUT")
+			return
 	var b := _tether_find(TETHER_GRAB_RANGE)
 	if b != null and (b == held_body or orbit.has(b)):
 		b = null
@@ -1480,6 +1553,17 @@ func _tether_grab() -> void:
 	kick = maxf(kick, 0.4)
 	G.fx.sparks(b.global_position, -cam.global_transform.basis.z, 5)
 	G.fx.light(b.global_position, Color(0.45, 1.0, 0.9), 1.5, 3.5, 0.1)
+
+
+func _ooze_in_view() -> Ooze:
+	var o := cam.global_position
+	var fwd := -cam.global_transform.basis.z
+	var q := PhysicsRayQueryParameters3D.create(o, o + fwd * TETHER_GRAB_RANGE, G.L_WORLD | G.L_ENEMY)
+	q.exclude = [get_rid()]
+	var r := get_world_3d().direct_space_state.intersect_ray(q)
+	if not r.is_empty() and r.collider is Ooze:
+		return r.collider
+	return null
 
 
 func _shield_in_view() -> Enemy:

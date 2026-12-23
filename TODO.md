@@ -24,10 +24,21 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [x] Debug / UX pass: quest-race fix (finishing a step before it was announced), long text wraps, long messages shrink to fit, skip dialogue, stuck NPCs shove furniture, no gap above the cracked wall
 - [x] Tests: tests/harbor_play (whole chapter, side quests, tools), tests/ui_shots
 
-## Next (visuals)
-- [ ] More model polish: hands with fingers, more facial detail, per-character texture variants
-- [ ] Pine trees with needle cards
-- [ ] More animation: stumbling when hit hard, vaulting low cover, a death-throe before the ragdoll
+## Next
+- [ ] Hands with fingers, more facial detail
+- [ ] Vaulting over low cover (needs nav links over blocks)
+- [ ] Oozes in more places; an Ooze-themed area
+
+## Done (v3.3)
+- [x] **The Ooze** (third faction): flowing jelly with a brain core (tests/ooze_test)
+  - [x] Only the core kills it (shots must pass through it); the body regrows; battering it exposes the core
+  - [x] Pseudopod lash; engulfs the helpless; eats corpses and grows; big blasts split it
+  - [x] Unique interactions: rip the exposed brain out with the tether; swallows thrown things and spits them back (pipes as spears); a blast inside it (swallowed grenade / barrel) kills it; paint dyes it, slows it, leaves coloured tracks
+  - [x] Fights Wardens and Husks; in the spawn menu, the arena and Harbor
+- [x] Monster redesign: necrotic Husk (peeled skin, bone blade), Brute hulk (red muscle, bone plates, sunken head), Crawler (spiny, dark leathery hide, glowing spots)
+- [x] Semi-diegetic inventory: the Helix Armlet wrist computer rises into view, the inventory on its CRT screen
+- [x] Stagger on hard hits; death throe (crumple) before the ragdoll on light kills
+- [x] Pine trees with needle boughs (tools/make_needles.gd); soldier texture variants
 
 ## Done (v3.2)
 - [x] Characters as ONE skinned, textured mesh each (SkinnedBody + CharDefs): ring-built bodies with anatomy, a skeleton driven by the animation pivots, smooth joints; painted 512 px atlases (cached in memory and on disk) with baked shading, bevelled plates, straps, buckles, rivets, stitching, grime, faces; photo detail texture on top

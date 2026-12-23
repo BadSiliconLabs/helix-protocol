@@ -777,18 +777,19 @@ void fragment() {
 	SPECULAR = 0.15;
 }
 """
-static var _leaf_mat: ShaderMaterial
+static var _leaf_mats := {}
 
 
-static func leaf_mat() -> ShaderMaterial:
-	if _leaf_mat == null:
+static func leaf_mat(tex_name := "leaves") -> ShaderMaterial:
+	if not _leaf_mats.has(tex_name):
 		var sh := Shader.new()
 		sh.code = LEAF_SHADER
-		_leaf_mat = ShaderMaterial.new()
-		_leaf_mat.shader = sh
-		_leaf_mat.set_shader_parameter("tex", load("res://textures/hd/leaves_c.png"))
-		_leaf_mat.set_shader_parameter("gain", 1.25)
-	return _leaf_mat
+		var m := ShaderMaterial.new()
+		m.shader = sh
+		m.set_shader_parameter("tex", load("res://textures/hd/%s_c.png" % tex_name))
+		m.set_shader_parameter("gain", 1.25 if tex_name == "leaves" else 1.5)
+		_leaf_mats[tex_name] = m
+	return _leaf_mats[tex_name]
 
 
 ## Normal maps need tangents.

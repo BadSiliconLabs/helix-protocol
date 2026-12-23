@@ -176,6 +176,7 @@ func _tnormal(wx: float, wz: float) -> Vector3:
 ## Trunks / canopies / rocks are merged into one mesh per chunk and material.
 static var _blobs: Array = []
 static var _card_m: ArrayMesh
+static var _bough_m: ArrayMesh
 
 
 static func _blob(seed_i: int) -> ArrayMesh:
@@ -235,6 +236,16 @@ func _build_woods() -> void:
 				st.set_uv(uv[idx])
 				st.add_vertex(q[idx])
 		_card_m = st.commit()
+		# a single bough card: its local +Y runs from the trunk (v = 1) to the tip (v = 0)
+		var sb := SurfaceTool.new()
+		sb.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var bq := [Vector3(-0.5, 0.5, 0), Vector3(0.5, 0.5, 0), Vector3(0.5, -0.5, 0), Vector3(-0.5, -0.5, 0)]
+		var buv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+		for idx in [0, 1, 2, 0, 2, 3]:
+			sb.set_normal(Vector3(0, 0, 1))
+			sb.set_uv(buv[idx])
+			sb.add_vertex(bq[idx])
+		_bough_m = sb.commit()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90210
 	var groups := {}   # "mat|chunk|layer" -> items
@@ -272,13 +283,23 @@ func _build_woods() -> void:
 				_add_item(groups, "bark" + key, [trunk_m, Transform3D(lean * Basis.from_scale(Vector3(tr, th, tr)), base + lean * Vector3(0, th * 0.5, 0)), lit * 0.85, true])
 				var top := base + lean * Vector3(0, th, 0)
 				if pine:
-					var layers := rng.randi_range(3, 4)
-					for k in layers:
-						var f := float(k) / layers
-						var cr := lerpf(1.6, 0.55, f) * rng.randf_range(0.85, 1.15)
-						var ch_h := lerpf(2.4, 1.6, f)
-						var cy := lerpf(th * 0.35, th * 0.95, f)
-						_add_item(groups, "foliage" + key, [cone_m, Transform3D(Basis.from_scale(Vector3(cr, ch_h, cr)), base + lean * Vector3(0, cy + ch_h * 0.5, 0)), lit * lerpf(0.75, 1.0, f), true])
+					# a slim dark core, then tiers of drooping needle boughs
+					_add_item(groups, "foliage" + key, [cone_m, Transform3D(Basis.from_scale(Vector3(0.7, th * 0.7, 0.7)), base + lean * Vector3(0, th * 0.3 + th * 0.35, 0)), lit * 0.45, true])
+					var tiers := rng.randi_range(5, 7)
+					for k in tiers:
+						var f := float(k) / tiers
+						var ty := lerpf(th * 0.3, th * 0.98, f)
+						var sz := lerpf(2.4, 0.8, f) * rng.randf_range(0.9, 1.1)
+						var n := 6 if f < 0.7 else 4
+						var a0 := rng.randf() * TAU
+						for j in n:
+							var ang := a0 + TAU * j / n
+							var d := Vector3(cos(ang), -0.5 + f * 0.25, sin(ang)).normalized()
+							var bx := Vector3.UP.cross(d).normalized()
+							var bz := bx.cross(d)
+							var bas := Basis(bx, d, bz).scaled(Vector3(sz * 0.8, sz, 1.0))
+							var at := base + lean * Vector3(0, ty, 0) + d * sz * 0.5
+							_add_item(groups, "needles" + key, [_bough_m, Transform3D(bas, at), lit * lerpf(0.7, 1.0, f), true])
 				else:
 					# a dark core (so the crown never looks empty) wrapped in leaf cards
 					var core: ArrayMesh = _blobs[rng.randi() % _blobs.size()]
@@ -315,7 +336,7 @@ func _build_woods() -> void:
 		var parts: PackedStringArray = (key as String).split("|")
 		var mi := MeshInstance3D.new()
 		mi.mesh = TexGen.merge(groups[key])
-		mi.material_override = TexGen.leaf_mat() if parts[0] == "leaves" else TexGen.mat(parts[0])
+		mi.material_override = TexGen.leaf_mat(parts[0]) if parts[0] in ["leaves", "needles"] else TexGen.mat(parts[0])
 		mi.layers = int(parts[3])
 		mi.visibility_range_end = 110.0
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if parts[0] != "foliage" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1269,7 +1290,7 @@ func _parse_structures() -> void:
 		lights.append({"pos": Vector3(p.x, float(lp[2]) - 0.3, p.z), "col": _zone_color(lp[0], lp[1]), "r": 13.5})
 	for u in def.get("units", []):
 		var p := cell_center(u[1], u[2]) + Vector3(0, float(u[3]) + 0.05, 0)
-		if u[0] in ["warden", "husk", "brute", "crawler", "shield", "marksman"]:
+		if u[0] in ["warden", "husk", "brute", "crawler", "shield", "marksman", "ooze"]:
 			spawns.enemies.append([u[0], p, str(u[4]) if u.size() > 4 else ""])
 		else:
 			spawns.pickups.append([u[0], p])
