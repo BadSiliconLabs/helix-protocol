@@ -181,8 +181,9 @@ func _load_world(actors: bool, level_id := "ch1") -> void:
 
 	sky = MeshInstance3D.new()
 	var sm := SphereMesh.new()
-	sm.radius = 60.0
-	sm.height = 120.0
+	# (inside the camera's far plane, outside anything a level puts in view)
+	sm.radius = 140.0
+	sm.height = 280.0
 	sm.radial_segments = 24
 	sm.rings = 12
 	sky.mesh = sm
@@ -697,7 +698,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.6", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.7", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()

@@ -18,6 +18,9 @@ func setup(k: String, pos: Vector3) -> void:
 	light = (G.level.sample_light(pos) as Color) * 1.3 + Color(0.1, 0.1, 0.1)
 	model = Node3D.new()
 	add_child(model)
+	if _modelled(k):
+		Lighting.apply_layer(model, G.level.layer_at(pos))
+		return
 	match k:
 		"health":
 			_p(Vector3(0.5, 0.26, 0.32), Vector3.ZERO, Color(0.85, 0.87, 0.85))
@@ -72,6 +75,33 @@ func setup(k: String, pos: Vector3) -> void:
 			_p(Vector3(0.08, 0.1, 0.3), Vector3(0, -0.02, 0.3), Color(0.38, 0.24, 0.13))
 			_p(Vector3(0.08, 0.07, 0.18), Vector3(0, -0.04, -0.2), Color(0.38, 0.24, 0.13))
 	Lighting.apply_layer(model, G.level.layer_at(pos))
+
+
+## Modelled pickups: the real gun models, and item models from PropModels.
+func _modelled(k: String) -> bool:
+	var meshes: Array = []
+	if k in ["pistol", "smg", "shotgun", "tether", "cutter", "detonator"]:
+		var d: Dictionary = GunModels.build(k)
+		meshes.append([d.body, Vector3.ZERO])
+		for part in d.get("parts", {}):
+			meshes.append([d[part], d.parts[part]])
+		# (lying on its side, a little bigger so it reads from a distance)
+		model.rotation = Vector3(0, 0, 0)
+		model.scale = Vector3.ONE * 1.25
+	elif k in ["health", "medcase", "armor", "ammo", "grenade", "gene"]:
+		meshes.append([PropModels.build(k), Vector3.ZERO])
+	else:
+		return false
+	for e in meshes:
+		var mi := MeshInstance3D.new()
+		mi.mesh = e[0]
+		mi.position = e[1]
+		mi.visibility_range_end = 60.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		model.add_child(mi)
+		for m in Mk.apply(mi, false):
+			m.set_shader_parameter("amb", light * 1.15)
+	return true
 
 
 func _p(size: Vector3, pos: Vector3, col: Color) -> void:

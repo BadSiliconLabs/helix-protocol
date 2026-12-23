@@ -25,8 +25,16 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [x] Tests: tests/harbor_play (whole chapter, side quests, tools), tests/ui_shots
 
 ## Next
-- [ ] Chapter 7 (the Spire)
+- [ ] Epilogue / new game plus
+- [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
+
+## Done (v3.7)
+- [x] Chapter 7 "The Spire": plaza assault, the storm canal (swim under the floodwall), the atrium decks, the Helix Core (pull three cells), H-3 Prime, the ending (tests/spire_play)
+- [x] Model kit (scripts/mk.gd): extruded profiles with chamfers and worn edges, lathes, tubes, vertex-colour paint, photo grain + normal maps
+- [x] Weapons modelled (scripts/gun_models.gd): P-9, Kestrel SMG, Breacher, Kinetic Tether, Arc Cutter, Remote Detonator; modelled gloves and sleeves; the Wardens' carbine
+- [x] Props and pickups modelled (scripts/prop_models.gd) (tests/gallery_shots)
+- [x] Sky dome no longer hides geometry beyond 60 m
 
 ## Done (v3.6)
 - [x] Trees rebuilt: procedural branching trunks with root flare, leaf-card crowns with rounded normals and inner shadow, denser pines (folded boughs, no cone core), per-tree tint; undergrowth (grass, ferns, bushes, reeds, logs, stumps) (tests/tree_shots)

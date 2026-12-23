@@ -635,6 +635,77 @@ static func vm_mat(col: Color, texname := "grain") -> ShaderMaterial:
 	return m
 
 
+## Materials for Mk models: paint comes from vertex colours (rgb colour,
+## alpha = metallic), the photo texture only adds grain and a normal map.
+const MODEL_SHADER := """
+shader_type spatial;
+render_mode ambient_light_disabled, cull_back;
+uniform sampler2D detail : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D dnorm : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec4 amb : source_color = vec4(0.5, 0.5, 0.5, 1.0);
+uniform vec4 tint : source_color = vec4(1.0);
+uniform float dstr = 0.6;
+uniform float nstr = 0.6;
+uniform float glow = 0.0;
+uniform float gain = 1.0;
+//VM_VERTEX
+void fragment() {
+	vec3 d = texture(detail, UV).rgb;
+	float dl = dot(d, vec3(0.3333));
+	vec3 base = COLOR.rgb * tint.rgb * gain * mix(1.0, clamp(0.45 + dl * 1.15, 0.55, 1.45), dstr);
+	ALBEDO = base;
+	EMISSION = base * amb.rgb + base * glow;
+	NORMAL_MAP = texture(dnorm, UV).rgb;
+	NORMAL_MAP_DEPTH = nstr;
+	METALLIC = COLOR.a * 0.55;
+	ROUGHNESS = mix(0.82, 0.3, COLOR.a);
+	SPECULAR = 0.5;
+}
+"""
+const MODEL_VM_VERTEX := """
+const float VM_TAN = 0.52;
+void vertex() {
+	POSITION = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	POSITION.xy *= (1.0 / abs(PROJECTION_MATRIX[1][1])) / VM_TAN;
+	POSITION.z = mix(POSITION.w, POSITION.z, 0.06);
+}
+"""
+static var _model_sh := {}
+## per-texture strength of the grain (photo textures differ a lot)
+const MODEL_DETAIL := {"gunmetal": [0.45, 0.5], "fabric": [0.55, 0.7], "desk": [0.9, 0.5], "planks": [0.85, 0.6],
+	"metal": [0.5, 0.5], "armor": [0.5, 0.6], "concrete": [0.7, 0.8], "rust": [0.9, 0.7], "crate": [0.8, 0.6], "grate": [0.4, 0.5]}
+
+
+static func model_mat(detail: String, vm := false) -> ShaderMaterial:
+	var key := "vm" if vm else "world"
+	if not _model_sh.has(key):
+		var sh := Shader.new()
+		sh.code = MODEL_SHADER.replace("//VM_VERTEX", MODEL_VM_VERTEX if vm else "")
+		_model_sh[key] = sh
+	var m := ShaderMaterial.new()
+	m.shader = _model_sh[key]
+	if detail == "glow":
+		# self-lit bits: sights, coils, screens
+		m.set_shader_parameter("dstr", 0.0)
+		m.set_shader_parameter("nstr", 0.0)
+		m.set_shader_parameter("glow", 1.6)
+		m.set_shader_parameter("amb", Color(0.2, 0.2, 0.2))
+	elif hd_ok(detail):
+		m.set_shader_parameter("detail", _hd_t(detail, "c"))
+		var nm := _hd_t(detail, "n")
+		if nm:
+			m.set_shader_parameter("dnorm", nm)
+		var ds: Array = MODEL_DETAIL.get(detail, [0.6, 0.6])
+		m.set_shader_parameter("dstr", ds[0])
+		m.set_shader_parameter("nstr", ds[1])
+		m.set_shader_parameter("gain", 1.0 if vm else 1.3)
+	else:
+		m.set_shader_parameter("detail", tex(detail) if detail != "" else null)
+		m.set_shader_parameter("dstr", 0.3)
+		m.set_shader_parameter("nstr", 0.0)
+	return m
+
+
 ## Fresh per-object lit material. `col` is the surface colour; the ambient
 ## (baked indirect light where the object is) is set with set_amb().
 static func lit_mat(tname: String, col := Color.WHITE, ambient := Color(0.5, 0.5, 0.5)) -> ShaderMaterial:

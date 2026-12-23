@@ -32,6 +32,10 @@ func _ready() -> void:
 	var views: Array = [[Vector2(20, 50), Vector2(30, 40), 1.0], [Vector2(8, 34), Vector2(22, 44), 1.0], [Vector2(40, 56), Vector2(30, 44), 6.0], [Vector2(28, 42), Vector2(30, 40), 0.5]]
 	if lvl == "ch4":
 		views = [[Vector2(20, 10), Vector2(30, 20), 1.0], [Vector2(40, 30), Vector2(30, 20), 5.0]]
+	if lvl == "ch7":
+		views = [[Vector2(4, 26), Vector2(30, 28), 0.0], [Vector2(24, 28), Vector2(56, 28), 0.0], [Vector2(22, 52), Vector2(32, 54), 0.5],
+			[Vector2(31, 54), Vector2(33, 54), -2.4], [Vector2(62, 44), Vector2(72, 20), 0.0], [Vector2(64, 14), Vector2(80, 14), 12.0],
+			[Vector2(84, 34), Vector2(66, 20), 8.0], [Vector2(60, 52), Vector2(70, 52), 0.0]]
 	if lvl == "ch6":
 		views = [[Vector2(12, 31), Vector2(5, 37), 0.0], [Vector2(42, 19), Vector2(46, 24), 1.5], [Vector2(61, 27), Vector2(61, 42), 0.5],
 			[Vector2(38, 30), Vector2(50, 40), 4.0], [Vector2(70, 47), Vector2(85, 42), 0.0], [Vector2(46, 22), Vector2(46, 26), 1.0],

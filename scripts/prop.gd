@@ -121,6 +121,9 @@ func setup(k: String, pos: Vector3) -> void:
 	max_contacts_reported = 3
 	body_entered.connect(_on_body_entered)
 	mat = TexGen.lit_mat(def.tex, def.tint)
+	# modelled props: the shape code below still makes the collision, the
+	# placeholder mesh is swapped for the model further down
+	var modeled := PropModels.has(k)
 	var bottom := 0.0
 	match def.shape:
 		"box":
@@ -152,10 +155,10 @@ func setup(k: String, pos: Vector3) -> void:
 				var lip := MeshInstance3D.new()
 				lip.mesh = TexGen.cylinder(r * 0.9, 0.012, 12)
 				lip.material_override = TexGen.lit_mat("grain", paint_col * 0.9)
-				lip.position.y = h * 0.5 + 0.004
+				lip.position.y = h * 0.5 + (0.004 if not modeled else -0.007)
 				add_child(lip)
 				paint_mats.append(lip.material_override)
-			if k == "barrel":
+			if k == "barrel" and not modeled:
 				# raised ribs + lid
 				var rib_mat := TexGen.lit_mat("gunmetal", Color(0.45, 0.12, 0.08))
 				for ry in [-0.33, 0.33]:
@@ -228,10 +231,7 @@ func setup(k: String, pos: Vector3) -> void:
 		lamp.material_override = TexGen.glow_mat(Color(0.3, 1.0, 0.4))
 		lamp.position = Vector3(0.12, 0.15, 0)
 		add_child(lamp)
-		var strap := MeshInstance3D.new()
-		strap.mesh = TexGen.bevel_box(Vector3(0.4, 0.05, 0.16), 0.005, 4.0)
-		strap.material_override = TexGen.lit_mat("gunmetal", Color(0.15, 0.15, 0.15))
-		add_child(strap)
+		lamp.position = Vector3(0.0, 0.185, 0)
 	if k == "brain":
 		# an ooze's brain, ripped out: lumpy, wet, glowing veins
 		for c in get_children():
@@ -243,7 +243,7 @@ func setup(k: String, pos: Vector3) -> void:
 			vein.material_override = TexGen.glow_mat(Color(0.5, 1.0, 0.75))
 			vein.rotation = Vector3(randf() * TAU, randf() * TAU, 0)
 			add_child(vein)
-	if k == "cell":
+	if k == "cell" and not modeled:
 		# a power cell: glowing core bands, terminals on top
 		var gm := TexGen.glow_mat(Color(0.35, 1.0, 0.7))
 		for gy in [-0.16, 0.0, 0.16]:
@@ -258,7 +258,7 @@ func setup(k: String, pos: Vector3) -> void:
 			term.material_override = TexGen.lit_mat("gunmetal", Color(0.8, 0.6, 0.3))
 			term.position = Vector3(tx, 0.34, 0)
 			add_child(term)
-	if k == "cabinet":
+	if k == "cabinet" and not modeled:
 		# drawer handles
 		var hm := TexGen.lit_mat("gunmetal", Color(0.75, 0.76, 0.78))
 		for dy in [0.38, 0.0, -0.38]:
@@ -280,6 +280,17 @@ func setup(k: String, pos: Vector3) -> void:
 		if c is MeshInstance3D and (c as MeshInstance3D).material_override is ShaderMaterial:
 			if not lit_mats.has(c.material_override):
 				lit_mats.append(c.material_override)
+	if modeled:
+		for c in get_children():
+			if c is MeshInstance3D and (c as MeshInstance3D).material_override == mat:
+				c.queue_free()
+		var mm := MeshInstance3D.new()
+		mm.mesh = PropModels.build(k)
+		mm.visibility_range_end = 80.0
+		mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if radius >= 0.3 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mm)
+		for m2 in Mk.apply(mm, false):
+			lit_mats.append(m2)
 	_relight()
 
 

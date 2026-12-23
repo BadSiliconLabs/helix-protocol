@@ -335,25 +335,14 @@ func _vm_grip_hand(parent: Node3D, pos: Vector3, side: float, tilt := 0.25) -> N
 	h.position = pos
 	h.rotation.x = tilt
 	parent.add_child(h)
-	var x := side
-	_vp(h, Vector3(0.03, 0.088, 0.088), Vector3(0.031 * x, 0.0, 0.004), GLOVE, Vector3.ZERO, false, "fabric")
-	_vp(h, Vector3(0.07, 0.078, 0.03), Vector3(-0.004 * x, -0.004, -0.04), GLOVE, Vector3.ZERO, false, "fabric")
-	_vp(h, Vector3(0.022, 0.072, 0.036), Vector3(-0.031 * x, -0.004, -0.022), GLOVE, Vector3.ZERO, false, "fabric")
-	# knuckle ridges
-	for k in 3:
-		_vp(h, Vector3(0.074, 0.008, 0.033), Vector3(-0.004 * x, 0.026 - k * 0.025, -0.043), GLOVE * 0.78, Vector3.ZERO, false, "fabric")
-	_vp(h, Vector3(0.022, 0.024, 0.062), Vector3(-0.024 * x, 0.046, -0.016), GLOVE, Vector3(0, 0.25 * x, 0), false, "fabric")
-	_vp(h, Vector3(0.068, 0.07, 0.06), Vector3(0.026 * x, -0.03, 0.062), GLOVE * 0.92, Vector3.ZERO, false, "fabric")
+	_vmesh(h, GunModels.glove("grip", side))
 	var arm := Node3D.new()
-	arm.position = Vector3(0.03 * x, -0.045, 0.08)
+	arm.position = Vector3(0.025 * side, -0.05, 0.085)
 	# right forearm runs back-right; the left one swings out to the left so
 	# the two arms never cross
-	# (+yaw swings the forearm, which runs along +Z, toward +X = right)
-	arm.rotation = Vector3(0.5 - tilt, 0.3 if x > 0.0 else -0.95, 0)
+	arm.rotation = Vector3(0.5 - tilt, 0.3 if side > 0.0 else -0.95, 0)
 	h.add_child(arm)
-	_vr(arm, "cyl", Vector3(0.09, 0.07, 0.09), Vector3(0, 0, 0.02), CUFF, Vector3(PI * 0.5, 0, 0), false, "armor")
-	_vr(arm, "cap", Vector3(0.1, 0.5, 0.1), Vector3(0, 0, 0.27), SLEEVE, Vector3(PI * 0.5, 0, 0), false, "fabric")
-	_vp(arm, Vector3(0.1, 0.05, 0.12), Vector3(0, 0.035, 0.2), CUFF * 0.9, Vector3.ZERO, false, "armor")
+	_vmesh(arm, GunModels.sleeve(0.55))
 	return h
 
 
@@ -362,173 +351,81 @@ func _vm_under_hand(parent: Node3D, pos: Vector3) -> Node3D:
 	var h := Node3D.new()
 	h.position = pos
 	parent.add_child(h)
-	_vp(h, Vector3(0.078, 0.026, 0.1), Vector3(0, -0.034, 0), GLOVE, Vector3.ZERO, false, "fabric")
-	_vp(h, Vector3(0.022, 0.05, 0.094), Vector3(-0.045, -0.008, 0), GLOVE, Vector3.ZERO, false, "fabric")
-	for k in 3:
-		_vp(h, Vector3(0.026, 0.008, 0.096), Vector3(-0.046, 0.018 - k * 0.016, 0), GLOVE * 0.78, Vector3.ZERO, false, "fabric")
-	_vp(h, Vector3(0.02, 0.032, 0.075), Vector3(0.042, -0.008, -0.005), GLOVE, Vector3.ZERO, false, "fabric")
-	_vp(h, Vector3(0.07, 0.066, 0.06), Vector3(-0.022, -0.05, 0.06), GLOVE * 0.92, Vector3.ZERO, false, "fabric")
+	_vmesh(h, GunModels.glove("under", -1.0))
 	var arm := Node3D.new()
-	arm.position = Vector3(-0.03, -0.065, 0.08)
+	arm.position = Vector3(-0.025, -0.07, 0.08)
 	arm.rotation = Vector3(0.3, -1.0, 0)
 	h.add_child(arm)
-	_vr(arm, "cyl", Vector3(0.09, 0.07, 0.09), Vector3(0, 0, 0.02), CUFF, Vector3(PI * 0.5, 0, 0), false, "armor")
-	_vr(arm, "cap", Vector3(0.1, 0.54, 0.1), Vector3(0, 0, 0.29), SLEEVE, Vector3(PI * 0.5, 0, 0), false, "fabric")
-	_vp(arm, Vector3(0.1, 0.05, 0.12), Vector3(0, 0.03, 0.2), CUFF * 0.9, Vector3.ZERO, false, "armor")
+	_vmesh(arm, GunModels.sleeve(0.58))
 	return h
 
 
-## Each gun is built in "grip space": origin in the firing hand, -Z forward.
-func _build_vm() -> void:
-	var dark := Color(0.27, 0.28, 0.3)
-	var steel := Color(0.6, 0.63, 0.67)
-	var poly := Color(0.24, 0.25, 0.24)
-	var wood := Color(0.78, 0.5, 0.28)
-	var brass := Color(1.0, 0.78, 0.35)
-	var red := Color(0.78, 0.18, 0.13)
-	var black := Color(0.1, 0.1, 0.11)
-
-	# ---- P-9 sidearm: polymer frame, steel slide that kicks back
+## A modelled gun in the first-person view: its body, plus its moving parts
+## (slide, pump) as child nodes in vm_parts.
+func _vmodel(kind: String) -> Node3D:
 	var g := Node3D.new()
 	vm.add_child(g)
-	vm_guns["pistol"] = g
+	vm_guns[kind] = g
+	var d: Dictionary = GunModels.build(kind)
+	_vmesh(g, d.body)
+	for part in d.get("parts", {}):
+		var n := Node3D.new()
+		n.position = d.parts[part]
+		g.add_child(n)
+		vm_parts[part] = n
+		_vmesh(n, d[part])
+	return g
+
+
+func _vmesh(parent: Node3D, mesh: ArrayMesh) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	var mats := Mk.apply(mi, true)
+	for i in mats.size():
+		var glow: bool = mesh.surface_get_name(i) == "glow"
+		vm_mats.append([mats[i], Color.WHITE, glow])
+		if glow:
+			glow_mats.append([mats[i], Color.WHITE])
+
+
+func _build_vm() -> void:
+	# Guns are modelled meshes (GunModels); hands are still built here.
+	var g := _vmodel("pistol")
 	g.position = Vector3(-0.025, 0.0, 0.0)
 	g.rotation = Vector3(-0.02, 0.07, 0)
-	_vp(g, Vector3(0.03, 0.105, 0.046), Vector3(0, -0.012, 0.004), poly, Vector3(0.25, 0, 0), false, "fabric")
-	_vp(g, Vector3(0.032, 0.012, 0.05), Vector3(0, -0.066, 0.02), dark)
-	_vp(g, Vector3(0.03, 0.032, 0.17), Vector3(0, 0.05, -0.05), poly, Vector3.ZERO, false, "fabric")
-	_vp(g, Vector3(0.012, 0.008, 0.052), Vector3(0, 0.024, -0.07), poly)
-	_vp(g, Vector3(0.012, 0.03, 0.008), Vector3(0, 0.036, -0.095), poly)
-	_vp(g, Vector3(0.006, 0.022, 0.008), Vector3(0, 0.04, -0.062), dark)
-	_vp(g, Vector3(0.018, 0.018, 0.014), Vector3(0, 0.074, -0.152), black)
-	var slide := Node3D.new()
-	slide.position = Vector3(0, 0.078, -0.05)
-	g.add_child(slide)
-	vm_parts["slide"] = slide
-	_vp(slide, Vector3(0.034, 0.034, 0.19), Vector3.ZERO, steel)
-	for k in 4:
-		_vp(slide, Vector3(0.036, 0.024, 0.005), Vector3(0, 0, 0.06 + k * 0.009), dark)
-	_vp(slide, Vector3(0.004, 0.012, 0.042), Vector3(0.017, 0.008, -0.01), black)
-	_vp(slide, Vector3(0.006, 0.01, 0.008), Vector3(0, 0.021, -0.088), dark)
-	_vp(slide, Vector3(0.026, 0.01, 0.008), Vector3(0, 0.021, 0.086), dark)
-	_vp(slide, Vector3(0.004, 0.004, 0.004), Vector3(0, 0.027, -0.088), Color(0.5, 1.2, 0.9), Vector3.ZERO, true)
 	_vm_grip_hand(g, Vector3.ZERO, 1.0)
-	muzzles["pistol"] = Vector3(0, 0.078, -0.165)
+	muzzles["pistol"] = Vector3(0, 0.074, -0.155)
 
-	# ---- Kestrel SMG: upper receiver, shroud, curved mag, wire stock, foregrip
-	g = Node3D.new()
-	vm.add_child(g)
-	vm_guns["smg"] = g
+	g = _vmodel("smg")
 	g.rotation = Vector3(-0.02, 0.06, 0)
-	_vp(g, Vector3(0.032, 0.1, 0.045), Vector3(0, -0.012, 0.005), poly, Vector3(0.22, 0, 0), false, "fabric")
-	_vp(g, Vector3(0.044, 0.045, 0.21), Vector3(0, 0.055, -0.05), dark)
-	_vp(g, Vector3(0.05, 0.056, 0.27), Vector3(0, 0.1, -0.065), steel)
-	_vp(g, Vector3(0.004, 0.02, 0.05), Vector3(0.026, 0.1, -0.04), black)
-	_vp(g, Vector3(0.022, 0.012, 0.23), Vector3(0, 0.134, -0.065), dark)
-	for k in 6:
-		_vp(g, Vector3(0.024, 0.005, 0.006), Vector3(0, 0.142, -0.16 + k * 0.035), black)
-	_vp(g, Vector3(0.03, 0.024, 0.022), Vector3(0, 0.15, 0.04), dark)
-	_vp(g, Vector3(0.01, 0.03, 0.01), Vector3(0, 0.15, -0.19), dark)
-	_vr(g, "cyl", Vector3(0.044, 0.15, 0.044), Vector3(0, 0.092, -0.26), dark, Vector3(PI * 0.5, 0, 0))
-	for k in 3:
-		_vr(g, "cyl", Vector3(0.048, 0.012, 0.048), Vector3(0, 0.092, -0.22 - k * 0.035), black, Vector3(PI * 0.5, 0, 0))
-	_vr(g, "cyl", Vector3(0.034, 0.13, 0.034), Vector3(0, 0.092, -0.39), black, Vector3(PI * 0.5, 0, 0))
-	_vp(g, Vector3(0.028, 0.08, 0.048), Vector3(0, 0.0, -0.12), dark, Vector3(-0.15, 0, 0))
-	_vp(g, Vector3(0.028, 0.07, 0.046), Vector3(0, -0.07, -0.135), dark, Vector3(-0.35, 0, 0))
-	_vp(g, Vector3(0.03, 0.09, 0.036), Vector3(0, 0.02, -0.28), poly, Vector3(0.1, 0, 0), false, "fabric")
-	for sx in [-0.018, 0.018]:
-		_vp(g, Vector3(0.008, 0.01, 0.2), Vector3(sx, 0.085, 0.16), dark)
-	_vp(g, Vector3(0.046, 0.075, 0.014), Vector3(0, 0.07, 0.265), dark)
-	_vp(g, Vector3(0.022, 0.012, 0.02), Vector3(-0.03, 0.112, 0.0), dark)
 	_vm_grip_hand(g, Vector3.ZERO, 1.0, 0.22)
 	_vm_grip_hand(g, Vector3(0, 0.02, -0.28), -1.0, 0.1)
-	muzzles["smg"] = Vector3(0, 0.092, -0.46)
+	muzzles["smg"] = Vector3(0, 0.096, -0.52)
 
-	# ---- Breacher pump shotgun: hand on the stock wrist, other on the pump
-	g = Node3D.new()
-	vm.add_child(g)
-	vm_guns["shotgun"] = g
+	g = _vmodel("shotgun")
 	g.position = Vector3(0.01, -0.01, 0.02)
 	g.rotation = Vector3(-0.03, 0.05, 0)
-	_vp(g, Vector3(0.052, 0.072, 0.2), Vector3(0, 0.072, -0.07), steel)
-	_vp(g, Vector3(0.004, 0.024, 0.06), Vector3(0.027, 0.08, -0.06), black)
-	_vp(g, Vector3(0.042, 0.065, 0.13), Vector3(0, 0.025, 0.06), wood, Vector3(0.3, 0, 0), false, "desk")
-	_vp(g, Vector3(0.05, 0.095, 0.26), Vector3(0, -0.01, 0.24), wood, Vector3(0.14, 0, 0), false, "desk")
-	_vp(g, Vector3(0.054, 0.104, 0.022), Vector3(0, -0.03, 0.375), black, Vector3(0.14, 0, 0))
-	_vp(g, Vector3(0.012, 0.008, 0.06), Vector3(0, 0.026, -0.045), dark)
-	_vp(g, Vector3(0.007, 0.022, 0.008), Vector3(0, 0.04, -0.04), dark)
-	for k in 4:
-		_vp(g, Vector3(0.012, 0.022, 0.044), Vector3(-0.033, 0.075, -0.13 + k * 0.03), red, Vector3(0.5 * PI, 0, 0), false, "fabric")
-		_vp(g, Vector3(0.013, 0.024, 0.01), Vector3(-0.033, 0.075, -0.108 + k * 0.03), brass, Vector3(0.5 * PI, 0, 0))
-	_vr(g, "cyl", Vector3(0.036, 0.52, 0.036), Vector3(0, 0.106, -0.42), dark, Vector3(PI * 0.5, 0, 0))
-	_vr(g, "cyl", Vector3(0.032, 0.44, 0.032), Vector3(0, 0.068, -0.38), dark, Vector3(PI * 0.5, 0, 0))
-	_vp(g, Vector3(0.042, 0.072, 0.022), Vector3(0, 0.088, -0.63), dark)
-	_vp(g, Vector3(0.008, 0.008, 0.008), Vector3(0, 0.127, -0.66), brass)
-	var pump := Node3D.new()
-	pump.position = Vector3(0, 0.068, -0.37)
-	g.add_child(pump)
-	vm_parts["pump"] = pump
-	_vp(pump, Vector3(0.058, 0.052, 0.17), Vector3.ZERO, wood, Vector3.ZERO, false, "desk")
-	for k in 5:
-		_vp(pump, Vector3(0.06, 0.054, 0.008), Vector3(0, 0, -0.06 + k * 0.03), wood * 0.6, Vector3.ZERO, false, "desk")
-	_vm_under_hand(pump, Vector3(0, -0.005, 0.01))
-	_vm_grip_hand(g, Vector3(0, 0.02, 0.06), 1.0, 0.35)
-	muzzles["shotgun"] = Vector3(0, 0.106, -0.66)
+	_vm_under_hand(vm_parts["pump"], Vector3(0, -0.012, 0.01))
+	_vm_grip_hand(g, Vector3(0, -0.005, 0.07), 1.0, 0.35)
+	muzzles["shotgun"] = Vector3(0, 0.094, -0.72)
 
-	# ---- Kinetic Tether: the v1 emitter model, re-seated in the new hand
-	g = Node3D.new()
-	vm.add_child(g)
-	vm_guns["tether"] = g
+	g = _vmodel("tether")
 	g.rotation = Vector3(-0.02, 0.06, 0)
-	var tg := Node3D.new()
-	tg.scale = Vector3.ONE * 0.62
-	tg.position = Vector3(0, 0.075, -0.08) * 0.62
-	g.add_child(tg)
-	var coil := Color(0.3, 0.85, 0.75)
-	_vp(tg, Vector3(0.05, 0.12, 0.07), Vector3(0, -0.08, 0.06), poly, Vector3(0.25, 0, 0), false, "fabric")
-	_vp(tg, Vector3(0.13, 0.12, 0.28), Vector3(0, 0.02, -0.04), Color(0.42, 0.45, 0.5), Vector3.ZERO, false, "armor")
-	_vp(tg, Vector3(0.09, 0.05, 0.22), Vector3(0, 0.1, -0.02), dark)
-	_vp(tg, Vector3(0.03, 0.02, 0.14), Vector3(0.066, 0.03, -0.03), Color(0.4, 1.1, 0.95), Vector3.ZERO, true)
-	_vr(tg, "cyl", Vector3(0.07, 0.13, 0.07), Vector3(0, 0.02, -0.22), dark, Vector3(PI * 0.5, 0, 0), false, "gunmetal", 0.8)
-	_vp(tg, Vector3(0.02, 0.02, 0.2), Vector3(-0.05, -0.04, 0.05), Color(0.15, 0.15, 0.16), Vector3(0.3, 0, 0))
-	for rz in [-0.21, -0.28]:
-		_vp(tg, Vector3(0.18, 0.022, 0.022), Vector3(0, 0.105, rz), coil, Vector3.ZERO, true)
-		_vp(tg, Vector3(0.18, 0.022, 0.022), Vector3(0, -0.065, rz), coil, Vector3.ZERO, true)
-		_vp(tg, Vector3(0.022, 0.17, 0.022), Vector3(0.08, 0.02, rz), coil, Vector3.ZERO, true)
-		_vp(tg, Vector3(0.022, 0.17, 0.022), Vector3(-0.08, 0.02, rz), coil, Vector3.ZERO, true)
-	_vr(tg, "sph", Vector3(0.045, 0.045, 0.045), Vector3(0, 0.02, -0.3), Color(0.6, 1.2, 1.1), Vector3.ZERO, true)
-	# side handle for the support hand
-	_vp(tg, Vector3(0.03, 0.12, 0.04), Vector3(-0.1, -0.02, -0.12), poly, Vector3(0.15, 0, 0), false, "fabric")
 	_vm_grip_hand(g, Vector3.ZERO, 1.0)
-	_vm_grip_hand(g, Vector3(-0.062, 0.062, -0.155), -1.0, 0.15)
-	muzzles["tether"] = Vector3(0, 0.087, -0.27)
-	# ---- Arc Cutter: orange torch body, gas bottle, glowing nozzle
-	g = Node3D.new()
-	vm.add_child(g)
-	vm_guns["cutter"] = g
+	_vm_grip_hand(g, Vector3(-0.06, 0.02, -0.15), -1.0, 0.15)
+	muzzles["tether"] = Vector3(0, 0.095, -0.35)
+
+	g = _vmodel("cutter")
 	g.rotation = Vector3(-0.03, 0.06, 0)
-	var orange := Color(0.92, 0.5, 0.15)
-	_vp(g, Vector3(0.05, 0.12, 0.07), Vector3(0, -0.07, 0.05), poly, Vector3(0.25, 0, 0), false, "fabric")
-	_vp(g, Vector3(0.08, 0.09, 0.24), Vector3(0, 0.02, -0.06), orange, Vector3.ZERO, false, "armor")
-	_vp(g, Vector3(0.06, 0.06, 0.16), Vector3(0, 0.1, 0.02), Color(0.3, 0.55, 0.35), Vector3.ZERO, false, "armor")
-	_vp(g, Vector3(0.03, 0.03, 0.18), Vector3(0, 0.03, -0.26), dark)
-	_vp(g, Vector3(0.04, 0.04, 0.03), Vector3(0, 0.03, -0.35), black)
-	_vp(g, Vector3(0.022, 0.022, 0.02), Vector3(0, 0.03, -0.37), Color(1.2, 0.7, 0.3), Vector3.ZERO, true)
-	_vp(g, Vector3(0.09, 0.012, 0.012), Vector3(0, 0.07, -0.1), Color(1.0, 0.75, 0.2), Vector3.ZERO, true)
 	_vm_grip_hand(g, Vector3.ZERO, 1.0)
-	muzzles["cutter"] = Vector3(0, 0.03, -0.38)
-	# ---- Remote detonator: a chunky handset with an antenna and a red button
-	g = Node3D.new()
-	vm.add_child(g)
-	vm_guns["detonator"] = g
+	muzzles["cutter"] = Vector3(0, 0.085, -0.41)
+
+	g = _vmodel("detonator")
 	g.rotation = Vector3(0.25, 0.2, 0)
-	_vp(g, Vector3(0.07, 0.15, 0.05), Vector3(0, 0.04, -0.02), Color(0.32, 0.34, 0.3), Vector3.ZERO, false, "armor")
-	_vp(g, Vector3(0.05, 0.05, 0.01), Vector3(0, 0.07, -0.05), Color(0.1, 0.12, 0.1))
-	_vp(g, Vector3(0.03, 0.02, 0.03), Vector3(0, 0.12, -0.035), Color(1.2, 0.15, 0.1), Vector3.ZERO, true)
-	_vp(g, Vector3(0.01, 0.14, 0.01), Vector3(0.025, 0.18, -0.01), black)
-	_vp(g, Vector3(0.016, 0.016, 0.016), Vector3(0.025, 0.25, -0.01), Color(1.0, 0.8, 0.2), Vector3.ZERO, true)
 	_vm_grip_hand(g, Vector3(0, -0.04, 0.02), 1.0, 0.1)
-	muzzles["detonator"] = Vector3(0, 0.12, -0.04)
+	muzzles["detonator"] = Vector3(0, 0.128, -0.015)
 	_build_wrist()
 	# muzzle points were given in each gun's grip space
 	for k in muzzles:

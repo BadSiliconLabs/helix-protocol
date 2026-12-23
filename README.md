@@ -85,6 +85,15 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.7:** **Chapter 7: The Spire** (the finale): the resistance storms the plaza in front of
+  the Directorate's tower while you go in underneath, down the storm canal and under its
+  floodwall, up the Spire's atrium to the Helix Core. Pull its three cells, survive H-3
+  "Prime" and walk out the front door. **New weapon and object models**: every gun is now a
+  modelled mesh (side profiles with chamfered, worn edges, lathed barrels, real sights,
+  slides, trigger guards, shell saddles, coils), with modelled gloves and sleeves; the Wardens
+  carry a bullpup carbine; crates, barrels, boxes, cinder blocks, pipes, paint tins, filing
+  cabinets, desks, office chairs, power cells, charges, armour plates, riot shields and every
+  pickup are modelled too. The sky no longer hides anything more than 60 m away.
 - **v3.6:** **Chapter 6: Upriver**: the ferry is holed and beached below a Warden bridge post.
   Follow the river on foot with Okafor and Rook: a ruined riverside road, a **flooded lock** you
   dive into for a power cell, a bridge post whose gate it powers (or swim the river instead), the
@@ -246,6 +255,7 @@ Pick a level from **PLAY** on the main menu:
 - **Chapter 4: Harbor**: the story chapter (see v3.0 above).
 - **Chapter 5: The Surface**: the city above, the Hunter, the ferry (see v3.5 above).
 - **Chapter 6: Upriver**: the river, the flooded lock, Kestrel Mill (see v3.6 above).
+- **Chapter 7: The Spire**: the plaza, the storm canal, the Helix Core (see v3.7 above).
 - **Arena: Spectator Battle**: you start in ghost mode (fly, unseen); soldiers dig in on the west
   side, monsters come out of the nest in the east, and reinforcements keep both sides going.
   The spawn menu works here too. Turn ghost mode off (F2 / pause menu) to join in.

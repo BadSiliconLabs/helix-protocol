@@ -534,19 +534,16 @@ func _build_warden() -> void:
 	# rifle on its own rig (stock in the right shoulder), so it can aim and kick
 	gun_rig = _pivot(Vector3(0.14, 1.44, -0.12))
 	var gm := Color(0.36, 0.37, 0.4)
-	_part(gun_rig, Vector3(0.06, 0.13, 0.05), Vector3(0, -0.02, 0.11), dark, Vector3.ZERO, "gun", "gunmetal", 0.012)
-	_part(gun_rig, Vector3(0.05, 0.08, 0.2), Vector3(0, 0.0, 0.0), gm, Vector3.ZERO, "gun", "gunmetal", 0.012)
-	_part(gun_rig, Vector3(0.07, 0.1, 0.3), Vector3(0, 0.02, -0.24), gm, Vector3.ZERO, "gun", "gunmetal", 0.015)
-	_part(gun_rig, Vector3(0.05, 0.06, 0.12), Vector3(0, 0.1, -0.22), dark, Vector3.ZERO, "gun", "gunmetal", 0.01)
-	_glow(gun_rig, Vector3(0.03, 0.03, 0.01), Vector3(0, 0.1, -0.285), Color(1.0, 0.4, 0.2), "gun")
-	_part(gun_rig, Vector3(0.05, 0.16, 0.07), Vector3(0, -0.1, -0.3), dark, Vector3(0.15, 0, 0), "gun", "gunmetal", 0.01)
-	_part(gun_rig, Vector3(0.045, 0.12, 0.06), Vector3(0, -0.08, -0.13), dark, Vector3(-0.3, 0, 0), "gun", "gunmetal", 0.01)
-	_part(gun_rig, Vector3(0.075, 0.08, 0.26), Vector3(0, 0.02, -0.52), dark, Vector3.ZERO, "gun", "gunmetal", 0.012)
-	for k in 3:
-		_part(gun_rig, Vector3(0.078, 0.012, 0.03), Vector3(0, 0.066, -0.44 - k * 0.07), gm, Vector3.ZERO, "gun", "gunmetal", 0.004)
-	_rp(gun_rig, "cyl", Vector3(0.032, 0.22, 0.032), Vector3(0, 0.03, -0.74), dark, Vector3(PI * 0.5, 0, 0), "gun", "gunmetal")
-	_rp(gun_rig, "cyl", Vector3(0.05, 0.07, 0.05), Vector3(0, 0.03, -0.86), gm, Vector3(PI * 0.5, 0, 0), "gun", "gunmetal")
-	_rp(gun_rig, "cyl", Vector3(0.045, 0.16, 0.045), Vector3(0, 0.12, -0.2), dark, Vector3(PI * 0.5, 0, 0), "gun", "gunmetal")
+	# the carbine is a modelled mesh (GunModels); merged like any other part
+	var carb := MeshInstance3D.new()
+	carb.mesh = GunModels.carbine()
+	carb.set_meta("tex", "gunmetal")
+	carb.set_meta("col", Color.WHITE)
+	carb.scale = Vector3.ONE * bs
+	carb.visibility_range_end = 80.0
+	gun_rig.add_child(carb)
+	parts.append([carb, "gun", Vector3(0.08, 0.22, 1.0) * bs])
+	_glow(gun_rig, Vector3(0.03, 0.03, 0.01), Vector3(0, 0.12, -0.317), Color(1.0, 0.4, 0.2), "gun")
 	muzzle = Node3D.new()
 	muzzle.position = Vector3(0, 0.03, -0.9)
 	gun_rig.add_child(muzzle)
