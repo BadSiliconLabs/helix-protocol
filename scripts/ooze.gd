@@ -73,13 +73,26 @@ var dye := Color(0, 0, 0, 0)
 var dye_t := 0.0
 var trail_t := 0.0
 const BASE_COL := Color(0.35, 0.95, 0.6, 0.48)
+## variants: a spitter (lobs acid) and an armoured one (a crystal shell)
+var spitter := false
+var shell_hp := 0.0
+var crystals: Array = []
+var base_col := BASE_COL
+var spit_cd := 2.0
 
 
 func setup(k: String, pos: Vector3) -> void:
 	kind = "ooze"
 	variant = ""
 	bs = {"ooze_small": 0.55, "ooze_big": 1.45}.get(k, 1.0)
+	spitter = k == "ooze_spit"
+	if spitter:
+		base_col = Color(0.75, 0.95, 0.2, 0.5)
 	_init_body(pos)
+	if k == "ooze_armor":
+		_grow_shell()
+	for m in [jmat] + blobs.map(func(b): return b[1]):
+		(m as ShaderMaterial).set_shader_parameter("col", base_col)
 
 
 func _init_body(pos: Vector3) -> void:
@@ -169,6 +182,17 @@ func core_world() -> Vector3:
 func take_damage(dmg: float, hit_pos: Vector3, dir: Vector3) -> void:
 	if not alive:
 		return
+	if shell_hp > 0.0:
+		# the crystal shell: bullets just chip it; heavy hits and blasts crack it
+		G.fx.sparks(hit_pos, -dir, 6)
+		G.sfx.play("thud_metal", hit_pos, -2.0, 0.2)
+		if dmg >= 20.0:
+			shell_hp -= dmg
+			if shell_hp <= 0.0:
+				_shatter_shell(dir)
+		if not alerted:
+			alert()
+		return
 	var c := core_world()
 	var to := c - hit_pos
 	var along := to.dot(dir)
@@ -244,6 +268,12 @@ func _die(dir: Vector3, dmg: float) -> void:
 			(s[0] as RigidBody3D).freeze = false
 			remove_collision_exception_with(s[0])
 	swallowed.clear()
+
+
+## It sees from the top of its jelly, past whatever it has swallowed.
+func _sees_point(p: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(center() + Vector3(0, radius * 0.6, 0), p, G.L_WORLD)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
 func limb_at(_p: Vector3) -> String:
@@ -328,6 +358,13 @@ func _think(dt: float) -> Vector3:
 		if d < 3.6 * maxf(bs, 0.7) and attack_cd <= 0.0 and threat_visible:
 			_lash(t)
 			return Vector3.ZERO
+		if spitter and threat_visible and d > 4.5 and d < 20.0:
+			spit_cd -= dt
+			if spit_cd <= 0.0:
+				_spit_acid(t)
+			if d < 10.0:
+				# keeps its distance
+				return Vector3.ZERO
 		move_to(target_pos(t))
 		return nav_move()
 	# nothing to fight: eat the dead
@@ -350,6 +387,56 @@ func _think(dt: float) -> Vector3:
 			move_to(cp)
 			return nav_move()
 	return Vector3(sin(time * 0.3), 0, cos(time * 0.23)) * 0.3
+
+
+## Armoured: violet crystal plates grown all over the jelly.
+func _grow_shell() -> void:
+	shell_hp = 90.0 * bs
+	base_col = Color(0.65, 0.4, 1.0, 0.45)
+	var gm := TexGen.lit_mat("rock", Color(0.6, 0.45, 0.9), Color(0.7, 0.6, 1.0))
+	mats.append([gm, Color.WHITE])
+	for k in 9:
+		var cr := MeshInstance3D.new()
+		cr.mesh = TexGen.prim("cyl", Vector3(0.22, 0.42, 0.22) * bs, 0.1)
+		cr.material_override = gm
+		var th := TAU * k / 9.0
+		var ph := randf_range(0.15, 1.2)
+		var n := Vector3(cos(th) * sin(ph), cos(ph), sin(th) * sin(ph))
+		cr.position = Vector3(0, radius * 0.8, 0) + n * radius * 0.9
+		cr.basis = Basis.looking_at(-n, Vector3.FORWARD if absf(n.y) > 0.9 else Vector3.UP) * Basis(Vector3.RIGHT, -PI * 0.5)
+		model.add_child(cr)
+		crystals.append(cr)
+
+
+func _shatter_shell(dir: Vector3) -> void:
+	shell_hp = 0.0
+	G.sfx.play("break", center(), 4.0, 0.1)
+	for cr in crystals:
+		var pr := Prop.new()
+		get_parent().add_child(pr)
+		pr.setup("block", (cr as Node3D).global_position)
+		pr.global_position = (cr as Node3D).global_position
+		pr.linear_velocity = ((cr as Node3D).global_position - center()).normalized() * 5.0 + dir * 2.0
+		(cr as Node).queue_free()
+	crystals.clear()
+	base_col = BASE_COL
+	jmat.set_shader_parameter("col", base_col)
+	if G.hud:
+		G.hud.message("SHELL SHATTERED")
+
+
+## Spitter: lobs a glob of acid that splashes and leaves a burning pool.
+func _spit_acid(t: Node3D) -> void:
+	spit_cd = randf_range(2.2, 3.2)
+	var from := center() + Vector3(0, radius * 0.5, 0)
+	var to := (t as Node3D).global_position + Vector3(0, 0.4, 0)
+	var flat := Vector2(to.x - from.x, to.z - from.z).length()
+	var tt := clampf(flat / 14.0, 0.4, 1.1)
+	var v := Vector3((to.x - from.x) / tt, (to.y - from.y + 0.5 * 15.0 * tt * tt) / tt, (to.z - from.z) / tt)
+	var g := OozeGlob.new()
+	get_parent().add_child(g)
+	g.launch(from, v, self)
+	G.sfx.play("splat", from, 2.0, 0.3)
 
 
 func _grow(k: float) -> void:
@@ -510,7 +597,7 @@ func _dye_tick(dt: float) -> void:
 		return
 	dye_t -= dt
 	var k := clampf(dye_t / 3.0, 0.0, 1.0)
-	var col := BASE_COL.lerp(Color(dye.r, dye.g, dye.b, 0.8), 0.85 * k)
+	var col := base_col.lerp(Color(dye.r, dye.g, dye.b, 0.8), 0.85 * k)
 	for m in [jmat] + blobs.map(func(b): return b[1]) + pod.map(func(p): return p.material_override):
 		(m as ShaderMaterial).set_shader_parameter("col", col)
 	trail_t -= dt

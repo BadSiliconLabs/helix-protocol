@@ -85,6 +85,13 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.5:** **Chapter 5: The Surface**: out of the lift into a ruined city at dusk with Dr. Okafor
+  and Rook following you: a rail yard, a dead street, an overgrown park full of Oozes, a Warden
+  checkpoint (cut the welded gate with the workshop's cutter, or blow the cracked wall with the
+  ranger hut's charges), and a last stand on the ferry dock. **The Hunter**: an armoured unit
+  built to bring you back; bullets bounce off its plates until you tear them off with the tether
+  (boss bar). New Oozes: the **Spitter** lobs acid that leaves burning pools; the **Armoured
+  Ooze** wears a crystal shell that only heavy hits and blasts can crack.
 - **v3.4:** **The Cistern**: a flooded, green-lit Ooze colony under Harbor's offices, with a side
   quest from Tomas, a big Ooze, paint cans and barrels to use on them, and a disposal log that
   reveals what the Oozes really are. Enemies vault waist-high cover (navigation routes over it).
@@ -226,6 +233,7 @@ Pick a level from **PLAY** on the main menu:
 - **Chapter 2: The Foundry**: catwalks, container stacks and a two-storey office block.
 - **Chapter 3: The Containment Ring**: one arena per enemy type (see v2.8 above).
 - **Chapter 4: Harbor**: the story chapter (see v3.0 above).
+- **Chapter 5: The Surface**: the city above, the Hunter, the ferry (see v3.5 above).
 - **Arena: Spectator Battle**: you start in ghost mode (fly, unseen); soldiers dig in on the west
   side, monsters come out of the nest in the east, and reinforcements keep both sides going.
   The spawn menu works here too. Turn ghost mode off (F2 / pause menu) to join in.

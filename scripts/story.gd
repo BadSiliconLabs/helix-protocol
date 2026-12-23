@@ -303,6 +303,14 @@ func act(a: Array) -> void:
 				if tr.id == a[1]:
 					fired[tr.id] = true
 					await run(tr.get("do", []))
+		"despawn":
+			# gone in a flash (the Hunter showing itself, then vanishing)
+			for e in G.enemies.duplicate():
+				if is_instance_valid(e) and e.tag == str(a[1]):
+					G.fx.explosion(e.global_position + Vector3(0, 1.0, 0))
+					G.sfx.play("slowmo_out", e.global_position, 0.0, 0.0)
+					G.enemies.erase(e)
+					e.queue_free()
 		"complete":
 			G.main.level_complete()
 		_:

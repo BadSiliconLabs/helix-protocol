@@ -25,9 +25,16 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [x] Tests: tests/harbor_play (whole chapter, side quests, tools), tests/ui_shots
 
 ## Next
-- [ ] Chapter 5 (the surface), using everything built so far
-- [ ] Ooze variants (a spitter, an armoured one)
+- [ ] Chapter 6 (upriver, the resistance base)
+- [ ] Water (the river, the cistern) as a real surface
 - [ ] Device play-test
+
+## Done (v3.5)
+- [x] Chapter 5 "The Surface": rail yard, street, park, checkpoint, dock; Okafor and Rook follow you; two ways through the checkpoint; a dock holdout; the ending on the ferry (tests/surface_play)
+- [x] The Hunter (boss): three armour plates only the tether can tear off, relentless tracking, taunts, a boss bar; a scripted first sighting
+- [x] Ooze Spitter (acid globs, burning pools) and Armoured Ooze (crystal shell cracked only by heavy hits / blasts) (tests/hunter_test)
+- [x] The tether rips shields / armour plates before grabbing loose props in the same beam
+- [x] Oozes see past what they have swallowed
 
 ## Done (v3.4)
 - [x] The Cistern (Harbor): an Ooze colony with a big Ooze, a side quest, a lore log (the Oozes are Helix subjects 1-6)

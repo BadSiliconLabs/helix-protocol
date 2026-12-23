@@ -20,6 +20,8 @@ const KINDS := {
 		"tex": "paintcan", "tint": Color(1, 1, 1), "mat": "metal"},
 	"pipe": {"shape": "box", "size": Vector3(0.1, 0.1, 1.8), "mass": 7.0, "hp": -1.0,
 		"tex": "gunmetal", "tint": Color(0.75, 0.7, 0.62), "mat": "metal"},
+	"plate": {"shape": "box", "size": Vector3(0.5, 0.42, 0.08), "mass": 9.0, "hp": -1.0,
+		"tex": "gunmetal", "tint": Color(0.2, 0.2, 0.22), "mat": "metal"},
 	"charge": {"shape": "box", "size": Vector3(0.38, 0.26, 0.14), "mass": 4.0, "hp": -1.0,
 		"tex": "fabric", "tint": Color(0.5, 0.48, 0.3), "mat": "soft"},
 	"brain": {"shape": "box", "size": Vector3(0.32, 0.26, 0.3), "mass": 3.0, "hp": -1.0,

@@ -126,6 +126,12 @@ var stagger_dir := Vector3.ZERO
 var dying_t := 0.0
 ## vaulting over waist-high cover
 var vault_t := 0.0
+## the Hunter: armour plates that only the tether can tear off
+var plates := 0
+var plate_nodes: Array = []
+var hp_max := 0.0
+var taunt_t := 6.0
+const HUNTER_LINES := ["SUBJECT SEVEN. YOU WILL COME WITH ME.", "YOU CANNOT HIDE FROM WHAT MADE YOU.", "I WAS BUILT FOR YOU.", "THERE IS NOWHERE LEFT TO RUN.", "COME HOME, SEVEN."]
 var vault_v := Vector3.ZERO
 var die_dir := Vector3.ZERO
 var die_dmg := 0.0
@@ -155,13 +161,13 @@ var hit_flash := 0.0
 ## Variants within the two families. `kind` stays the family ("warden" =
 ## human, "husk" = monster), so all the shared behaviour applies; `variant`
 ## adds the type's own body and tricks.
-const VARIANTS := {"brute": "husk", "crawler": "husk", "shield": "warden", "marksman": "warden"}
+const VARIANTS := {"brute": "husk", "crawler": "husk", "shield": "warden", "marksman": "warden", "hunter": "warden"}
 
 
 func setup(k: String, pos: Vector3) -> void:
 	variant = k if VARIANTS.has(k) else ""
 	kind = VARIANTS.get(k, k)
-	bs = {"brute": 1.45, "crawler": 0.78}.get(variant, 1.0)
+	bs = {"brute": 1.45, "crawler": 0.78, "hunter": 1.22}.get(variant, 1.0)
 	position = pos + Vector3(0, 0.05, 0)
 	collision_layer = G.L_ENEMY
 	collision_mask = G.L_WORLD | G.L_PROP | G.L_ENEMY | G.L_PLAYER
@@ -188,6 +194,7 @@ func setup(k: String, pos: Vector3) -> void:
 	_build_skin()
 	_roll_traits()
 	_variant_stats()
+	hp_max = hp
 	if kind == "warden":
 		_pose_warden(0.0, 0.0)
 	model.rotation.y = randf() * TAU
@@ -922,6 +929,11 @@ func _sense() -> void:
 				if float(mem[k].t) > newest:
 					newest = mem[k].t
 					threat = k
+	if variant == "hunter" and G.alive_player() and not G.ghost and alerted:
+		# it was built to find you
+		mem[G.player] = {"pos": G.player.global_position + Vector3(0, 1.2, 0), "t": time}
+		if threat == null:
+			threat = G.player
 	if threat != null and threat == G.player:
 		last_known = mem_pos(threat)
 
@@ -986,6 +998,11 @@ func _physics_process(dt: float) -> void:
 	if stagger_t > 0.0:
 		_stagger(dt)
 		return
+	if variant == "hunter" and alerted and G.hud and G.alive_player():
+		taunt_t -= dt
+		if taunt_t <= 0.0 and global_position.distance_to(G.player.global_position) < 30.0:
+			taunt_t = randf_range(9.0, 15.0)
+			G.hud.subtitle("THE HUNTER", HUNTER_LINES[randi() % HUNTER_LINES.size()], Color(1.0, 0.35, 0.3), 3.0)
 	_face_req = Vector3.INF
 	_update_laser()
 	leap_t -= dt
@@ -1439,6 +1456,11 @@ func take_damage(dmg: float, hit_pos: Vector3, dir: Vector3) -> void:
 	last_hit_head = hit_pos.y - global_position.y > head_y
 	if last_hit_head:
 		dmg *= 2.0
+	if plates > 0:
+		# rings off the armour: tear the plates off with the tether first
+		dmg *= 0.06
+		G.fx.sparks(hit_pos, -dir, 5)
+		G.sfx.play("thud_metal", hit_pos, -4.0, 0.15)
 	hp -= dmg
 	hit_flash = 0.07
 	for m in mats:
@@ -1453,7 +1475,7 @@ func take_damage(dmg: float, hit_pos: Vector3, dir: Vector3) -> void:
 	if hp <= 0.0:
 		_die(dir, dmg)
 		return
-	if dmg >= 22.0 and state == "normal" and variant != "brute":
+	if dmg >= 22.0 and state == "normal" and variant != "brute" and variant != "hunter":
 		stagger_t = 0.45
 		stagger_dir = Vector3(dir.x, 0, dir.z).normalized()
 	if randf() < 0.35:
@@ -2270,6 +2292,23 @@ func _variant_body() -> void:
 
 func _variant_body_parts() -> void:
 	match variant:
+		"hunter":
+			# heavy black armour: three plates (chest, both shoulders), red sensor eyes, a cape of cables
+			var arm := Color(0.13, 0.13, 0.15)
+			var trim := Color(1.0, 0.2, 0.12)
+			for spec in [[model, Vector3(0, 1.42, -0.2), Vector3(0.5, 0.42, 0.08)], [arm_l, Vector3(-0.04, 0.03, 0), Vector3(0.24, 0.2, 0.26)], [arm_r, Vector3(0.04, 0.03, 0), Vector3(0.24, 0.2, 0.26)]]:
+				var pv := Node3D.new()
+				(spec[0] as Node3D).add_child(pv)
+				pv.position = (spec[1] as Vector3) * bs
+				var bone := "chest" if spec[0] == model else ("arm_l" if spec[0] == arm_l else "arm_r")
+				_part(pv, spec[2], Vector3.ZERO, arm, Vector3.ZERO, bone, "gunmetal", 0.04)
+				_glow(pv, Vector3((spec[2] as Vector3).x * 0.8, 0.02, 0.02), Vector3(0, -(spec[2] as Vector3).y * 0.42, -(spec[2] as Vector3).z * 0.55), trim, bone)
+				plate_nodes.append(pv)
+			plates = 3
+			for ex in [-0.055, 0.055]:
+				_rglow(model, "cyl", Vector3(0.062, 0.012, 0.062), Vector3(ex, 1.84, -0.186), trim, Vector3(PI * 0.5, 0, 0), "head")
+			for k in 5:
+				_rp(model, "cyl", Vector3(0.03, 0.7, 0.03), Vector3(-0.16 + k * 0.08, 1.1, 0.27), arm, Vector3(0.12, 0, 0), "chest", "gunmetal")
 		"crawler":
 			var bone := Color(0.25, 0.23, 0.2)
 			for k in 5:
@@ -2344,6 +2383,14 @@ func _variant_stats() -> void:
 			speed = 2.6
 			traits.bravery = 0.95
 			grenades = 0
+		"hunter":
+			hp = 340.0
+			speed = 3.7
+			traits.bravery = 1.0
+			traits.aim = 1.15
+			traits.toughness = 1.0
+			aim_mult = 1.15
+			grenades = 2
 		"marksman":
 			hp = 45.0
 			traits.bravery = 0.5
@@ -2370,7 +2417,43 @@ func shield_blocks(pos: Vector3, dir: Vector3) -> bool:
 
 
 ## The tether tears the shield out of his hands: it becomes a prop (held).
+func _rip_plate() -> Prop:
+	var pv: Node3D = null
+	for n in plate_nodes:
+		if is_instance_valid(n) and (n as Node3D).visible:
+			pv = n
+			break
+	if pv == null:
+		plates = 0
+		return null
+	plates -= 1
+	var at := pv.global_position
+	var rot := pv.global_transform.basis
+	pv.visible = false
+	stagger_t = 0.6
+	stagger_dir = -model.global_transform.basis.z
+	G.sfx.play("thud_metal", at, 4.0, 0.1)
+	G.fx.sparks(at, Vector3.UP, 16)
+	if G.hud:
+		G.hud.subtitle("THE HUNTER", ["ARMOUR BREACH.", "IRRELEVANT.", "YOU ONLY DELAY IT."][randi() % 3], Color(1.0, 0.35, 0.3), 2.5)
+	var pr := Prop.new()
+	get_parent().add_child(pr)
+	pr.setup("plate", at)
+	pr.global_transform = Transform3D(rot.orthonormalized(), at)
+	return pr
+
+
+## The armour plate the tether would grab next (the Hunter).
+func plate_pos() -> Vector3:
+	for pv in plate_nodes:
+		if is_instance_valid(pv) and (pv as Node3D).visible:
+			return (pv as Node3D).global_position
+	return global_position + Vector3(0, 1.4, 0)
+
+
 func rip_shield() -> Prop:
+	if plates > 0:
+		return _rip_plate()
 	if not has_shield:
 		return null
 	has_shield = false

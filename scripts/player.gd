@@ -118,7 +118,7 @@ const CHARGE_TIME := 0.7
 const BARRAGE_CD := 6.0
 const REPULSE_CD := 8.0
 ## small physics objects that fit in the inventory
-const STORABLE := {"can": "PAINT CAN", "block": "CINDER BLOCK", "pipe": "PIPE", "cardboard": "BOX", "saw": "SAWBLADE", "cell": "POWER CELL", "charge": "BREACH CHARGE", "brain": "OOZE BRAIN"}
+const STORABLE := {"can": "PAINT CAN", "block": "CINDER BLOCK", "pipe": "PIPE", "cardboard": "BOX", "saw": "SAWBLADE", "cell": "POWER CELL", "charge": "BREACH CHARGE", "brain": "OOZE BRAIN", "plate": "ARMOUR PLATE"}
 const WEAPON_KINDS := ["pistol", "smg", "shotgun", "tether"]
 const SHORT := {"pistol": "P-9", "smg": "SMG", "shotgun": "BREACHER", "tether": "TETHER", "cutter": "CUTTER", "detonator": "REMOTE"}
 const LANCE_CD := 8.0
@@ -1519,20 +1519,20 @@ func _tether_grab() -> void:
 			if G.hud:
 				G.hud.message("BRAIN RIPPED OUT")
 			return
+	# a shield trooper or the Hunter squarely in the beam: tear the shield / a plate away
+	var sh := _shield_in_view()
+	if sh != null and (held_count() < orbit_cap or (held_body != null and not orbitable(held_body))):
+		var pr: Prop = sh.rip_shield()
+		if pr:
+			_take(pr, true)
+			G.fx.sparks(pr.global_position, -cam.global_transform.basis.z, 10)
+			G.sfx.play("tether_punt", null, 0.0, 0.05)
+			kick = 1.0
+			return
 	var b := _tether_find(TETHER_GRAB_RANGE)
 	if b != null and (b == held_body or orbit.has(b)):
 		b = null
 	if b == null:
-		# a shield trooper in the beam: tear his shield away
-		var sh := _shield_in_view()
-		if sh != null and (held_count() < orbit_cap or (held_body != null and not orbitable(held_body))):
-			var pr: Prop = sh.rip_shield()
-			if pr:
-				_take(pr, true)
-				G.fx.sparks(pr.global_position, -cam.global_transform.basis.z, 10)
-				G.sfx.play("tether_punt", null, 0.0, 0.05)
-				kick = 1.0
-				return
 		if held_body:
 			_release_held(false)
 		else:
@@ -1570,9 +1570,9 @@ func _shield_in_view() -> Enemy:
 	var o := cam.global_position
 	var fwd := -cam.global_transform.basis.z
 	for e in G.enemies:
-		if not is_instance_valid(e) or not e.alive or not e.has_shield:
+		if not is_instance_valid(e) or not e.alive or not (e.has_shield or e.plates > 0):
 			continue
-		var sp: Vector3 = e.shield_node.global_position
+		var sp: Vector3 = e.shield_node.global_position if e.has_shield else e.plate_pos()
 		var to := sp - o
 		var d := to.length()
 		if d > TETHER_GRAB_RANGE or fwd.dot(to / d) < 0.96:

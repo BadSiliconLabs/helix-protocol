@@ -39,6 +39,7 @@ var helix_panel: Control = null
 var helix_station = null
 
 const SPAWN_ITEMS := [["WARDEN", "warden"], ["HUSK", "husk"], ["BRUTE", "brute"], ["CRAWLER", "crawler"], ["OOZE", "ooze"],
+	["SPITTER OOZE", "ooze_spit"], ["ARMOURED OOZE", "ooze_armor"], ["THE HUNTER", "hunter"],
 	["SHIELD TROOPER", "shield"], ["MARKSMAN", "marksman"], ["CRATE", "crate"], ["BARREL", "barrel"],
 	["SAWBLADE", "saw"], ["CARDBOARD", "cardboard"], ["CABINET", "cabinet"], ["DESK", "desk"],
 	["CHAIR", "chair"], ["PIPE", "pipe"], ["CINDER BLOCK", "block"], ["PAINT CAN", "can"],
@@ -447,6 +448,8 @@ func _paint(c: CanvasItem) -> void:
 	subs = subs.filter(func(x): return float(x[3]) > 0.0)
 	_paint_story(c, vs, vit, touch_mode, screens_open)
 	if not screens_open:
+		_paint_boss(c, vs, p)
+	if not screens_open:
 		_paint_charges(c, p)
 	if G.ghost:
 		_txt(c, Vector2(vs.x * 0.5, 54), "GHOST MODE", Ui.XS, Color(Ui.VIOLET, 0.8), HORIZONTAL_ALIGNMENT_CENTER, 0)
@@ -472,6 +475,29 @@ func _paint_charges(c: CanvasItem, p: Player) -> void:
 			c.draw_polyline(pts, Ui.RED, 3.0)
 		if pr == aimed:
 			c.draw_arc(sp, 20.0, 0.0, TAU, 20, Ui.BONE if not pr.armed else Ui.AMBER, 2.0)
+
+
+## A boss bar for the Hunter (plates first, then health).
+func _paint_boss(c: CanvasItem, vs: Vector2, p: Player) -> void:
+	for e in G.enemies:
+		if not is_instance_valid(e) or not e.alive or e.variant != "hunter" or not e.alerted:
+			continue
+		if e.global_position.distance_to(p.global_position) > 45.0:
+			continue
+		var w := minf(560.0, vs.x * 0.5)
+		var r := Rect2(Vector2(floorf((vs.x - w) * 0.5), 132), Vector2(w, 46))
+		c.draw_style_box(Ui.panel(0.45), r)
+		_txt(c, r.position + Vector2(12, 20), "THE HUNTER", Ui.XS, Ui.RED)
+		var bw := w - 24.0
+		var k: float = clampf(e.hp / maxf(1.0, e.hp_max), 0.0, 1.0)
+		c.draw_rect(Rect2(r.position + Vector2(12, 28), Vector2(bw, 8)), Color(0.3, 0.05, 0.04, 0.8))
+		c.draw_rect(Rect2(r.position + Vector2(12, 28), Vector2(bw * k, 8)), Ui.RED)
+		for i in 3:
+			var pr := Rect2(r.position + Vector2(w - 12 - (3 - i) * 26, 8), Vector2(20, 12))
+			c.draw_rect(pr, Color(Ui.BONE, 0.9) if i < e.plates else Color(Ui.BONE, 0.15))
+		if e.plates > 0:
+			_txt(c, r.position + Vector2(130, 20), "ARMOURED - TEAR THE PLATES OFF (GRAB)", 13, Color(Ui.BONE, 0.75))
+		return
 
 
 ## Story levels: quest log (top left) and the countdown (top centre).
@@ -576,7 +602,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 3.4", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 3.5", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)
@@ -923,7 +949,7 @@ func _build_spawn_menu() -> void:
 	var cw := (vs.x - 80 - 24) / 5.0
 	for it in SPAWN_ITEMS:
 		var kind: String = it[1]
-		var acc := Ui.RED if kind in ["warden", "husk", "brute", "crawler", "shield", "marksman", "ooze"] else (Ui.AMBER if kind in ["health", "armor", "ammo", "grenade"] else Ui.TEAL)
+		var acc := Ui.RED if kind in ["warden", "husk", "brute", "crawler", "shield", "marksman", "ooze", "ooze_spit", "ooze_armor", "hunter"] else (Ui.AMBER if kind in ["health", "armor", "ammo", "grenade"] else Ui.TEAL)
 		var b := _card(it[0], ITEM_ICON.get(kind, "spawn"), acc, cw, 40, Ui.XS)
 		b.text = it[0]
 		b.pressed.connect(func(): spawn(kind))

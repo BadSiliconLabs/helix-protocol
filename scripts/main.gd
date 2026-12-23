@@ -283,8 +283,8 @@ func spawn_thing(kind: String, pos: Vector3, yaw := 0.0) -> void:
 		return
 	pos.y = 0.0
 	match kind:
-		"warden", "husk", "brute", "crawler", "shield", "marksman", "ooze":
-			var en: Enemy = Ooze.new() if kind == "ooze" else Enemy.new()
+		"warden", "husk", "brute", "crawler", "shield", "marksman", "hunter", "ooze", "ooze_spit", "ooze_armor":
+			var en: Enemy = Ooze.new() if kind.begins_with("ooze") else Enemy.new()
 			world.add_child(en)
 			en.setup(kind, pos)
 			en.model.rotation.y = yaw
@@ -683,7 +683,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.4", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.5", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()
