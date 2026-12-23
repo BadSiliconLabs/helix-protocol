@@ -2074,15 +2074,89 @@ func _shaded_by_platform(q: Vector3, lp: Vector3) -> bool:
 	return false
 
 
+## Structures that touch (a platform, its ramp) form a group, and a free-
+## standing group is turned by a few degrees about its middle so the place
+## doesn't look laid out on graph paper. The turn is kept small enough that
+## nothing moves more than ~0.75 m (nav, units and ramp joints stay put).
+func _structure_groups() -> Array:
+	var gid: Array = []
+	for i in structures.size():
+		gid.append(i)
+	var find := func(i: int) -> int:
+		while gid[i] != i:
+			i = gid[i]
+		return i
+	var owner := {}
+	for i in structures.size():
+		for c in structures[i].cells:
+			for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var n: Vector2i = c + d
+				if owner.has(n):
+					var a: int = find.call(i)
+					var b: int = find.call(owner[n])
+					if a != b:
+						gid[a] = b
+			owner[c] = i
+	var groups := {}
+	for i in structures.size():
+		var r: int = find.call(i)
+		if not groups.has(r):
+			groups[r] = []
+		groups[r].append(i)
+	return groups.values()
+
+
+func _group_yaw(members: Array, rng: RandomNumberGenerator) -> Array:
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	for i in members:
+		var st: Dictionary = structures[i]
+		# pinned in place: sunk into water / pits, or told to stay square
+		if st.has("base") or st.get("square", false) or def.get("square", false):
+			return [0.0, Vector3.ZERO]
+		for c in st.cells:
+			# against a wall or a building: keep square
+			for dz in range(-1, 2):
+				for dx in range(-1, 2):
+					var nx: int = c.x + dx
+					var nz: int = c.y + dz
+					if is_solid(nx, nz) or ch(nx, nz) == "D" or ch(nx, nz) == "X":
+						return [0.0, Vector3.ZERO]
+			lo = lo.min(Vector2(c.x, c.y))
+			hi = hi.max(Vector2(c.x + 1, c.y + 1))
+	var ctr := (lo + hi) * 0.5 * CELL
+	var rad := ((hi - lo) * 0.5 * CELL).length()
+	var lim := minf(deg_to_rad(16.0), asin(clampf(0.75 / maxf(rad, 0.1), 0.0, 1.0)))
+	var a := rng.randf_range(0.35, 1.0) * lim * (1.0 if rng.randf() < 0.5 else -1.0)
+	return [a, Vector3(ctr.x, 0, ctr.y)]
+
+
+## (where _struct_box puts its meshes: the level, or a turned group's body)
+var _sparent: Node3D = null
+
+
 func _build_structures() -> void:
 	if structures.is_empty():
 		return
-	var body := StaticBody3D.new()
-	body.collision_layer = G.L_WORLD
-	body.collision_mask = 0
-	add_child(body)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(str(def.get("title", ""))) + 17
 	var steel := Color(0.55, 0.57, 0.6)
-	for st in structures:
+	var body_of := {}
+	for grp in _structure_groups():
+		var yp: Array = _group_yaw(grp, rng)
+		var gb := StaticBody3D.new()
+		gb.collision_layer = G.L_WORLD
+		gb.collision_mask = 0
+		var pv: Vector3 = yp[1]
+		var rot := Transform3D(Basis(Vector3.UP, float(yp[0])), Vector3.ZERO)
+		gb.transform = Transform3D(Basis(), pv) * rot * Transform3D(Basis(), -pv)
+		add_child(gb)
+		for i in grp:
+			body_of[i] = gb
+	for si in structures.size():
+		var st: Dictionary = structures[si]
+		var body: StaticBody3D = body_of[si]
+		_sparent = body
 		var r: Array = st.r
 		var x0 := float(r[0]) * CELL
 		var z0 := float(r[1]) * CELL
@@ -2171,6 +2245,7 @@ func _build_structures() -> void:
 					var side := Vector3(sgn * (wid * 0.5 - 0.05), 0.55, 0) if along_z else Vector3(0, 0.55, sgn * (wid * 0.5 - 0.05))
 					var rsz := Vector3(0.06, 0.06, length) if along_z else Vector3(length, 0.06, 0.06)
 					_struct_box(null, centre + bas * side, rsz, "gunmetal", amb, lay, false, bas)
+	_sparent = null
 
 
 func _struct_box(body, pos: Vector3, size: Vector3, tex: String, amb: Color, lay: int, solid: bool, bas := Basis()) -> void:
@@ -2179,7 +2254,7 @@ func _struct_box(body, pos: Vector3, size: Vector3, tex: String, amb: Color, lay
 	mi.material_override = TexGen.lit_mat(tex, Color.WHITE, amb)
 	mi.transform = Transform3D(bas, pos)
 	mi.layers = lay
-	add_child(mi)
+	(_sparent if _sparent else self).add_child(mi)
 	if solid and body:
 		var cs := CollisionShape3D.new()
 		var bs := BoxShape3D.new()

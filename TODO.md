@@ -29,6 +29,9 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.14)
+- [x] Structures turned off the grid (per touching group, bounded displacement); tests/view_shots helper
+
 ## Done (v3.13)
 - [x] Level map (M / MAP): height-shaded, landmarks, sequencers, exit, player (scripts/map_view.gd)
 - [x] Open world: far enemies sleep / hide; sun shadow area follows the camera

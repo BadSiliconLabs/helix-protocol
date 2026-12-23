@@ -85,6 +85,11 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.14: off the grid.** Free-standing structures (containers, crates, platforms with their
+  ramps, towers, camp cover) are each turned by a few degrees about their middle, so yards and
+  camps no longer look laid out on graph paper. Groups that touch turn together (a ramp stays on
+  its platform); anything against a wall, sunk in water or marked `"square"` stays square. The turn
+  is limited so nothing moves more than ~0.75 m, which keeps paths and units on top valid.
 - **v3.13: map, sharper island.** **M** (or the **MAP** button) shows the level from above, shaded
   by height: the coast, buildings, named landmarks, Helix Sequencers, the exit / evac pad and you.
   It pauses the game; any key or tap closes it. On the island, enemies far from you stop thinking
