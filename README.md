@@ -85,6 +85,10 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.10.1:** cut-off limbs no longer stretch: a severed limb's bones stay at the joint on the
+  body (shrunk to nothing) instead of following the flying piece, so the skin closes into a
+  stump. Guns sound heavier: each shot is layered over a pitch-dropping sub thump, EQ'd for
+  body and presence, compressed, saturated and mastered louder.
 - **v3.10:** **Sounds redone as a coherent set**: each gun is ONE clean shot from the CC0 Free
   Firearm Sound Library (Walther PPQ, Carl Gustaf M45, Mossberg pump, AR-15 for the Wardens),
   cut tight so rapid fire doesn't smear, and every other sound is a single recording varied only

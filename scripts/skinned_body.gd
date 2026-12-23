@@ -259,6 +259,16 @@ func sync() -> void:
 	var inv := skel.global_transform.affine_inverse()
 	for b in bidx:
 		var g: Transform3D
+		if hidden.has(b):
+			# a cut-off limb: its bones sit at the joint on the body, shrunk to
+			# nothing (never out where the severed piece flew off to, or the
+			# skin round the joint stretches after it)
+			var pi: int = skel.get_bone_parent(bidx[b])
+			var pg: Transform3D = skel.get_bone_global_pose(pi) if pi >= 0 else Transform3D()
+			g = pg * skel.get_bone_rest(bidx[b])
+			g.basis = g.basis.orthonormalized().scaled(Vector3(0.001, 0.001, 0.001))
+			skel.set_bone_global_pose(bidx[b], g)
+			continue
 		if follow.has(b):
 			var f: Array = follow[b]
 			if not is_instance_valid(f[0]):
@@ -268,9 +278,7 @@ func sync() -> void:
 			g = inv * (drivers[b] as Node3D).global_transform
 		else:
 			continue
-		if hidden.has(b):
-			g.basis = g.basis.scaled(Vector3(0.001, 0.001, 0.001))
-		skel.set_bone_global_pose(bidx[b], g.orthonormalized() if not hidden.has(b) else g)
+		skel.set_bone_global_pose(bidx[b], g.orthonormalized())
 
 
 ## A cut-off limb: collapse it on the body (children too).

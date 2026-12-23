@@ -55,12 +55,23 @@ def files(key, names, maxdur=1.5, loud=-20.0, pitch=1.0, lowpass=None):
 # (same recording sessions, so they sit together); short tails so rapid
 # fire doesn't smear. (key, file, start s, length s, loudness)
 FF = "Prepared SFX Library"
-for key, path, t0, ln, loud in [
-		("pistol", "Walther PPQ/X_31P.wav", 1.07, 0.5, -14.0),
-		("smg", "Carl Gustav M45/G_24P.wav", 1.058, 0.26, -15.0),
-		("shotgun", "Mossberg/N_30P.wav", 1.69, 0.85, -13.0),
-		("eshot", "AR-15/D_24P.wav", 0.54, 0.4, -17.0)]:
-	add(key, make(key, find(path.split("/")[-1]), 1, t0, ln, ln, loud, 1.0, None, 0.08))
+def gun(key, src, t0, ln, loud, sub_hz, sub_decay, sub_amt, body_db):
+	"""A shot with weight: the recording, EQ'd for body and presence,
+	compressed and gently saturated, over a pitch-dropping sub thump."""
+	dst = os.path.join(OUT, f"{key}_1.ogg")
+	fc = (f"[0:a]atrim=start={t0}:duration={ln},asetpts=PTS-STARTPTS,aformat=channel_layouts=mono,aresample=48000,"
+		f"highpass=f=35,equalizer=f=95:t=q:w=1.1:g={body_db},equalizer=f=2600:t=q:w=1.4:g=3,"
+		f"acompressor=threshold=-20dB:ratio=5:attack=0.5:release=70:makeup=3,asoftclip=type=tanh[s];"
+		f"aevalsrc='{sub_amt}*sin(2*PI*({sub_hz}*t+{sub_hz * 2.2}/{sub_decay * 1.5}*(1-exp(-t*{sub_decay * 1.5}))))*exp(-t*{sub_decay})':s=48000:d={ln}[sub];"
+		f"[s][sub]amix=inputs=2:normalize=0,afade=t=out:st={ln - 0.07}:d=0.07,loudnorm=I={loud}:TP=-1:LRA=7,aresample=44100[o]")
+	subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", src, "-filter_complex", fc, "-map", "[o]", "-ac", "1",
+		"-c:a", "libvorbis", "-q:a", "5", dst], check=True)
+	add(key, dst)
+
+gun("pistol", find("X_31P.wav"), 1.07, 0.5, -11.0, 70, 16, 0.55, 6)
+gun("smg", find("G_24P.wav"), 1.058, 0.26, -12.0, 80, 24, 0.45, 5)
+gun("shotgun", find("N_30P.wav"), 1.69, 0.9, -10.0, 55, 9, 0.8, 8)
+gun("eshot", find("D_24P.wav"), 0.54, 0.42, -13.0, 75, 18, 0.5, 5)
 # --- one take per sound (variety comes from a little pitch), except where
 # a set of takes was recorded together (footsteps, the same creature)
 files("reload", ["gunreload1.wav"], 1.4, -22.0)

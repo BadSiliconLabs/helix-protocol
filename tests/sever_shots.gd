@@ -79,4 +79,44 @@ func _ready() -> void:
 	await wait(0.1)
 	await snap("s6_slump")
 	print("slumped=", w2.slumped)
+	w2.queue_free()
+	# a corpse: cut the arm and a leg off the ragdoll and let them fly
+	G.ai_off = true
+	var w3 := Enemy.new()
+	G.main.world.add_child(w3)
+	w3.setup("warden", spot)
+	await wait(0.4)
+	w3.take_damage(999.0, w3.global_position + Vector3(0, 1.2, 0), Vector3(0, 0, 1))
+	await wait(1.5)
+	var rd: Ragdoll = null
+	for n in get_tree().get_nodes_in_group("ragdolls"):
+		rd = n
+	if rd:
+		rd.sever_bone("arm_l", Vector3(-1, 0.5, 0) * 3.0)
+		rd.sever_bone("thigh_r", Vector3(1, 0.5, 0) * 3.0)
+		await wait(1.5)
+		var c: Vector3 = (rd.bodies["chest"] as Node3D).global_position
+		view(c + Vector3(0.5, 2.2, 2.8), c)
+		G.player.vm.visible = false
+		await wait(0.1)
+		await snap("s7_corpse_cut")
+		# how far does any skinned vertex sit from the body now? (stretching)
+		var skin: SkinnedBody = rd.skin
+		var far := 0.0
+		for b in skin.bidx:
+			if skin.hidden.has(b):
+				var bg: Transform3D = skin.skel.global_transform * skin.skel.get_bone_global_pose(skin.bidx[b])
+				far = maxf(far, bg.origin.distance_to(c))
+		print("hidden bones within ", far, " m of the chest")
+	# a living husk losing a leg: does anything stretch while it topples?
+	var h2 := Enemy.new()
+	G.main.world.add_child(h2)
+	h2.setup("husk", spot + Vector3(3, 0, 0))
+	await wait(0.4)
+	h2.sever("leg_l", Vector3(0, 0, 1), 8.0)
+	await wait(1.0)
+	view(h2.global_position + Vector3(0, 1.5, 2.4), h2.global_position + Vector3(0, 0.3, 0))
+	G.player.vm.visible = false
+	await wait(0.1)
+	await snap("s8_husk_leg")
 	get_tree().quit()
