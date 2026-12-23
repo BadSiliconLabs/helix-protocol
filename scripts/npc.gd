@@ -120,8 +120,10 @@ func _build(lk: Dictionary) -> void:
 	head = _pivot(model, Vector3(0, 1.66, 0))
 	arm_l = _pivot(model, Vector3(-0.27, 1.54, 0))
 	arm_r = _pivot(model, Vector3(0.27, 1.54, 0))
+	el_l = _pivot(arm_l, Vector3(0, -0.31, 0))
+	el_r = _pivot(arm_r, Vector3(0, -0.31, 0))
 	var drv := {"pelvis": _pivot(model, Vector3(0, 0.98, 0)), "chest": _pivot(model, Vector3(0, 1.07, 0)),
-		"head": head, "upper_l": arm_l, "upper_r": arm_r, "thigh_l": leg_l, "thigh_r": leg_r}
+		"head": head, "upper_l": arm_l, "upper_r": arm_r, "fore_l": el_l, "fore_r": el_r, "thigh_l": leg_l, "thigh_r": leg_r}
 	skin = SkinnedBody.new()
 	model.add_child(skin)
 	skin.setup(CharDefs.npc_spec(), drv, CharDefs.npc_atlas(lk), "fabric", 0.35)
@@ -129,11 +131,11 @@ func _build(lk: Dictionary) -> void:
 	# a nose and ears stand out from the head (the rest is painted)
 	var sk: Color = lk.skin
 	# fingers and thumbs
-	for am in [arm_l, arm_r]:
-		var inner := 1.0 if am == arm_l else -1.0
+	for am in [el_l, el_r]:
+		var inner := 1.0 if am == el_l else -1.0
 		for k in 4:
-			_r(am, "cap", Vector3(0.017, 0.07, 0.018), Vector3(-0.026 + k * 0.017, -0.69, -0.004), sk, "skin", Vector3(-0.15, 0, 0))
-		_r(am, "cap", Vector3(0.019, 0.055, 0.019), Vector3(inner * 0.034, -0.635, -0.018), sk, "skin", Vector3(-0.4, 0, inner * 0.45))
+			_r(am, "cap", Vector3(0.017, 0.07, 0.018), Vector3(-0.026 + k * 0.017, -0.38, -0.004), sk, "skin", Vector3(-0.15, 0, 0))
+		_r(am, "cap", Vector3(0.019, 0.055, 0.019), Vector3(inner * 0.034, -0.325, -0.018), sk, "skin", Vector3(-0.4, 0, inner * 0.45))
 	# a mouth that moves while they talk
 	mouth = _r(head, "sph", Vector3(0.05, 0.014, 0.012), Vector3(0, 0.098, -0.119), Color(0.25, 0.08, 0.07), "skin")
 	_r(head, "cyl", Vector3(0.035, 0.055, 0.04), Vector3(0, 0.15, -0.122), sk, "skin", Vector3(0.3, 0, 0), 0.6)
@@ -143,14 +145,69 @@ func _build(lk: Dictionary) -> void:
 		_arm()
 
 
+## Armed: the modelled SMG on a carry rig in front of the body; the hands
+## are put on it every frame by two-bone IK (see _hold_gun).
 func _arm() -> void:
 	if gun:
 		return
-	gun = _pivot(arm_r, Vector3(0, -0.62, -0.06))
-	_box(gun, Vector3(0.05, 0.09, 0.22), Vector3(0, 0, -0.08), Color(0.16, 0.16, 0.17), "gunmetal")
-	_box(gun, Vector3(0.04, 0.11, 0.05), Vector3(0, -0.06, 0.0), Color(0.1, 0.1, 0.1), "gunmetal")
-	_r(gun, "cyl", Vector3(0.025, 0.12, 0.025), Vector3(0, 0.02, -0.24), Color(0.12, 0.12, 0.13), "gunmetal", Vector3(PI * 0.5, 0, 0))
+	gun_rig = _pivot(model, RIG_LOW)
+	var mi := MeshInstance3D.new()
+	mi.mesh = GunModels.build("smg").body
+	mi.visibility_range_end = 70.0
+	gun_rig.add_child(mi)
+	for m in Mk.apply(mi, false):
+		mats.append(m)
+	# (the muzzle: where shots come from)
+	gun = _pivot(gun_rig, Vector3(0, 0.096, -0.52))
 	armed = true
+
+
+var el_l: Node3D
+var el_r: Node3D
+var gun_rig: Node3D
+var aim_k := 0.0
+const RIG_LOW := Vector3(0.1, 1.08, -0.3)
+const RIG_AIM := Vector3(0.12, 1.36, -0.34)
+const UPPER := 0.31
+const FORE := 0.33
+
+
+## Gun at low ready, or raised to the shoulder while shooting; hands on it.
+func _hold_gun(dt: float) -> void:
+	var want := 1.0 if (aim_at != null and is_instance_valid(aim_at)) else 0.0
+	aim_k = move_toward(aim_k, want, dt * 4.0)
+	var e := aim_k * aim_k * (3.0 - 2.0 * aim_k)
+	gun_rig.position = RIG_LOW.lerp(RIG_AIM, e)
+	gun_rig.rotation = Vector3(lerpf(-0.55, 0.0, e), lerpf(0.35, 0.0, e), lerpf(0.25, 0.0, e))
+	var t := gun_rig.transform
+	_ik(arm_r, el_r, t * Vector3(0.0, -0.035, 0.02), Vector3(1.0, -1.0, 0.6))
+	_ik(arm_l, el_l, t * Vector3(0.0, -0.01, -0.28), Vector3(-1.0, -1.0, 0.3))
+
+
+## Two-bone IK in model space: shoulder pivot -> elbow -> hand on target.
+func _ik(sh: Node3D, el: Node3D, target: Vector3, pole: Vector3) -> void:
+	var s := sh.position
+	var to := target - s
+	var d := clampf(to.length(), 0.05, UPPER + FORE - 0.002)
+	var dir := to.normalized()
+	var ca := clampf((UPPER * UPPER + d * d - FORE * FORE) / (2.0 * UPPER * d), -1.0, 1.0)
+	var bend := (pole - dir * pole.dot(dir)).normalized()
+	var elbow := s + dir * UPPER * ca + bend * UPPER * sqrt(1.0 - ca * ca)
+	var b_up := _aim_basis(elbow - s, pole)
+	sh.transform.basis = b_up
+	var b_fo := _aim_basis(s + dir * d - elbow, pole)
+	el.transform.basis = b_up.inverse() * b_fo
+
+
+## A basis whose -Y runs along d (limbs hang down their -Y).
+static func _aim_basis(d: Vector3, hint: Vector3) -> Basis:
+	var y := -d.normalized()
+	var side := Vector3(1, 0, 0)
+	var x := (side - y * side.dot(y)).normalized()
+	if x.length() < 0.1:
+		x = (hint - y * hint.dot(y)).normalized()
+	var z := x.cross(y)
+	return Basis(x, y, z)
 
 
 func _relight() -> void:
@@ -402,9 +459,8 @@ func _animate(dt: float, spd: float) -> void:
 		arm_l.rotation.x = lerpf(arm_l.rotation.x, 0.05, dt * 6.0)
 		if not (armed and aim_at != null):
 			arm_r.rotation.x = lerpf(arm_r.rotation.x, 0.05, dt * 6.0)
-	# arm up to shoot
-	if armed and aim_at != null and is_instance_valid(aim_at):
-		arm_r.rotation.x = lerpf(arm_r.rotation.x, 1.5, dt * 10.0)
+	if armed and gun_rig:
+		_hold_gun(dt)
 	# talking: little nods and hand gestures
 	if mouth:
 		var tt := Time.get_ticks_msec() * 0.001
@@ -412,8 +468,10 @@ func _animate(dt: float, spd: float) -> void:
 	if talk_t > 0.0:
 		var t := Time.get_ticks_msec() * 0.001
 		head.rotation.x = sin(t * 7.0) * 0.08
-		arm_l.rotation.x = 0.5 + sin(t * 4.0) * 0.25
-		arm_l.rotation.z = -0.2
+		if not armed:
+			arm_l.rotation.x = 0.5 + sin(t * 4.0) * 0.25
+			arm_l.rotation.z = -0.2
 	else:
 		head.rotation.x = lerpf(head.rotation.x, 0.0, dt * 4.0)
-		arm_l.rotation.z = lerpf(arm_l.rotation.z, 0.0, dt * 4.0)
+		if not armed:
+			arm_l.rotation.z = lerpf(arm_l.rotation.z, 0.0, dt * 4.0)

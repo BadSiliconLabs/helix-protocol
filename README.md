@@ -85,6 +85,9 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.7.3:** armed NPCs (Rook, the resistance fighters, Brandt) carry the modelled SMG
+  properly: two hands on it (grip and foregrip) through elbows and two-bone IK, at low ready
+  while walking and raised to the shoulder when they shoot.
 - **v3.7.2:** characters are watertight: every body part is capped, arms and legs grow out of
   the shoulders and hips (no more floating limbs on Husks and Brutes), and the torso runs on
   into the pelvis so no gap opens at the waist when they hunch.

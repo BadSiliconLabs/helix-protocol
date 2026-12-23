@@ -200,11 +200,15 @@ static func npc_spec() -> Dictionary:
 	for side in ["l", "r"]:
 		var up: String = "upper_" + side
 		var th: String = "thigh_" + side
-		tubes.append({"rect": R_UPPER, "segs": 10, "cap1": true, "rings": [
+		# upper arm and forearm (elbow 0.31 below the shoulder)
+		var fo: String = "fore_" + side
+		tubes.append({"rect": R_UPPER, "segs": 10, "rings": [
 			[up, Vector3(0, 0.05, 0), 0.075, 0.08, "chest", 0.35], [up, Vector3(0, -0.05, 0), 0.07, 0.074],
-			[up, Vector3(0, -0.2, 0), 0.057, 0.061], [up, Vector3(0, -0.31, 0), 0.05, 0.053],
-			[up, Vector3(0, -0.4, -0.005), 0.052, 0.056], [up, Vector3(0, -0.52, 0), 0.04, 0.043],
-			[up, Vector3(0, -0.57, -0.005), 0.046, 0.026], [up, Vector3(0, -0.63, -0.01), 0.04, 0.022], [up, Vector3(0, -0.67, -0.012), 0.022, 0.014]]})
+			[up, Vector3(0, -0.2, 0), 0.057, 0.061], [up, Vector3(0, -0.31, 0), 0.05, 0.053, fo, 0.5]]})
+		tubes.append({"rect": R_FORE, "segs": 10, "cap1": true, "rings": [
+			[up, Vector3(0, -0.31, 0), 0.05, 0.053, fo, 0.5],
+			[fo, Vector3(0, -0.09, -0.005), 0.052, 0.056], [fo, Vector3(0, -0.21, 0), 0.04, 0.043],
+			[fo, Vector3(0, -0.26, -0.005), 0.046, 0.026], [fo, Vector3(0, -0.32, -0.01), 0.04, 0.022], [fo, Vector3(0, -0.36, -0.012), 0.022, 0.014]]})
 		tubes.append({"rect": R_THIGH, "segs": 10, "cap1": true, "rings": [
 			[th, Vector3(0, 0.05, 0), 0.098, 0.105, "pelvis", 0.4], [th, Vector3(0, -0.12, 0.005), 0.094, 0.1],
 			[th, Vector3(0, -0.38, 0), 0.072, 0.078], [th, Vector3(0, -0.48, -0.006), 0.066, 0.07],
@@ -212,14 +216,14 @@ static func npc_spec() -> Dictionary:
 		tubes.append({"rect": R_FOOT, "segs": 8, "axis": "z", "cap0": true, "cap1": true, "rings": [
 			[th, Vector3(0, -0.88, 0.05), 0.058, 0.05], [th, Vector3(0, -0.9, -0.07), 0.062, 0.042],
 			[th, Vector3(0, -0.91, -0.15), 0.054, 0.03], [th, Vector3(0, -0.915, -0.19), 0.035, 0.02]]})
-	return {"bones": [["pelvis", ""], ["chest", "pelvis"], ["head", "chest"], ["upper_l", "chest"], ["upper_r", "chest"],
-		["thigh_l", "pelvis"], ["thigh_r", "pelvis"]], "tubes": tubes, "key": "npc"}
+	return {"bones": [["pelvis", ""], ["chest", "pelvis"], ["head", "chest"], ["upper_l", "chest"], ["fore_l", "upper_l"],
+		["upper_r", "chest"], ["fore_r", "upper_r"], ["thigh_l", "pelvis"], ["thigh_r", "pelvis"]], "tubes": tubes, "key": "npc2"}
 
 
 # ----------------------------------------------------------- painting ----
 ## Painted at 512 px; all coordinates below are in the 256 px layout (P = 2).
 const P := 2
-const CACHE_VER := 2
+const CACHE_VER := 3
 static var _tex_cache := {}
 
 
@@ -681,4 +685,15 @@ static func _paint_npc(lk: Dictionary) -> Image:
 		_shade(img, r, 0.35, 0.1, 0.25)
 		_grime(img, r, 0.25, r.position.x + 41)
 	_shade(img, R_HEAD, 0.3, 0.0, 0.25)
+	# the arm was painted shoulder-to-fingertips on one strip; the elbow
+	# splits it: top half -> upper arm, bottom half -> forearm
+	var up := _px(R_UPPER)
+	var fo := _px(R_FORE)
+	var strip := img.get_region(up)
+	var top_half := strip.get_region(Rect2i(0, 0, up.size.x, up.size.y / 2))
+	var low_half := strip.get_region(Rect2i(0, up.size.y / 2, up.size.x, up.size.y / 2))
+	top_half.resize(up.size.x, up.size.y, Image.INTERPOLATE_BILINEAR)
+	low_half.resize(fo.size.x, fo.size.y, Image.INTERPOLATE_BILINEAR)
+	img.blit_rect(top_half, Rect2i(Vector2i.ZERO, up.size), up.position)
+	img.blit_rect(low_half, Rect2i(Vector2i.ZERO, fo.size), fo.position)
 	return img

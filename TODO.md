@@ -29,6 +29,9 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.7.3)
+- [x] NPCs hold weapons properly: elbows, the modelled SMG on a carry rig, two-hand IK, low ready / aiming (tests/npc_shots)
+
 ## Done (v3.7.2)
 - [x] Closed character meshes: capped tube ends, shoulder / hip root rings bound to the body, torso / neck overlap into their parent; Husk shoulders brought in (tests/creature_shots: every creature on a flat backdrop)
 
