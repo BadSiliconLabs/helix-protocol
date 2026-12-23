@@ -48,12 +48,17 @@ func _ready() -> void:
 	for n in G.main.get_children():
 		if n is CanvasLayer and (n as CanvasLayer).layer == 1:
 			(n as CanvasLayer).visible = false
-	for k in ["warden", "husk", "brute", "crawler", "shield", "hunter", "marksman"]:
-		var e := Enemy.new()
+	var kinds: Array = ["warden", "husk", "brute", "crawler", "shield", "hunter", "marksman"]
+	if a.size() == 2 or (a.size() > 4):
+		kinds = a.slice(1) if a.size() == 2 else a.slice(4)
+	for k in kinds:
+		var e: Enemy = Ooze.new() if (k as String).begins_with("ooze") else Enemy.new()
 		G.main.world.add_child(e)
 		e.setup(k, spot)
 		await wait(0.6)
 		var h: float = {"brute": 1.4, "hunter": 1.4, "crawler": 0.45}.get(k, 1.1)
+		if (k as String).begins_with("ooze"):
+			h = 0.6
 		var dist := 1.9 if k != "brute" and k != "hunter" else 2.6
 		var c := e.global_position + Vector3(0, h, 0)
 		var fwd: Vector3 = -e.model.global_transform.basis.z if e.model else Vector3.FORWARD

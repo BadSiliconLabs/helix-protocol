@@ -70,5 +70,7 @@ func _ready() -> void:
 		p.velocity = Vector3(0, p.velocity.y, -7)
 		await get_tree().process_frame
 	ok(p.sprint_k > 0.3, "sprinting swings the gun down (%.2f)" % p.sprint_k)
+	# recorded sounds are loaded (several takes each) and replace the synth ones
+	ok(G.sfx.takes.size() >= 30 and (G.sfx.takes["pistol"] as Array).size() >= 1 and (G.sfx.takes["step"] as Array).size() >= 4, "recorded sounds loaded (%d sounds)" % G.sfx.takes.size())
 	print("RESULT: %d failure(s)" % fails)
 	get_tree().quit()

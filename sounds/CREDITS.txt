@@ -1,0 +1,16 @@
+Recorded sound effects (converted to mono Ogg Vorbis, trimmed and loudness-normalised
+by tools/build_sound_bank.py). All from OpenGameArt.org.
+
+CC0 (public domain):
+- "100 CC0 SFX", "100 CC0 SFX #2", "100 CC0 metal and wood SFX",
+  "75 CC0 breaking / falling / hit sfx", "40 CC0 water / splash / slime SFX",
+  "50 CC0 Sci-Fi SFX" by rubberduck
+- "16 Monster Growls" by StarNinjas
+- "Footsteps" by GboxMikeFozzy
+- "Gunshots" (.22 pistol) by kurt
+- "Gun reload sounds" by SpringySpringo
+- "Shotgun Reload Sound effects" by zer0_sol
+
+CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/):
+- "Gunshot Sounds" (cz, sks, shotty) - Copyright (c) 2009 Vincent Sevedge,
+  posted on OpenGameArt by Tabasco. Used: pistol, shotgun and Warden rifle shots.

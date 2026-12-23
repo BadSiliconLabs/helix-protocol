@@ -15,6 +15,13 @@ var burst_t := 0.0
 var wind := -1.0
 var strafe := 1.0
 var strafe_t := 1.0
+var pounce_wind := 0.0
+## a leg was cut off: toppling forward onto the floor (seconds left)
+var cut_fall_t := 0.0
+var cut_from := Vector2.ZERO
+## downed with a wall right behind: sitting slumped against it
+var slumped := false
+var skitter := randf() * 1.3
 var speed := 3.0
 var phase := 0.0
 var death_t := 0.0
@@ -167,7 +174,7 @@ const VARIANTS := {"brute": "husk", "crawler": "husk", "shield": "warden", "mark
 func setup(k: String, pos: Vector3) -> void:
 	variant = k if VARIANTS.has(k) else ""
 	kind = VARIANTS.get(k, k)
-	bs = {"brute": 1.45, "crawler": 0.78, "hunter": 1.22}.get(variant, 1.0)
+	bs = {"brute": 1.45, "crawler": 0.86, "hunter": 1.22}.get(variant, 1.0)
 	position = pos + Vector3(0, 0.05, 0)
 	collision_layer = G.L_ENEMY
 	collision_mask = G.L_WORLD | G.L_PROP | G.L_ENEMY | G.L_PLAYER
@@ -190,8 +197,9 @@ func setup(k: String, pos: Vector3) -> void:
 		speed = 4.6
 		_build_husk()
 	_variant_body()
-	_merge_parts()
 	_build_skin()
+	_snap_accessories()
+	_merge_parts()
 	_roll_traits()
 	_variant_stats()
 	hp_max = hp
@@ -625,8 +633,8 @@ func _build_husk() -> void:
 		_rp(torso, "cyl", Vector3(0.014, 0.03, 0.014), Vector3(tx, 0.68, -0.22), bone, Vector3.ZERO, "head", "skin", 0.3)
 	acc = false
 	for ex in [-0.065, 0.065]:
-		_rp(torso, "sph", Vector3(0.07, 0.05, 0.03), Vector3(ex, 0.845, -0.2), Color(0.25, 0.08, 0.06), Vector3.ZERO, "head", "skin")
-		_rglow(torso, "sph", Vector3(0.035, 0.025, 0.02), Vector3(ex, 0.845, -0.215), Color(1.0, 0.75, 0.2), Vector3.ZERO, "head")
+		_rp(torso, "sph", Vector3(0.07, 0.05, 0.03), Vector3(ex, 0.78, -0.2), Color(0.25, 0.08, 0.06), Vector3.ZERO, "head", "skin")
+		_rglow(torso, "sph", Vector3(0.035, 0.025, 0.02), Vector3(ex * 0.82, 0.78, -0.21), Color(1.0, 0.75, 0.2), Vector3.ZERO, "head")
 	_marker(torso, "waist", Vector3(0, 0.0, 0))
 	_marker(torso, "neck", Vector3(0, 0.63, -0.03))
 	arm_l = _pivot(Vector3(-0.29, 1.32, -0.25))
@@ -946,6 +954,8 @@ func _physics_process(dt: float) -> void:
 			_throe(dt)
 		return
 	time += dt
+	if cut_fall_t > 0.0:
+		_cut_fall(dt)
 	if not G.alive_player() or G.ai_off:
 		if state == "pinned":
 			_pin_follow(dt)
@@ -1138,14 +1148,26 @@ func _monster_think(dt: float) -> Vector3:
 	var d := flat_dist(tp)
 	if variant == "brute" and _brute_throw(dt, t):
 		return Vector3.ZERO
-	if variant == "crawler" and threat_visible and leap_t <= 0.0 and d > 2.2 and d < 5.5 and is_on_floor():
-		# pounce
-		leap_t = randf_range(2.0, 3.2)
-		var ld := (tp - global_position)
-		ld.y = 0.0
-		velocity = ld.normalized() * 9.5 + Vector3(0, 4.0, 0)
-		G.sfx.play("husk_alert", global_position + Vector3(0, 0.6, 0), -2.0, 0.2)
-		return Vector3.ZERO
+	if variant == "crawler":
+		# a pounce is telegraphed: it stops, hisses and shivers, then leaps
+		if pounce_wind > 0.0:
+			pounce_wind -= dt
+			model.position.x = sin(time * 70.0) * 0.02
+			if pounce_wind <= 0.0:
+				model.position.x = 0.0
+				var ld := (tp - global_position)
+				ld.y = 0.0
+				velocity = ld.normalized() * minf(7.5, d * 1.9) + Vector3(0, 3.6, 0)
+			return Vector3.ZERO
+		if threat_visible and leap_t <= 0.0 and d > 2.2 and d < 5.5 and is_on_floor():
+			leap_t = randf_range(2.4, 3.6)
+			pounce_wind = 0.4
+			G.sfx.play("husk_alert", global_position + Vector3(0, 0.6, 0), -2.0, 0.2)
+			return Vector3.ZERO
+		# skitter: dart, freeze, dart (the freezes are your chance)
+		skitter += dt
+		if d > 2.6 and fmod(skitter, 1.3) > 0.85:
+			return Vector3.ZERO
 	fire_t -= dt
 	# stalkers creep up, then rush; the rest just charge
 	speed_mul = (0.5 if d > 6.5 else 1.4) if trt("stalker", false) else 1.0
@@ -1238,7 +1260,27 @@ func _shoot_at(t: Node3D, power := 1.0) -> void:
 
 ## Procedural locomotion: hips swing, the lifting leg bends at the knee, the
 ## body bobs and leans into the walk; husks lurch, hunch and reach.
+## A leg is gone: the body pitches forward, accelerating like a falling
+## tree, hits the floor, bounces a little and lies there.
+func _cut_fall(dt: float) -> void:
+	cut_fall_t -= dt
+	var k := 1.0 - clampf(cut_fall_t / 0.65, 0.0, 1.0)
+	var g := k * k
+	var bounce := sin(clampf((k - 0.82) / 0.18, 0.0, 1.0) * PI) * 0.12
+	model.rotation.x = lerpf(cut_from.x, -1.25, g) + bounce
+	model.position.y = lerpf(cut_from.y, 0.12 * bs, g)
+	arm_l.rotation.x = lerpf(arm_l.rotation.x, -1.6 * g, minf(1.0, dt * 10.0))
+	arm_r.rotation.x = lerpf(arm_r.rotation.x, -1.4 * g, minf(1.0, dt * 10.0))
+	if cut_fall_t <= 0.0:
+		model.rotation.x = -1.25
+		model.position.y = 0.12 * bs
+		G.sfx.play("thud_flesh", global_position, -2.0, 0.1)
+		G.fx.debris(global_position + Vector3(0, 0.1, 0), 3)
+
+
 func _animate(dt: float) -> void:
+	if cut_fall_t > 0.0:
+		return
 	var hs := Vector2(velocity.x, velocity.z).length()
 	var husk := kind == "husk"
 	# turning on the spot still shuffles the feet
@@ -1379,6 +1421,10 @@ func sever(limb: String, dir: Vector3, speed: float) -> void:
 	if skin:
 		skin.hide_bone(CharDefs.LIMB_BONE[limb])
 	bleed.append([STUMP[limb], 4.0, 0.0])
+	# losing an arm spins them back a step; losing a leg drops them (below)
+	if alive and state == "normal" and limb.begins_with("arm") and stagger_t <= 0.0:
+		stagger_t = 0.5
+		stagger_dir = Vector3(dir.x, 0, dir.z).normalized()
 	G.sfx.play("gib", global_position + Vector3(0, 1.0, 0), 0.0, 0.1)
 	_update_abilities()
 
@@ -1435,9 +1481,10 @@ func _update_abilities() -> void:
 	else:
 		melee_mult = [1.0, 0.55, 0.25][arms_lost]
 	if crawling:
-		# drop to the floor and drag itself along
-		model.rotation.x = -1.25
-		model.position.y = 0.12
+		# topple to the floor (animated in _cut_fall), then drag itself along
+		if cut_fall_t <= 0.0 and model.rotation.x > -1.0:
+			cut_fall_t = 0.65
+			cut_from = Vector2(model.rotation.x, model.position.y)
 		var cap := cs_body.shape as CapsuleShape3D
 		cap.height = 0.9
 		cs_body.position.y = 0.45
@@ -1947,6 +1994,28 @@ func _lie_clear() -> void:
 			best_yaw = yaw
 		if free >= need:
 			break
+	# a wall within reach: sit back against it instead of falling (into it)
+	if true:
+		var wall_d := 9.0
+		var wall_dir := Vector3.ZERO
+		for k in 12:
+			var hd2 := Basis(Vector3.UP, TAU * float(k) / 12.0) * Vector3(0, 0, 1)
+			var q2 := PhysicsRayQueryParameters3D.create(base, base + hd2 * 1.6, G.L_WORLD)
+			q2.exclude = [get_rid()]
+			var r2 := space.intersect_ray(q2)
+			if not r2.is_empty() and base.distance_to(r2.position) < wall_d:
+				wall_d = base.distance_to(r2.position)
+				wall_dir = hd2
+		if wall_dir != Vector3.ZERO and wall_d < 1.05 * bs + 0.3:
+			slumped = true
+			# the model's back is +Z: point it at the wall
+			model.rotation.y = atan2(wall_dir.x, wall_dir.z)
+			var gap := 0.32 * bs
+			if wall_d > gap:
+				var p2 := global_position + wall_dir * (wall_d - gap)
+				p2.y = global_position.y
+				global_position = p2
+			return
 	model.rotation.y = best_yaw
 	if best_len < need:
 		# feet away from the wall: slide along the head direction's opposite
@@ -1959,13 +2028,16 @@ func _lie_clear() -> void:
 func _downed_tick(dt: float) -> void:
 	velocity.x = 0.0
 	velocity.z = 0.0
-	if fall_t < 1.0:
+	if slumped:
+		_slump_pose(dt)
+		crawl_left = 0.0
+	elif fall_t < 1.0:
 		_fall_pose(dt)
 	elif conscious and crawl_left > 0.0:
 		_crawl_away(dt)
 	velocity.y = maxf(velocity.y - 15.0 * dt, -20.0)
 	move_and_slide()
-	if fall_t >= 1.0 and not (conscious and crawl_left > 0.0 and velocity.length() > 0.1):
+	if fall_t >= 1.0 and not slumped and not (conscious and crawl_left > 0.0 and velocity.length() > 0.1):
 		_writhe(dt)
 	if conscious:
 		scream_t -= dt
@@ -1982,6 +2054,33 @@ func _downed_tick(dt: float) -> void:
 
 ## Going down: the knees give, the body folds forward a little, then it
 ## topples back and lands with a small bounce.
+## Slumped against a wall: knees buckle, the back slides down the wall, and
+## they end up sitting, legs out, head lolling, a hand pressed to the wound.
+func _slump_pose(dt: float) -> void:
+	fall_t = minf(1.0, fall_t + dt * 1.4)
+	var a := clampf(fall_t / 0.45, 0.0, 1.0)
+	var b := clampf((fall_t - 0.3) / 0.7, 0.0, 1.0)
+	var e := b * b * (3.0 - 2.0 * b)
+	# (unconscious: the whole body sags sideways a little)
+	model.rotation.x = lerpf(0.0, 0.2, e)
+	model.rotation.z = lerpf(model.rotation.z, 0.0 if conscious else 0.18, minf(1.0, dt * 1.5))
+	model.position.y = lerpf(-0.3 * a, -0.58, e) * bs
+	leg_l.rotation.x = lerpf(1.0 * a, 1.45, e)
+	leg_r.rotation.x = lerpf(0.8 * a, 1.25, e)
+	if knees.has("l"):
+		(knees["l"] as Node3D).rotation.x = lerpf(-1.6 * a, -0.25, e)
+		(knees["r"] as Node3D).rotation.x = lerpf(-1.4 * a, -0.55, e)
+	var breath := sin(time * 2.2) * 0.04
+	if conscious:
+		arm_l.rotation = arm_l.rotation.lerp(Vector3(0.9 + breath, 0, -0.35), minf(1.0, dt * 4.0))
+		arm_r.rotation = arm_r.rotation.lerp(Vector3(0.2, 0, 0.45), minf(1.0, dt * 4.0))
+	else:
+		arm_l.rotation = arm_l.rotation.lerp(Vector3(0.05, 0, -0.25), minf(1.0, dt * 2.0))
+		arm_r.rotation = arm_r.rotation.lerp(Vector3(0.05, 0, 0.25), minf(1.0, dt * 2.0))
+	if fall_t >= 1.0 and fall_t - dt * 1.4 < 1.0:
+		G.sfx.play("thud_flesh", global_position, -6.0, 0.1)
+
+
 func _fall_pose(dt: float) -> void:
 	fall_t = minf(1.0, fall_t + dt * 1.5)
 	var a := clampf(fall_t / 0.38, 0.0, 1.0)
@@ -2383,7 +2482,7 @@ func _variant_stats() -> void:
 			traits.swing_cd = 1.1
 		"crawler":
 			hp = 28.0
-			speed = 6.0 * randf_range(0.9, 1.15)
+			speed = 4.2 * randf_range(0.92, 1.1)
 			melee_mult *= 0.7
 			traits.stalker = false
 			traits.swing_cd = 0.45
@@ -2915,3 +3014,41 @@ func _flash_tick(dt: float) -> void:
 			_relight()
 			if skin and skin.mat and G.level:
 				skin.mat.set_shader_parameter("amb", G.level.ambient_at(global_position))
+
+
+## Eyes, goggle lenses, teeth, pustules, spurs were placed for the old
+## part-built bodies; the skinned body's surface is a little elsewhere, so
+## small ones floating just off it are pressed onto it (along its normal),
+## half sunk in, before the parts are merged.
+func _snap_accessories() -> void:
+	if skin == null or skin.mi == null or skin.mi.mesh == null:
+		return
+	var arr := skin.mi.mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var sk := skin.skel.global_transform
+	var inv := sk.affine_inverse()
+	for p in parts:
+		var mi: MeshInstance3D = p[0]
+		if mi == null or mi.mesh == null or str(p[1]) in ["gun", "shield"]:
+			continue
+		var ext := mi.mesh.get_aabb().size * mi.scale
+		if maxf(ext.x, maxf(ext.y, ext.z)) > 0.14 * bs:
+			continue
+		var lp := inv * mi.global_position
+		var best := INF
+		var bi := -1
+		for i in verts.size():
+			var dd := lp.distance_squared_to(verts[i])
+			if dd < best:
+				best = dd
+				bi = i
+		if bi < 0:
+			continue
+		var v := verts[bi]
+		var n := norms[bi].normalized()
+		var h := (lp - v).dot(n)
+		# inside the body already, or part of gear that stands off it
+		if h <= 0.004 * bs or sqrt(best) > 0.12 * bs:
+			continue
+		mi.global_position = sk * (lp - n * (h - 0.004 * bs))

@@ -40,7 +40,7 @@ var inf_ammo := false
 var ai_off := false
 var settings := {"sens": 1.0, "res": 0.75, "fov": 80.0, "vol": 0.8,
 	"aim_slow": 0.0, "ui": 1.0, "vibe": true, "fps": false, "music": 0.6,
-	"light": "dynamic", "hud": 0.75, "tex": "hd"}
+	"light": "dynamic", "hud": 0.75, "tex": "hd", "ooze_sdf": true}
 
 
 func _ready() -> void:

@@ -761,7 +761,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.8", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.9", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()
@@ -935,6 +935,7 @@ func _build_options() -> void:
 			hud.touch.queue_redraw())
 	_toggle("VIBRATION", "vibe")
 	_toggle("SHOW FPS", "fps")
+	_toggle("FLUID OOZE (SDF)", "ooze_sdf")
 	# lighting quality: cycles classic -> dynamic -> high
 	var lname := {"classic": "CLASSIC (BAKED)", "dynamic": "DYNAMIC", "high": "DYNAMIC HIGH"}
 	var lb := Ui.make_button("LIGHTING: " + str(lname.get(G.settings.light, "DYNAMIC")), Ui.AMBER, Ui.XS, 400)

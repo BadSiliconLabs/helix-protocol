@@ -42,4 +42,22 @@ func _ready() -> void:
 	os[0]._lash(G.player)
 	await wait(0.25)
 	await snap("z2_close")
+	# spitter and armoured, and one crawling along (drops pinch off)
+	var sp := Ooze.new()
+	G.main.world.add_child(sp)
+	sp.setup("ooze_spit", base + Vector3(-2.0, 0, -3.0))
+	var ar := Ooze.new()
+	G.main.world.add_child(ar)
+	ar.setup("ooze_armor", base + Vector3(2.0, 0, -3.0))
+	for o in os:
+		o.queue_free()
+	var mv := Ooze.new()
+	G.main.world.add_child(mv)
+	mv.setup("ooze_big", base + Vector3(0, 0, -1.0))
+	p.global_position = base + Vector3(0, 0.2, 3.5)
+	p.head.rotation.x = -0.3
+	for i in 50:
+		mv.velocity = Vector3(1.6, mv.velocity.y, 0)
+		await get_tree().physics_frame
+	await snap("z3_variants")
 	get_tree().quit()

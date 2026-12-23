@@ -55,6 +55,11 @@ func _ready() -> void:
 			m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			m.albedo_texture = TexGen.tex("flash")
+		elif k in ["dust", "smoke", "water", "foam", "debris", "goo", "blood"]:
+			# soft round puffs and droplets, not flat squares
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.albedo_texture = _soft_tex(k in ["dust", "smoke", "foam"])
+			m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		pmats[k] = m
 	for i in MAXP:
 		var p := P.new()
@@ -86,6 +91,31 @@ func _ready() -> void:
 		tlife.append(0.0)
 
 
+## A round sprite: a soft fading puff (dust, smoke) or a hard-edged drop.
+var _soft := {}
+
+
+func _soft_tex(puff: bool) -> Texture2D:
+	if _soft.has(puff):
+		return _soft[puff]
+	var g := Gradient.new()
+	if puff:
+		g.set_color(0, Color(1, 1, 1, 0.55))
+		g.set_color(1, Color(1, 1, 1, 0.0))
+	else:
+		g.offsets = PackedFloat32Array([0.0, 0.7, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	t.width = 64
+	t.height = 64
+	_soft[puff] = t
+	return t
+
+
 func spawn(kind: String, pos: Vector3, vel: Vector3, life: float, size: float, grav := 0.0, grow := 0.0) -> void:
 	var p: P = parts[pidx]
 	pidx = (pidx + 1) % MAXP
@@ -99,6 +129,7 @@ func spawn(kind: String, pos: Vector3, vel: Vector3, life: float, size: float, g
 	p.size = size
 	p.grav = grav
 	p.grow = grow
+	p.mi.transparency = 0.0
 
 
 func _rv(s: float) -> Vector3:
@@ -418,6 +449,9 @@ func _process(dt: float) -> void:
 		if pp.grow != 0.0 and k < 0.3:
 			s *= k / 0.3
 		pp.mi.scale = Vector3.ONE * s
+		# puffs thin out as they spread
+		if pp.grow != 0.0:
+			pp.mi.transparency = clampf(1.0 - k * 1.4, 0.0, 1.0)
 	for i in MAXT:
 		if tlife[i] > 0.0:
 			tlife[i] -= dt

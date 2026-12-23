@@ -29,6 +29,16 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.9)
+- [x] SDF Ooze (scripts/ooze_sdf.gd): raymarched metaballs, depth-correct, LOD steps, option to fall back
+- [x] Recorded sounds (sounds/, scripts/sound_bank.gd, tools/build_sound_bank.py): CC0 / CC-BY, credited
+- [x] Leg cut topples, arm cut staggers; downed next to a wall: slump sitting against it
+- [x] Ragdoll limb cuts take the whole limb along (jointed)
+- [x] Crawlers: slower, skitter rhythm, telegraphed pounce
+- [x] Accessories (eyes, lenses, teeth, pustules) snapped onto the skinned bodies
+- [x] Soft round dust / smoke / droplet particles that fade
+- [x] Tests: sever_shots, creature_shots (any kinds), ooze_shots variants
+
 ## Done (v3.8)
 - [x] Juice: landing impact, shake roll, strafe lean, sprint carry pose, muzzle smoke, enemy hit flash, near-miss crack, explosion shockwave / dust ring / scorch / close flash, material impacts, low-health desaturation, room reverb (tests/juice_test, tests/juice_shots)
 - [x] Modelled riot shield on shield troopers; Chapter 5 lift house lit

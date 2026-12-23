@@ -895,6 +895,7 @@ func _fire(w: Dictionary, d: Dictionary) -> void:
 		slide_k = 1.0
 	elif cur == "shotgun":
 		pump_t = 0.55
+		get_tree().create_timer(0.22, false).timeout.connect(func(): G.sfx.play("pump", null, -8.0, 0.03))
 	G.main.noise(global_position, 10.0 if has_mut("pheromone") else 20.0)
 	var space := get_world_3d().direct_space_state
 	var o := cam.global_position

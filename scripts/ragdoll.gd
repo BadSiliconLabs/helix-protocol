@@ -165,13 +165,21 @@ func sever_bone(bone: String, dir: Vector3) -> bool:
 	severed[bone] = true
 	var rb: RigidBody3D = bodies[bone]
 	if skin:
-		# the cut piece takes a static copy of its part of the body along
+		# the cut piece (and everything hanging off it: a leg cut at the hip
+		# takes the shin and foot too) takes a static copy of its part of the
+		# body along, each bit on its own ragdoll body so the knee still bends
+		var top := ""
 		for sb in CharDefs.BODY_OF:
-			if CharDefs.BODY_OF[sb] == bone:
-				for m in skin.limb_meshes(sb, false):
-					rb.add_child(m[0])
-					m[0].global_transform = m[1]
-				skin.hide_bone(sb)
+			if CharDefs.BODY_OF[sb] == bone and (top == "" or skin._is_child_of(top, sb)):
+				top = sb
+		if top != "":
+			for sb in CharDefs.BODY_OF:
+				if sb == top or skin._is_child_of(sb, top):
+					var host: RigidBody3D = bodies.get(CharDefs.BODY_OF[sb], rb)
+					for m in skin.limb_meshes(sb, false):
+						host.add_child(m[0])
+						m[0].global_transform = m[1]
+			skin.hide_bone(top)
 	for i in joint_info.size():
 		if joint_info[i][1] == rb and is_instance_valid(joints[i]):
 			(joints[i] as Joint3D).queue_free()

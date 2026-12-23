@@ -85,6 +85,19 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.9:** **Fluid Oozes**: the Ooze is now raymarched as a signed distance field: a smooth
+  union of metaballs (body, trailing lobes, the pseudopod, drops that pinch off and fall) that
+  merge and stretch like real liquid, glossy and translucent with the brain floating inside;
+  walls and props cut it correctly (it writes its true depth). Options: FLUID OOZE (SDF) to fall
+  back to the old meshes on weak phones. **Recorded sounds**: guns, explosions, impacts,
+  breaking, footsteps, doors, water, slime and creature voices are now real recordings (CC0 /
+  CC-BY packs from OpenGameArt, several takes each, see sounds/CREDITS.txt); the synthesized
+  sounds that remain are softened. **Animation**: losing a leg topples an enemy face-down,
+  losing an arm staggers it; a Warden that goes down next to a wall sits slumped against it
+  instead of falling into it; a leg cut off a corpse takes the whole leg (it still bends at the
+  knee). **Crawlers** are slower, skitter in darts and freezes, and wind up visibly before they
+  pounce. Eyes, goggle lenses, teeth and pustules sit on the bodies instead of floating; dust
+  and smoke are soft puffs instead of squares.
 - **v3.8: polish and juice.** Hard landings dip the camera, thud and kick up dust; camera shake
   now rolls as well as jolts; you lean slightly into strafes; the gun swings down and across
   while sprinting; a wisp of smoke curls from the muzzle; enemies flash when every round lands;

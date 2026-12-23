@@ -147,6 +147,15 @@ func _init_body(pos: Vector3) -> void:
 		seg.visible = false
 		pod.append(seg)
 	traits = {"reaction": randf_range(0.2, 0.4), "hunger": 1.0}
+	# fluid rendering: one SDF volume replaces the jelly spheres (which keep
+	# moving, invisibly, as the metaballs' skeleton)
+	if bool(G.settings.get("ooze_sdf", true)):
+		sdf = OozeSDF.new()
+		add_child(sdf)
+		mats.append([sdf.mat, Color.WHITE])
+		jelly.visible = false
+		for b in blobs:
+			(b[0] as MeshInstance3D).visible = false
 	G.enemies.append(self)
 	alive = true
 	_relight()
@@ -306,8 +315,71 @@ func top_height() -> float:
 	return radius * 1.6
 
 
-func _process(_dt: float) -> void:
-	pass
+func _process(dt: float) -> void:
+	if sdf:
+		_sdf_update(dt)
+
+
+var sdf: OozeSDF
+var drops: Array = []   # [pos, vel, radius, life]
+var drop_t := 0.0
+
+
+## Feed the metaballs: the body (a main mass and a wider base that spreads
+## on the floor), the lagging lobes, the pseudopod while it lashes, and
+## drops that pinch off and fall as it moves.
+func _sdf_update(dt: float) -> void:
+	var b := PackedVector4Array()
+	var sc := jelly.scale
+	var jp := jelly.global_position
+	var r_main := radius * (sc.x + sc.y + sc.z) / 3.0 * 0.9
+	b.append(Vector4(jp.x, jp.y, jp.z, r_main))
+	var hv := Vector3(velocity.x, 0, velocity.z)
+	var base := global_position + Vector3(0, radius * 0.32 * clampf(sc.y, 0.1, 1.0), 0) + hv * 0.12
+	b.append(Vector4(base.x, base.y, base.z, radius * sc.x * 0.82))
+	for lb in blobs:
+		var mi: MeshInstance3D = lb[0]
+		var rr: float = (mi.mesh as SphereMesh).radius * mi.scale.x
+		if rr > 0.01:
+			b.append(Vector4(mi.global_position.x, mi.global_position.y, mi.global_position.z, rr))
+	if pod_t > 0.0 and alive:
+		for seg in pod:
+			var mi: MeshInstance3D = seg
+			var p := mi.global_position
+			b.append(Vector4(p.x, p.y, p.z, (mi.mesh as SphereMesh).radius))
+	for seg in pod:
+		(seg as MeshInstance3D).visible = false
+	# drops: pinch off the underside while it moves (or now and then at rest)
+	drop_t -= dt
+	var moving := hv.length() > 0.5
+	if alive and drop_t <= 0.0 and drops.size() < 3:
+		drop_t = randf_range(0.3, 0.6) if moving else randf_range(1.5, 3.0)
+		var a := randf() * TAU
+		var at := global_position + Vector3(cos(a), 0, sin(a)) * radius * 0.7 + Vector3(0, radius * 0.5, 0) - hv * 0.15
+		drops.append([at, Vector3(cos(a), 0.6, sin(a)) * 0.6 - hv * 0.3, radius * randf_range(0.12, 0.2), randf_range(1.0, 1.6)])
+	var fy := global_position.y - 0.02
+	for d in drops:
+		d[3] = float(d[3]) - dt
+		var v: Vector3 = d[1]
+		var p: Vector3 = d[0]
+		v.y -= 9.0 * dt
+		p += v * dt
+		if p.y - float(d[2]) * 0.5 < fy:
+			# landed: a bead on the floor that slowly soaks away
+			p.y = fy + float(d[2]) * 0.5
+			v = Vector3.ZERO
+			d[2] = float(d[2]) * (1.0 - dt * 0.9)
+		d[0] = p
+		d[1] = v
+		b.append(Vector4(p.x, p.y, p.z, float(d[2])))
+	drops = drops.filter(func(d): return float(d[3]) > 0.0 and float(d[2]) > 0.02)
+	sdf.balls = b
+	var m := sdf.mat
+	for key in ["col", "hurt", "thin"]:
+		var val = jmat.get_shader_parameter(key)
+		if val != null:
+			m.set_shader_parameter(key, val)
+	sdf.commit(fy, radius * 0.55)
 
 
 # ---------------------------------------------------------------- life ----

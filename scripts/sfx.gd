@@ -23,6 +23,7 @@ var _music_data: Array = []
 
 func _ready() -> void:
 	_gen()
+	_load_bank()
 	for i in 8:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -170,20 +171,49 @@ func set_volume(v: float) -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v, 0.001)))
 
 
+## Recorded takes (SoundBank) replace the generated sounds where they exist;
+## each play picks one of the takes at random.
+var takes := {}
+## per-sound level trims for the recordings (dB), against the old synth levels
+## the synthesised sounds that remain are softened
+const SYNTH_TRIM := {"warden_pain": -7.0, "warden_die": -6.0, "tether_punt": -4.0, "tether_grab": -5.0, "tether_drop": -5.0,
+	"tether_dry": -5.0, "alarm": -6.0, "radio": -4.0, "saw_cut": -6.0, "lance": -5.0, "slowmo_in": -4.0, "slowmo_out": -4.0, "hit": -3.0, "headshot": -3.0}
+const TRIM := {"pistol": -2.0, "smg": 2.0, "shotgun": -3.0, "eshot": -3.0, "explode": -1.0, "step": 2.0, "wade": 1.0}
+
+
+func _load_bank() -> void:
+	for key in SoundBank.BANK:
+		var list: Array = []
+		for path in SoundBank.BANK[key]:
+			if ResourceLoader.exists(path):
+				list.append(load(path))
+		if not list.is_empty():
+			takes[key] = list
+			streams[key] = list[0]
+
+
 func play(snd: String, pos = null, vol := 0.0, pr := 0.08) -> void:
 	if not streams.has(snd):
 		return
+	var stream: AudioStream = streams[snd]
+	if takes.has(snd):
+		var list: Array = takes[snd]
+		stream = list[randi() % list.size()]
+		vol += float(TRIM.get(snd, 0.0))
+		pr = minf(pr, 0.06)
+	else:
+		vol += float(SYNTH_TRIM.get(snd, 0.0))
 	if pos == null:
 		var p: AudioStreamPlayer = p2d[i2d]
 		i2d = (i2d + 1) % p2d.size()
-		p.stream = streams[snd]
+		p.stream = stream
 		p.volume_db = vol
 		p.pitch_scale = 1.0 + randf_range(-pr, pr)
 		p.play()
 	else:
 		var p: AudioStreamPlayer3D = p3d[i3d]
 		i3d = (i3d + 1) % p3d.size()
-		p.stream = streams[snd]
+		p.stream = stream
 		p.volume_db = vol
 		p.pitch_scale = 1.0 + randf_range(-pr, pr)
 		p.global_position = pos
