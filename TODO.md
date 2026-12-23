@@ -29,6 +29,9 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.7.1)
+- [x] Level select scrolls on short / phone screens (touch drag, scrollbar, wheel); a drag never starts a level (tests/levels_scroll)
+
 ## Done (v3.7)
 - [x] Chapter 7 "The Spire": plaza assault, the storm canal (swim under the floodwall), the atrium decks, the Helix Core (pull three cells), H-3 Prime, the ending (tests/spire_play)
 - [x] Model kit (scripts/mk.gd): extruded profiles with chamfers and worn edges, lathes, tubes, vertex-colour paint, photo grain + normal maps

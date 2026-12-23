@@ -25,6 +25,9 @@ var checkpoint := {}
 var current_level := "ch1"
 var level_def: Dictionary = Levels.DEFS["ch1"]
 var level_box: VBoxContainer
+var level_scroll: ScrollContainer
+## how far the current touch / click has dragged the level list
+var level_drag := 0.0
 var cp_tier := 0
 var deaths := 0
 
@@ -558,6 +561,8 @@ func _notification(what: int) -> void:
 
 ## Inventory is caught before the GUI: Tab would otherwise just move button focus.
 func _input(e: InputEvent) -> void:
+	if state == "menu" and level_box and level_box.visible:
+		_drag_levels(e)
 	if state == "play" and e.is_action_pressed("ghost") and not e.is_echo():
 		G.ghost = not G.ghost
 	if state == "play" and hud and e.is_action_pressed("inventory") and not e.is_echo():
@@ -615,6 +620,10 @@ func _process(dt: float) -> void:
 		var vern: Control = menu_layer.get_node("ver")
 		vern.position = Vector2(vs.x - vern.size.x - 20, vs.y - 34)
 		menu_box.position = Vector2(64, floorf(vs.y - menu_box.size.y - 40))
+		# the scroll area takes whatever height the screen has left
+		var list_h := maxf(120.0, vs.y - 16.0 - 24.0 - 130.0)
+		level_scroll.custom_minimum_size = Vector2(minf(600.0, vs.x - 96.0), list_h)
+		level_box.size = Vector2.ZERO
 		level_box.position = Vector2(64, maxf(16.0, floorf(vs.y - level_box.size.y - 24)))
 	if pause_layer.visible:
 		pause_box.position = Vector2(64, floorf(vs.y - pause_box.size.y - 40))
@@ -698,7 +707,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.7", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.7.1", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()
@@ -714,17 +723,43 @@ func _build_menu() -> void:
 	level_box.add_theme_constant_override("separation", 6)
 	menu_layer.add_child(level_box)
 	level_box.add_child(_menu_label("SELECT LEVEL", Ui.MD, Ui.BONE))
+	# the list scrolls (drag it on touch screens); title and BACK stay put
+	level_scroll = ScrollContainer.new()
+	level_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	level_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+	level_scroll.scroll_deadzone = 14
+	level_scroll.custom_minimum_size = Vector2(600, 300)
+	# a wide, visible bar to grab
+	var vb := level_scroll.get_v_scroll_bar()
+	vb.custom_minimum_size = Vector2(18, 0)
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(Ui.MUTED, 0.18)
+	track.set_corner_radius_all(6)
+	var grab := StyleBoxFlat.new()
+	grab.bg_color = Color(Ui.TEAL, 0.75)
+	grab.set_corner_radius_all(6)
+	vb.add_theme_stylebox_override("scroll", track)
+	vb.add_theme_stylebox_override("grabber", grab)
+	vb.add_theme_stylebox_override("grabber_highlight", grab)
+	vb.add_theme_stylebox_override("grabber_pressed", grab)
+	level_box.add_child(level_scroll)
+	var level_list := VBoxContainer.new()
+	level_list.add_theme_constant_override("separation", 6)
+	level_scroll.add_child(level_list)
 	for id in Levels.ORDER:
 		var d: Dictionary = Levels.DEFS[id]
 		var b := Ui.make_button(d.menu_name, Ui.VIOLET if d.sandbox else Ui.TEAL, Ui.SM, 560)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.name = "level_" + id
-		b.pressed.connect(func(): start_game(id))
-		level_box.add_child(b)
+		# (a drag that started on a button scrolls the list; it doesn't pick)
+		b.pressed.connect(func():
+			if level_drag < 14.0:
+				start_game(id))
+		level_list.add_child(b)
 		var bl := _menu_label("   " + str(d.blurb), Ui.XS, Ui.MUTED)
 		bl.autowrap_mode = TextServer.AUTOWRAP_WORD
 		bl.custom_minimum_size = Vector2(560, 0)
-		level_box.add_child(bl)
+		level_list.add_child(bl)
 	var back := Ui.make_button("BACK", Ui.BONE, Ui.SM, 200)
 	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	back.pressed.connect(func():
@@ -733,9 +768,32 @@ func _build_menu() -> void:
 	level_box.add_child(back)
 
 
+## Drag the level list with a finger (or the mouse held down).
+func _drag_levels(e: InputEvent) -> void:
+	if (e is InputEventScreenTouch and e.pressed) or (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and e.pressed):
+		level_drag = 0.0
+		return
+	var dy := 0.0
+	var at := Vector2.ZERO
+	if e is InputEventScreenDrag:
+		dy = e.relative.y
+		at = e.position
+	elif e is InputEventMouseMotion and (e.button_mask & MOUSE_BUTTON_MASK_LEFT) and not DisplayServer.is_touchscreen_available():
+		dy = e.relative.y
+		at = e.position
+	else:
+		return
+	if not level_scroll.get_global_rect().grow(40.0).has_point(at):
+		return
+	level_drag += absf(dy)
+	if level_drag >= 14.0:
+		level_scroll.scroll_vertical -= int(dy)
+
+
 func _show_levels() -> void:
 	menu_box.visible = false
 	level_box.visible = true
+	level_scroll.scroll_vertical = 0
 
 
 func _build_pause() -> void:

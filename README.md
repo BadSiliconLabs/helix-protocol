@@ -85,6 +85,8 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.7.1:** the level select scrolls (drag it with a finger, or the scrollbar / mouse wheel);
+  the title and BACK stay on screen, so every level is reachable on phones.
 - **v3.7:** **Chapter 7: The Spire** (the finale): the resistance storms the plaza in front of
   the Directorate's tower while you go in underneath, down the storm canal and under its
   floodwall, up the Spire's atrium to the Helix Core. Pull its three cells, survive H-3
