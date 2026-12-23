@@ -256,6 +256,8 @@ func _paint(c: CanvasItem) -> void:
 	if glitch_t > 0.0:
 		jit = Vector2(randi_range(-2, 2), randi_range(-1, 1))
 	# --- full-screen tints: damage, low health vignette, flash, overclock
+	if p and p.in_gel and Ooze.slow_at(p.cam.global_position) < 1.0:
+		c.draw_rect(Rect2(Vector2.ZERO, vs), Color(0.25, 0.75, 0.35, 0.35))
 	if p and p.under:
 		# underwater: murky green, darker at the edges, and an air gauge
 		c.draw_rect(Rect2(Vector2.ZERO, vs), Color(0.06, 0.17, 0.15, 0.5))
@@ -616,7 +618,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 3.10.1", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 3.11", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)

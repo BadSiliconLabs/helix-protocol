@@ -29,6 +29,9 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.11)
+- [x] Shared gel field for all Oozes (clustered SDF volumes), boid flocking brains, walk-through jelly (own collision layer) with slow + burn, burst-and-puddle death (tests/ooze_test, tests/ooze_fx_shots)
+
 ## Done (v3.10)
 - [x] Coherent sound set: one recording per sound, guns from the Free Firearm Sound Library (CC0)
 - [x] Oozes merge (fuse) and bud (split); pseudopod as tapered SDF capsules (no gap) (tests/ooze_test, tests/ooze_fx_shots)

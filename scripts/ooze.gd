@@ -107,8 +107,8 @@ func _init_body(pos: Vector3) -> void:
 	speed = 2.3
 	armed = false
 	position = pos + Vector3(0, 0.05, 0)
-	collision_layer = G.L_ENEMY
-	collision_mask = G.L_WORLD | G.L_PROP | G.L_ENEMY | G.L_PLAYER
+	collision_layer = G.L_OOZE
+	collision_mask = G.L_WORLD
 	cs_body = CollisionShape3D.new()
 	var sh := SphereShape3D.new()
 	sh.radius = radius * 0.9
@@ -150,9 +150,7 @@ func _init_body(pos: Vector3) -> void:
 	# fluid rendering: one SDF volume replaces the jelly spheres (which keep
 	# moving, invisibly, as the metaballs' skeleton)
 	if bool(G.settings.get("ooze_sdf", true)):
-		sdf = OozeSDF.new()
-		add_child(sdf)
-		mats.append([sdf.mat, Color.WHITE])
+		sdf_mode = true
 		jelly.visible = false
 		for b in blobs:
 			(b[0] as MeshInstance3D).visible = false
@@ -273,6 +271,19 @@ func _die(dir: Vector3, dmg: float) -> void:
 	melt_t = 1.6
 	for p in pod:
 		p.visible = false
+	if sdf_mode:
+		# the brain bursts; drops fly; the jelly slumps into a puddle
+		melt_t = MELT
+		core.visible = false
+		G.sfx.play("gib", core_world(), 2.0, 0.1)
+		G.sfx.play("splat", core_world(), 4.0, 0.1)
+		for i in 4:
+			G.fx.blood(core_world(), Vector3(randf_range(-1, 1), 1.0, randf_range(-1, 1)), true)
+		for i in 9:
+			var a := randf() * TAU
+			drops.append([core_world(), Vector3(cos(a), 0, sin(a)) * randf_range(2.0, 4.5) + Vector3(0, randf_range(2.5, 4.5), 0), radius * randf_range(0.1, 0.18), randf_range(1.8, 2.6)])
+		var c: Color = jmat.get_shader_parameter("col")
+		G.fx.paint_splat(global_position + Vector3(0, 0.02, 0), Vector3.UP, Color(c.r * 0.55, c.g * 0.55, c.b * 0.55), radius * 2.6)
 	for s in swallowed:
 		if is_instance_valid(s[0]):
 			(s[0] as RigidBody3D).freeze = false
@@ -317,11 +328,12 @@ func top_height() -> float:
 
 
 func _process(dt: float) -> void:
-	if sdf:
-		_sdf_update(dt)
+	if sdf_mode:
+		_field_tick(dt)
+		_gel_contact(dt)
 
 
-var sdf: OozeSDF
+var sdf_mode := false
 # merging: two Oozes flow together into one (guest -> host)
 var fuse_partner: Ooze = null
 var guest: Ooze = null
@@ -342,6 +354,8 @@ var drop_t := 0.0
 ## drops that pinch off and fall as it moves.
 func _own_balls(dt: float) -> PackedVector4Array:
 	var b := PackedVector4Array()
+	if not alive:
+		return _death_balls(dt)
 	var sc := jelly.scale
 	var jp := jelly.global_position
 	var r_main := radius * (sc.x + sc.y + sc.z) / 3.0 * 0.9
@@ -383,37 +397,6 @@ func _own_balls(dt: float) -> PackedVector4Array:
 	return b
 
 
-func _sdf_update(dt: float) -> void:
-	# (being absorbed / still budding: the other one draws us)
-	if absorbing_into != null or bud_from != null:
-		sdf.visible = false
-		return
-	var b := _own_balls(dt)
-	# an Ooze flowing into us, or a bud still pinching off: one liquid
-	for o in [guest, bud]:
-		if o != null and is_instance_valid(o):
-			b.append_array((o as Ooze)._own_balls(dt))
-	var fy := global_position.y - 0.02
-	# the pseudopod: a rope of liquid from deep in the body to the tip
-	sdf.caps = []
-	if pod_t > 0.0 and alive:
-		var pts: Array = [jelly.global_position]
-		for i in [1, 3, 5, 6]:
-			pts.append((pod[i] as MeshInstance3D).global_position)
-		var rr := [0.5, 0.33, 0.24, 0.17, 0.11]
-		for i in 4:
-			var a: Vector3 = pts[i]
-			var c: Vector3 = pts[i + 1]
-			sdf.caps.append([Vector4(a.x, a.y, a.z, radius * rr[i]), Vector4(c.x, c.y, c.z, radius * rr[i + 1])])
-	sdf.balls = b
-	var m := sdf.mat
-	for key in ["col", "hurt", "thin"]:
-		var val = jmat.get_shader_parameter(key)
-		if val != null:
-			m.set_shader_parameter(key, val)
-	sdf.commit(fy, radius * 0.55)
-
-
 # ---------------------------------------------------------------- life ----
 
 func _physics_process(dt: float) -> void:
@@ -433,8 +416,6 @@ func _physics_process(dt: float) -> void:
 			if is_instance_valid(bud_from):
 				bud_from.bud = null
 			bud_from = null
-			if sdf:
-				sdf.visible = true
 	light_t -= dt
 	if light_t <= 0.0:
 		light_t = 0.25
@@ -462,7 +443,7 @@ func _physics_process(dt: float) -> void:
 		if sense_t <= 0.0:
 			sense_t = randf_range(0.25, 0.4)
 			_sense()
-		move = _think(dt)
+		move = _flock(_think(dt))
 	_swallow_tick(dt)
 	_dye_tick(dt)
 	var spd := speed * (0.5 if exposed_t > 0.0 else 1.0) * (0.0 if pod_t > 0.0 else 1.0) * (0.55 if dye_t > 0.0 else 1.0) * (0.6 if soak > 0.55 else 1.0)
@@ -754,7 +735,20 @@ func rip_core() -> Prop:
 	return pr
 
 
+const MELT := 3.0
+
+
 func _melt(dt: float) -> void:
+	if sdf_mode:
+		melt_t -= dt
+		if melt_t <= 0.0:
+			G.enemies.erase(self)
+			for b in blobs:
+				(b[0] as Node).queue_free()
+			for p in pod:
+				(p as Node).queue_free()
+			queue_free()
+		return
 	melt_t -= dt
 	var k := clampf(melt_t / 1.6, 0.0, 1.0)
 	jelly.scale = Vector3(1.0 + (1.0 - k) * 0.8, k * 0.9 + 0.05, 1.0 + (1.0 - k) * 0.8) * (bs / bs0)
@@ -785,6 +779,7 @@ func _relight() -> void:
 ## Two Oozes that meet merge into one bigger one (now and then, more often
 ## when nothing is fighting them). Returns a move, or INF to carry on.
 func _fuse_think() -> Vector3:
+	return Vector3.INF
 	if variant != "" or guest != null or bud != null or split_gen > 1:
 		return Vector3.INF
 	if fuse_partner != null:
@@ -832,8 +827,6 @@ func _absorb_tick(dt: float) -> void:
 	var h := absorbing_into
 	if not is_instance_valid(h) or not h.alive:
 		absorbing_into = null
-		if sdf:
-			sdf.visible = true
 		return
 	absorb_t -= dt
 	var to := h.global_position - global_position
@@ -879,11 +872,214 @@ func _try_bud(dir: Vector3) -> void:
 	o.velocity = side * 3.2 + Vector3(0, 1.5, 0)
 	o.bud_from = self
 	o.bud_t = 0.75
-	if o.sdf:
-		o.sdf.visible = false
 	o.alert()
 	o.threat = threat
 	bud = o
 	bs *= 0.84
 	_rescale()
 	G.sfx.play("splat", center(), 2.0, 0.1)
+
+
+# ------------------------------------------------- the shared gel mass ----
+
+## All Oozes are drawn together: those near each other share ONE volume,
+## so their jelly flows together and apart as they move. Ran once a frame.
+static var _pool: Array = []
+static var _frame := -1
+## which shared gel volume this Ooze is part of this frame
+var cluster := -1
+
+
+func _field_tick(dt: float) -> void:
+	var f := Engine.get_process_frames()
+	if f == _frame:
+		return
+	_frame = f
+	var oz: Array = []
+	for e in G.enemies:
+		if is_instance_valid(e) and e is Ooze and (e as Ooze).sdf_mode and (e as Ooze).is_inside_tree():
+			oz.append(e)
+	var data := {}
+	for o in oz:
+		data[o] = [(o as Ooze)._own_balls(dt), (o as Ooze)._own_caps()]
+	# clusters: close enough for their jelly to touch
+	var seen := {}
+	var clusters: Array = []
+	for o in oz:
+		if seen.has(o):
+			continue
+		var group: Array = [o]
+		seen[o] = true
+		var i := 0
+		while i < group.size():
+			var a: Ooze = group[i]
+			for q in oz:
+				if seen.has(q):
+					continue
+				var bq: Ooze = q
+				var reach := (a.radius + bq.radius) * 2.2 + 1.2
+				if a.global_position.distance_to(bq.global_position) < reach:
+					seen[q] = true
+					group.append(q)
+			i += 1
+		clusters.append(group)
+	_pool = _pool.filter(func(n): return is_instance_valid(n))
+	for ci in clusters.size():
+		if ci >= _pool.size():
+			var n := OozeSDF.new()
+			G.main.world.add_child(n)
+			_pool.append(n)
+		var node: OozeSDF = _pool[ci]
+		var group: Array = clusters[ci]
+		for o in group:
+			(o as Ooze).cluster = ci
+		# each brain's main mass first, then lobes and drops, within budget
+		var balls := PackedVector4Array()
+		var extra := PackedVector4Array()
+		var caps: Array = []
+		var fy := INF
+		var hurt := 0.0
+		var lead: Ooze = group[0]
+		for o in group:
+			var ob: PackedVector4Array = data[o][0]
+			for k in ob.size():
+				if k < 2:
+					balls.append(ob[k])
+				else:
+					extra.append(ob[k])
+			caps.append_array(data[o][1])
+			fy = minf(fy, (o as Ooze).global_position.y - 0.02)
+			var hv = (o as Ooze).jmat.get_shader_parameter("hurt")
+			hurt = maxf(hurt, float(hv) if hv != null else 0.0)
+			if (o as Ooze).alive and not lead.alive:
+				lead = o
+		for x in extra:
+			if balls.size() >= OozeSDF.MAXB:
+				break
+			balls.append(x)
+		node.balls = balls
+		node.caps = caps
+		var m := node.mat
+		for key in ["col", "thin"]:
+			var val = lead.jmat.get_shader_parameter(key)
+			if val != null:
+				m.set_shader_parameter(key, val)
+		m.set_shader_parameter("hurt", hurt)
+		m.set_shader_parameter("amb", G.level.ambient_at(lead.global_position + Vector3(0, 0.6, 0)))
+		node.commit(fy, maxf(lead.radius, 0.3) * 0.6)
+	for ci in range(clusters.size(), _pool.size()):
+		(_pool[ci] as Node3D).visible = false
+
+
+## The pseudopod as tapered capsules: a rope of jelly out of the body.
+func _own_caps() -> Array:
+	var caps: Array = []
+	for seg in pod:
+		(seg as MeshInstance3D).visible = false
+	if pod_t > 0.0 and alive:
+		var pts: Array = [jelly.global_position]
+		for i in [1, 3, 5, 6]:
+			pts.append((pod[i] as MeshInstance3D).global_position)
+		var rr := [0.5, 0.33, 0.24, 0.17, 0.11]
+		for i in 4:
+			var a: Vector3 = pts[i]
+			var c: Vector3 = pts[i + 1]
+			caps.append([Vector4(a.x, a.y, a.z, radius * rr[i]), Vector4(c.x, c.y, c.z, radius * rr[i + 1])])
+	return caps
+
+
+## Dead: the mass sags, spreads into a puddle on the floor and soaks away,
+## while the drops flung out by the burst fall and bead.
+func _death_balls(dt: float) -> PackedVector4Array:
+	var b := PackedVector4Array()
+	var k := clampf(1.0 - melt_t / MELT, 0.0, 1.0)
+	var fy := global_position.y - 0.02
+	var pop := sin(clampf(k / 0.08, 0.0, 1.0) * PI) * 0.15
+	var sag := clampf(k * 3.0, 0.0, 1.0)
+	var soak := clampf((k - 0.4) / 0.6, 0.0, 1.0)
+	var spread := 1.0 + sag * 1.2
+	var r := radius * spread * (1.0 - soak * 0.92) * (1.0 + pop)
+	var gp := global_position
+	b.append(Vector4(gp.x, lerpf(gp.y + radius * 0.8, fy - r * 0.8, sag), gp.z, r))
+	for lb in blobs:
+		var off: Vector3 = (lb[3] as Vector3) * (1.0 + sag * 1.6)
+		var rr := radius * 0.6 * spread * (1.0 - soak)
+		if rr > 0.02:
+			b.append(Vector4(gp.x + off.x, fy - rr * 0.75 * sag, gp.z + off.z, rr))
+	for d in drops:
+		d[3] = float(d[3]) - dt
+		var v: Vector3 = d[1]
+		var p: Vector3 = d[0]
+		v.y -= 9.0 * dt
+		p += v * dt
+		if p.y - float(d[2]) * 0.5 < fy:
+			p.y = fy + float(d[2]) * 0.4
+			v = Vector3.ZERO
+			d[2] = float(d[2]) * (1.0 - dt * 0.7)
+		d[0] = p
+		d[1] = v
+		b.append(Vector4(p.x, p.y, p.z, float(d[2])))
+	drops = drops.filter(func(d): return float(d[3]) > 0.0 and float(d[2]) > 0.02)
+	return b
+
+
+## Brains in a colony move like a flock: keep apart inside the shared
+## mass (separation), stay together (cohesion), go the same way (alignment).
+func _flock(move: Vector3) -> Vector3:
+	var sep := Vector3.ZERO
+	var coh := Vector3.ZERO
+	var ali := Vector3.ZERO
+	var n := 0
+	for e in G.enemies:
+		if not is_instance_valid(e) or e == self or not (e is Ooze) or not (e as Ooze).alive:
+			continue
+		var o: Ooze = e
+		var to := o.global_position - global_position
+		to.y = 0.0
+		var d := to.length()
+		if d > 7.0:
+			continue
+		n += 1
+		coh += to
+		ali += Vector3(o.velocity.x, 0, o.velocity.z)
+		var keep := (radius + o.radius) * 1.15
+		if d < keep:
+			sep -= to.normalized() * (1.0 - d / keep) * 2.0
+	if n == 0:
+		return move
+	coh /= n
+	ali /= n
+	var steer := sep + coh.normalized() * clampf(coh.length() / 6.0, 0.0, 1.0) * 0.35 + ali * 0.12
+	if move.length() < 0.01:
+		return steer * 0.6 if sep.length() > 0.05 else Vector3.ZERO
+	return (move.normalized() + steer).limit_length(1.0)
+
+
+## Anything wading in the jelly is slowed (see slow_at) and burned by it.
+var gel_t := 0.0
+
+
+func _gel_contact(dt: float) -> void:
+	if not alive:
+		return
+	gel_t -= dt
+	if gel_t > 0.0:
+		return
+	gel_t = 0.5
+	var c := global_position
+	if G.alive_player() and G.player.global_position.distance_to(c) < radius * 1.05 + 0.2 and G.player.global_position.y < c.y + radius * 1.6:
+		G.player.take_damage(4.0 * bs, c)
+		G.sfx.play("splat", G.player.global_position, -10.0, 0.2)
+	for e in G.enemies:
+		if is_instance_valid(e) and e is Enemy and not (e is Ooze) and (e as Enemy).alive and (e as Enemy).global_position.distance_to(c) < radius * 1.05 + 0.2:
+			(e as Enemy).take_damage(5.0 * bs, (e as Enemy).global_position + Vector3(0, 0.5, 0), Vector3.UP)
+
+
+## How much the jelly at p slows whoever is wading there (1 = not at all).
+static func slow_at(p: Vector3) -> float:
+	for e in G.enemies:
+		if is_instance_valid(e) and e is Ooze and (e as Ooze).alive:
+			var o: Ooze = e
+			if p.distance_to(o.global_position) < o.radius * 1.05 + 0.2 and p.y < o.global_position.y + o.radius * 1.6:
+				return 0.5
+	return 1.0

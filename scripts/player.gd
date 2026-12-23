@@ -92,6 +92,7 @@ const STAND_H := 1.8
 const CROUCH_H := 1.1
 # water: wading slows you, deep water means swimming; air runs out under it
 var swimming := false
+var in_gel := false
 var wade_d := 0.0
 var under := false
 var air := 15.0
@@ -549,6 +550,10 @@ func _physics_process(dt: float) -> void:
 	var wish_speed := wish.length() * (sprint_speed if sprint else (2.3 if crouching else 4.6)) * tc
 	if wade_d > 0.3:
 		wish_speed *= lerpf(1.0, 0.55, clampf((wade_d - 0.3) / 0.9, 0.0, 1.0))
+	# wading through Ooze jelly
+	in_gel = Ooze.slow_at(global_position) < 1.0
+	if in_gel:
+		wish_speed *= 0.5
 	var jump_v := 7.6 if has_mut("high_jump") else 5.2
 	var wish_dir := wish.normalized() if wish.length() > 0.01 else Vector3.ZERO
 	var hv := Vector3(velocity.x, 0, velocity.z)
@@ -969,7 +974,7 @@ func _fire(w: Dictionary, d: Dictionary) -> void:
 		var ang := randf() * TAU
 		var rr := sqrt(randf()) * spread
 		var dir := (-b.z + b.x * cos(ang) * rr + b.y * sin(ang) * rr).normalized()
-		var q := PhysicsRayQueryParameters3D.create(o, o + dir * 150.0, G.L_WORLD | G.L_ENEMY | G.L_PROP | G.L_DEBRIS)
+		var q := PhysicsRayQueryParameters3D.create(o, o + dir * 150.0, G.L_WORLD | G.L_ENEMY | G.L_OOZE | G.L_PROP | G.L_DEBRIS)
 		var r := space.intersect_ray(q)
 		var wx = G.level.water_cross(o, r.position if not r.is_empty() else o + dir * 150.0)
 		if wx != null:
@@ -1027,7 +1032,7 @@ func _cutter(firing: bool, dt: float) -> void:
 	cut_dmg_t -= dt
 	var o := cam.global_position
 	var fwd := -cam.global_transform.basis.z
-	var q := PhysicsRayQueryParameters3D.create(o, o + fwd * CUTTER_RANGE, G.L_WORLD | G.L_ENEMY | G.L_PROP | G.L_DEBRIS)
+	var q := PhysicsRayQueryParameters3D.create(o, o + fwd * CUTTER_RANGE, G.L_WORLD | G.L_ENEMY | G.L_OOZE | G.L_PROP | G.L_DEBRIS)
 	q.exclude = [get_rid()]
 	var r := get_world_3d().direct_space_state.intersect_ray(q)
 	var end: Vector3 = r.position if not r.is_empty() else o + fwd * CUTTER_RANGE
@@ -1406,7 +1411,7 @@ func _launch_body(pr: RigidBody3D, mult := 1.0) -> void:
 	var o := cam.global_position
 	var fwd := -cam.global_transform.basis.z
 	var ex: Array[RID] = [pr.get_rid()]
-	var q := PhysicsRayQueryParameters3D.create(o, o + fwd * 80.0, G.L_WORLD | G.L_ENEMY | G.L_PROP | G.L_DEBRIS, ex)
+	var q := PhysicsRayQueryParameters3D.create(o, o + fwd * 80.0, G.L_WORLD | G.L_ENEMY | G.L_OOZE | G.L_PROP | G.L_DEBRIS, ex)
 	var r := get_world_3d().direct_space_state.intersect_ray(q)
 	var aim: Vector3 = r.position if not r.is_empty() else o + fwd * 80.0
 	if aim.distance_to(pr.global_position) > 1.0:
@@ -1659,7 +1664,7 @@ func _tether_grab() -> void:
 func _ooze_in_view() -> Ooze:
 	var o := cam.global_position
 	var fwd := -cam.global_transform.basis.z
-	var q := PhysicsRayQueryParameters3D.create(o, o + fwd * TETHER_GRAB_RANGE, G.L_WORLD | G.L_ENEMY)
+	var q := PhysicsRayQueryParameters3D.create(o, o + fwd * TETHER_GRAB_RANGE, G.L_WORLD | G.L_ENEMY | G.L_OOZE)
 	q.exclude = [get_rid()]
 	var r := get_world_3d().direct_space_state.intersect_ray(q)
 	if not r.is_empty() and r.collider is Ooze:
@@ -2328,7 +2333,7 @@ func _lance() -> void:
 	var end := o + dir * 150.0
 	var exclude: Array[RID] = []
 	for i in 6:
-		var q := PhysicsRayQueryParameters3D.create(o, o + dir * 150.0, G.L_WORLD | G.L_ENEMY | G.L_PROP | G.L_DEBRIS, exclude)
+		var q := PhysicsRayQueryParameters3D.create(o, o + dir * 150.0, G.L_WORLD | G.L_ENEMY | G.L_OOZE | G.L_PROP | G.L_DEBRIS, exclude)
 		var r := space.intersect_ray(q)
 		if r.is_empty():
 			break

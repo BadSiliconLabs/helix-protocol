@@ -138,23 +138,54 @@ func _ready() -> void:
 					e.take_damage(25.0, cc + Vector3(0, 0, 0.6), Vector3(0, 0, -1))
 	await wait(2.0)
 	ok(G.enemies.filter(func(e): return is_instance_valid(e) and e is Ooze and e.alive).is_empty(), "shooting the brains kills them, they melt away")
-	# two that meet merge into one bigger Ooze
+	# a colony: two Oozes side by side share one gel mass; apart, two
 	var m1 := Ooze.new()
 	G.main.world.add_child(m1)
 	m1.setup("ooze", G.player.global_position + Vector3(6, 0, 0))
 	var m2 := Ooze.new()
 	G.main.world.add_child(m2)
-	m2.setup("ooze", G.player.global_position + Vector3(8, 0, 0))
+	m2.setup("ooze", G.player.global_position + Vector3(7.4, 0, 0))
+	G.ai_off = true
 	await wait(0.3)
-	m1.fuse_partner = m2
-	m2.fuse_partner = m1
+	ok(m1.cluster == m2.cluster, "two Oozes side by side are one shared gel mass")
+	m2.global_position = G.player.global_position + Vector3(14, 0, 0)
+	await wait(0.2)
+	ok(m1.cluster != m2.cluster, "...and separate again when they part")
+	# you wade into the jelly: slowed and burned, not blocked
+	G.ghost = false
+	G.god = false
+	p.health = 100.0
+	p.global_position = m1.global_position + Vector3(-3, 0.1, 0)
+	p.velocity = Vector3.ZERO
+	p.yaw = -PI * 0.5
+	p.rotation.y = p.yaw
+	Input.action_press("move_forward")
+	var inside := false
+	var slowed := false
 	var tt := 0.0
-	while is_instance_valid(m1) and is_instance_valid(m2) and tt < 10.0:
-		await wait(0.25)
-		tt += 0.25
-	var mm: Ooze = m1 if is_instance_valid(m1) else m2
-	ok(not (is_instance_valid(m1) and is_instance_valid(m2)) and is_instance_valid(mm) and mm.bs > 1.15, "two Oozes merge into a bigger one (%.0f s, size %.2f)" % [tt, mm.bs if is_instance_valid(mm) else 0.0])
+	while tt < 3.0:
+		await wait(0.1)
+		tt += 0.1
+		slowed = slowed or p.in_gel
+		var hd := Vector2(p.global_position.x - m1.global_position.x, p.global_position.z - m1.global_position.z).length()
+		if hd < m1.radius * 0.6:
+			inside = true
+			break
+	Input.action_release("move_forward")
+	ok(inside, "you can walk right into an Ooze (it's jelly, not a wall)")
+	G.ai_off = false
+	await wait(1.2)
+	ok(slowed and p.health < 100.0, "wading in it slows you and burns (%.0f hp)" % p.health)
+	G.god = true
+	p.global_position = m1.global_position + Vector3(-6, 0, 0)
+	# death: the brain bursts, the jelly slumps into a puddle and soaks away
+	m1._die(Vector3.UP, 100.0)
+	await wait(0.6)
+	ok(is_instance_valid(m1) and not m1.core.visible, "the brain bursts")
+	await wait(3.0)
+	ok(not is_instance_valid(m1), "the puddle soaks away")
 	# badly hurt, it buds off a smaller one
+	var mm: Ooze = m2
 	if is_instance_valid(mm):
 		mm.bud_cd = 0.0
 		mm.body_hp = mm.body_max * 0.3
@@ -165,6 +196,6 @@ func _ready() -> void:
 		var bd: Ooze = mm.bud
 		ok(bd != null and bd.bs < mm.bs, "a hurt Ooze buds off a smaller one")
 		await wait(1.2)
-		ok(bd != null and is_instance_valid(bd) and bd.alive and bd.bud_from == null and bd.sdf.visible, "the bud pinches off and goes its own way")
+		ok(bd != null and is_instance_valid(bd) and bd.alive and bd.bud_from == null, "the bud pinches off and goes its own way")
 	print("RESULT: %d failure(s)" % fails)
 	get_tree().quit()

@@ -85,6 +85,12 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.11: Ooze colonies.** All Oozes are drawn as one field: those near each other share a
+  single gel mass, so their jelly flows together and apart continuously as they move, and the
+  brains swim inside it like a flock (they keep apart, stay together and move together). The
+  jelly is a fluid now: you and other creatures wade into it (slowed, burned by it, a green murk
+  when your head is in it), while shots and the tether still hit it. Death: the brain bursts,
+  drops fly out, and the jelly slumps into a spreading puddle that leaves a stain and soaks away.
 - **v3.10.1:** cut-off limbs no longer stretch: a severed limb's bones stay at the joint on the
   body (shrunk to nothing) instead of following the flying piece, so the skin closes into a
   stump. Guns sound heavier: each shot is layered over a pitch-dropping sub thump, EQ'd for

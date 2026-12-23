@@ -44,28 +44,26 @@ func _ready() -> void:
 	G.player.vm.visible = false
 	await snap("f1_lash")
 	await wait(0.6)
-	# two merging
+	# a colony: three brains flocking inside one shared gel mass
 	var b := Ooze.new()
 	G.main.world.add_child(b)
-	b.setup("ooze", c + Vector3(2.0, 0, 0))
-	await wait(0.3)
+	b.setup("ooze", c + Vector3(1.6, 0, 0.4))
+	var b2 := Ooze.new()
+	G.main.world.add_child(b2)
+	b2.setup("ooze_small", c + Vector3(0.8, 0, -1.2))
 	G.ai_off = false
-	a.fuse_cd = 0.0
-	b.fuse_cd = 99.0
-	a.fuse_partner = b
-	b.fuse_partner = a
-	view(c + Vector3(1.0, 1.8, 4.0), c + Vector3(1.0, 0.6, 0))
-	var t := 0.0
-	while a.guest == null and b.guest == null and t < 8.0:
-		await wait(0.1)
-		t += 0.1
-	await wait(0.4)
+	await wait(2.0)
+	view(c + Vector3(1.0, 2.2, 4.2), c + Vector3(0.8, 0.4, -0.3))
 	G.player.vm.visible = false
-	await snap("f2_merging")
-	await wait(1.2)
-	var big: Ooze = a if is_instance_valid(a) and a.alive else b
-	print("merged: ", is_instance_valid(a) and is_instance_valid(b), " bs ", big.bs)
-	await snap("f3_merged")
+	await wait(0.1)
+	await snap("f2_colony")
+	# death: burst, slump, puddle
+	a._die(Vector3.UP, 100.0)
+	await wait(0.18)
+	await snap("f3_death_burst")
+	await wait(0.9)
+	await snap("f3b_death_puddle")
+	var big: Ooze = b
 	# a bud pinching off
 	G.ai_off = false
 	big.bud_cd = 0.0
@@ -79,4 +77,13 @@ func _ready() -> void:
 	G.player.vm.visible = false
 	await snap("f4_budding")
 	print("bud: ", big.bud != null)
+	# inside the jelly
+	G.ghost = false
+	G.player.global_position = big.global_position + Vector3(0, -0.3, 0)
+	G.player.pitch = -0.2
+	await wait(0.4)
+	G.hud.visible = true
+	G.player.vm.visible = true
+	await wait(0.1)
+	await snap("f5_inside")
 	get_tree().quit()

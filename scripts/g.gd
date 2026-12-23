@@ -9,6 +9,9 @@ const L_DEBRIS := 16
 ## flying sawblades: nothing else has this in its mask, so they slice through
 ## enemies/bodies (a pair collides if EITHER side's mask matches)
 const L_BLADE := 32
+## Ooze bodies: shots and the tether hit them, but nothing is blocked by
+## them (you wade into the jelly)
+const L_OOZE := 64
 
 var main = null
 var level = null

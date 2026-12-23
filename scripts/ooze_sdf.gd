@@ -11,12 +11,12 @@ extends MeshInstance3D
 ##
 ## Ooze fills `balls` (world xyz + radius) every frame and calls commit().
 
-const MAXB := 16
+const MAXB := 24
 
 const SHADER := """
 shader_type spatial;
 render_mode blend_mix, cull_front, depth_draw_never, ambient_light_disabled, unshaded;
-uniform vec4 balls[16];
+uniform vec4 balls[24];
 uniform int nballs = 0;
 // tapered capsules (the pseudopod): a = start xyz + radius, b = end xyz + radius
 uniform vec4 cap_a[4];
@@ -39,7 +39,7 @@ float smin(float a, float b, float kk) {
 
 float sdf(vec3 p) {
 	float d = 1e5;
-	for (int i = 0; i < 16; i++) {
+	for (int i = 0; i < 24; i++) {
 		if (i >= nballs) break;
 		vec4 b = balls[i];
 		d = smin(d, length(p - b.xyz) - b.w, k);

@@ -2989,6 +2989,9 @@ func _update_laser() -> void:
 
 ## Slower through water (hip-deep halves it).
 func _wade_mul() -> float:
+	var gel := 1.0 if self is Ooze else Ooze.slow_at(global_position)
+	if gel < 1.0:
+		return gel
 	var wt: Water = G.level.water_at(global_position) if G.level else null
 	if wt == null:
 		return 1.0
