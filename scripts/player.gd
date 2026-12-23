@@ -69,6 +69,11 @@ var switch_t := 0.0
 var punch := 0.0
 var kick := 0.0
 var shake := 0.0
+# juice: landing dip, sprint carry pose, strafe lean, shake roll
+var land_k := 0.0
+var air_vy := 0.0
+var sprint_k := 0.0
+var lean := 0.0
 var bob_t := 0.0
 var step_acc := 0.0
 var flash_t := 0.0
@@ -548,7 +553,8 @@ func _physics_process(dt: float) -> void:
 	if is_on_floor():
 		if was_air:
 			was_air = false
-			G.sfx.play("step", null, -2.0, 0.1)
+			_land(-air_vy)
+			air_vy = 0.0
 		var sp := hv.length()
 		if sp > 0.0:
 			var drop := maxf(sp, 2.0) * 7.0 * dt
@@ -570,6 +576,7 @@ func _physics_process(dt: float) -> void:
 					G.sfx.play("step", null, -9.0, 0.15)
 	else:
 		was_air = true
+		air_vy = minf(air_vy, velocity.y)
 		hv = _accel(hv, wish_dir, minf(wish_speed, 1.4 * tc), 30.0, dt)
 		if jump and air_jumps > 0:
 			air_jumps -= 1
@@ -656,6 +663,24 @@ func _swim(wt: Water, dt: float) -> void:
 
 
 var swim_snd := 0.0
+
+
+## Touching down: the harder the landing, the deeper the camera dips, the
+## louder the thud, and big drops kick up dust.
+func _land(impact: float) -> void:
+	if impact < 2.5:
+		G.sfx.play("step", null, -6.0, 0.1)
+		return
+	var k := clampf((impact - 2.5) / 9.0, 0.0, 1.0)
+	land_k = maxf(land_k, 0.25 + k * 0.75)
+	G.sfx.play("step", null, -2.0 + k * 6.0, 0.08)
+	if k > 0.35:
+		G.sfx.play("thud_concrete", null, -10.0 + k * 8.0, 0.1)
+		shake = minf(1.0, shake + k * 0.3)
+		for i in int(4 + k * 8):
+			var a := randf() * TAU
+			G.fx.spawn("dust", global_position + Vector3(cos(a), 0.05, sin(a)) * 0.3, Vector3(cos(a), 0.15, sin(a)) * randf_range(1.0, 2.2), randf_range(0.5, 0.9), randf_range(0.15, 0.3), 0.0, 1.6)
+		G.vibrate(int(20 + k * 40))
 
 
 func _after_move(dt: float, can_finish: bool) -> void:
@@ -909,13 +934,20 @@ func _fire(w: Dictionary, d: Dictionary) -> void:
 			col.take_damage(float(d.dmg), r.position, dir)
 		else:
 			G.fx.decal(r.position, r.normal)
-			G.fx.sparks(r.position, r.normal, 4)
+			var smat: String = G.level.surface_mat(r.position, r.normal)
+			G.fx.impact(r.position, r.normal, smat)
 			if i == 0:
-				G.sfx.play("impact", r.position, -6.0, 0.2)
+				G.sfx.play("bounce" if smat == "metal" else ("thud_wood" if smat == "wood" else "impact"), r.position, -6.0 if smat != "wood" else -10.0, 0.2)
 	if hit_any:
 		G.sfx.play("headshot" if head_any else "hit", null, -4.0 if head_any else -10.0, 0.05)
 		if G.hud:
 			G.hud.hitmarker(kill_any, head_any)
+	# a wisp of smoke at the muzzle
+	if muzzles.has(cur):
+		var mz: Vector3 = cam.global_transform * _vm_view(vm.transform * (muzzles[cur] as Vector3))
+		var fwd := -cam.global_transform.basis.z
+		for k in (3 if cur == "shotgun" else 1):
+			G.fx.spawn("smoke", mz + fwd * 0.05, fwd * randf_range(0.3, 0.8) + Vector3(0, 0.35, 0) + velocity * 0.6, randf_range(0.5, 0.9), 0.05 if cur != "shotgun" else 0.09, -0.4, 1.8)
 	if cur == "shotgun":
 		G.vibrate(30)
 	elif cur == "pistol" or cur == "smg":
@@ -1404,7 +1436,17 @@ func _process(dt: float) -> void:
 	head.rotation.x = pitch + punch
 	kick = move_toward(kick, 0.0, dt * 8.0)
 	shake = move_toward(shake, 0.0, dt * 2.5)
-	cam.position = Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.08
+	# shake: a jolt plus a smooth roll (trauma squared feels better than linear)
+	var tr := shake * shake
+	var tt := Time.get_ticks_msec() * 0.001
+	cam.position = Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * tr * 0.07
+	land_k = move_toward(land_k, 0.0, dt * 3.2)
+	var dip := sin(minf(land_k, 1.0) * PI * 0.5)
+	cam.position.y -= dip * 0.16
+	# lean into strafes a touch
+	var side_v := global_transform.basis.x.dot(velocity) if is_on_floor() else 0.0
+	lean = lerpf(lean, clampf(-side_v * 0.004, -0.02, 0.02), minf(1.0, dt * 6.0))
+	cam.rotation.z = (sin(tt * 23.0) * 0.6 + sin(tt * 37.0) * 0.4) * tr * 0.035 + lean
 	var spd := Vector2(velocity.x, velocity.z).length()
 	fov_kick = move_toward(fov_kick, 0.0, dt * 30.0)
 	var fov_target := float(G.settings.fov) + (7.0 if sprinting and spd > 5.0 else 0.0) + fov_kick - 4.0 * charge
@@ -1416,9 +1458,14 @@ func _process(dt: float) -> void:
 	var pos := VM_BASE + Vector3(sin(bob_t) * 0.014 * bob, -absf(cos(bob_t)) * 0.012 * bob, 0)
 	pos += Vector3(-sway.x * 0.25, sway.y * 0.25, 0).limit_length(0.04)
 	pos.z += kick * 0.04
+	pos.y -= dip * 0.05
 	if switch_t > 0.0:
 		pos.y -= switch_t * 0.9
-	var rx := kick * 0.12
+	# sprinting: the gun swings down and across (Source style)
+	sprint_k = move_toward(sprint_k, 1.0 if (sprinting and spd > 5.0 and is_on_floor() and reloading <= 0.0) else 0.0, dt * 5.0)
+	var se := sprint_k * sprint_k * (3.0 - 2.0 * sprint_k)
+	pos += Vector3(-0.035, -0.045, 0.02) * se
+	var rx := kick * 0.12 - se * 0.25
 	if reloading > 0.0:
 		var d: Dictionary = WDEF[cur]
 		var k := 1.0 - reloading / maxf(reload_total, 0.01)
@@ -1426,7 +1473,7 @@ func _process(dt: float) -> void:
 		rx -= r * 0.6
 		pos.y -= r * 0.12
 	vm.position = pos
-	vm.rotation = Vector3(rx, 0, 0)
+	vm.rotation = Vector3(rx, se * 0.45, se * 0.18 - lean * 2.0)
 	# pistol slide snaps back and returns; shotgun pump racks after each shot
 	slide_k = move_toward(slide_k, 0.0, dt * 9.0)
 	if vm_parts.has("slide"):

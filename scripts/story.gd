@@ -199,6 +199,8 @@ func run(actions: Array) -> void:
 
 
 func _wait(s: float) -> void:
+	if not is_inside_tree():
+		return
 	await get_tree().create_timer(s, false).timeout
 
 
@@ -220,7 +222,12 @@ func act(a: Array) -> void:
 			skip_req = false
 			var waited := 0.0
 			while waited < dur and not skip_req:
+				# (the level can end mid-line: stop quietly)
+				if not is_inside_tree():
+					return
 				await get_tree().physics_frame
+				if not is_inside_tree():
+					return
 				waited += get_physics_process_delta_time()
 			if skip_req and G.hud:
 				G.hud.clear_subtitles()

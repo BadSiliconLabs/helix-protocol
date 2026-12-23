@@ -29,6 +29,12 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.8)
+- [x] Juice: landing impact, shake roll, strafe lean, sprint carry pose, muzzle smoke, enemy hit flash, near-miss crack, explosion shockwave / dust ring / scorch / close flash, material impacts, low-health desaturation, room reverb (tests/juice_test, tests/juice_shots)
+- [x] Modelled riot shield on shield troopers; Chapter 5 lift house lit
+- [x] Fix: crash when a level ended during a dialogue line
+- [x] tests/tour_shots: a screenshot tour of every chapter
+
 ## Done (v3.7.3)
 - [x] NPCs hold weapons properly: elbows, the modelled SMG on a carry rig, two-hand IK, low ready / aiming (tests/npc_shots)
 

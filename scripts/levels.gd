@@ -679,7 +679,7 @@ const DEFS := {
 			{"t": "block", "r": [80, 44, 82, 45], "h": 2.2, "tex": "crate"},
 			{"t": "block", "r": [86, 48, 87, 49], "h": 1.1, "tex": "crate"},
 		],
-		"lamps": [[52, 6, 6.5]],
+		"lamps": [[52, 6, 6.5], [4, 13, 3.3], [6, 11, 3.3]],
 		"units": [
 			["warden", 20, 9, 0.0, "yard"], ["warden", 24, 16, 0.0, "yard"], ["husk", 15, 23, 0.0, "yard"],
 			["warden", 38, 15, 0.0, "street"], ["warden", 42, 21, 0.0, "street"], ["warden", 31, 8, 0.0, "street"],

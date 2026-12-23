@@ -98,6 +98,35 @@ func _setup_input() -> void:
 
 
 var world_env: Environment
+var desat: ColorRect
+var desat_amt := 0.0
+var reverb: AudioEffectReverb
+
+
+## A touch of room sound: more echo indoors, almost none under the sky.
+func _setup_reverb() -> void:
+	reverb = AudioEffectReverb.new()
+	reverb.room_size = 0.55
+	reverb.damping = 0.6
+	reverb.spread = 0.8
+	reverb.hipass = 0.2
+	reverb.dry = 1.0
+	reverb.wet = 0.1
+	AudioServer.add_bus_effect(AudioServer.get_bus_index("Master"), reverb, 0)
+
+
+func _juice_tick(dt: float) -> void:
+	var p: Player = G.player if G.player != null and is_instance_valid(G.player) else null
+	var want := 0.0
+	if p and p.alive and state == "play":
+		want = clampf((35.0 - p.health) / 35.0, 0.0, 1.0) * 0.7
+	desat_amt = move_toward(desat_amt, want, dt * 1.5)
+	if desat:
+		desat.material.set_shader_parameter("amt", desat_amt)
+		desat.visible = desat_amt > 0.01
+	if reverb and p and G.level:
+		var wet := 0.03 if G.level.outdoor_at(p.global_position) else 0.13
+		reverb.wet = lerpf(reverb.wet, wet, minf(1.0, dt * 2.0))
 
 
 ## Under water: thick green murk instead of the usual haze.
@@ -149,6 +178,28 @@ void fragment() {
 	mat.shader = sh
 	post.material = mat
 	fx_layer.add_child(post)
+	# hurt badly: the colour drains out of the world
+	desat = ColorRect.new()
+	desat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	desat.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dsh := Shader.new()
+	dsh.code = """
+shader_type canvas_item;
+uniform sampler2D screen : hint_screen_texture, filter_linear;
+uniform float amt = 0.0;
+void fragment() {
+	vec3 c = texture(screen, SCREEN_UV).rgb;
+	float l = dot(c, vec3(0.3, 0.59, 0.11));
+	COLOR = vec4(mix(c, vec3(l) * vec3(1.05, 0.95, 0.92), amt), 1.0);
+}
+"""
+	var dm := ShaderMaterial.new()
+	dm.shader = dsh
+	desat.material = dm
+	desat.visible = false
+	fx_layer.add_child(desat)
+	fx_layer.move_child(desat, 0)
+	_setup_reverb()
 
 
 # ---------------------------------------------------------------- world ----
@@ -364,6 +415,8 @@ func explode(pos: Vector3, radius: float, dmg: float) -> void:
 			pl.velocity += (pl.global_position - pos).normalized() * (1.0 - d / radius) * 8.0
 		if d < radius * 3.0:
 			pl.shake = minf(1.0, pl.shake + (1.0 - d / (radius * 3.0)) * 0.9)
+			if hud and d < radius * 1.6:
+				hud.white_a = maxf(hud.white_a, 0.45 * (1.0 - d / (radius * 1.6)))
 			if hud:
 				hud.flash_white((1.0 - d / (radius * 3.0)) * 0.5)
 	for pr in get_tree().get_nodes_in_group("physics"):
@@ -596,6 +649,7 @@ func _process(dt: float) -> void:
 		menu_cam.look_at(MENU_CENTER + Vector3(0, 1.8, 0))
 	if state == "play" and not get_tree().paused:
 		play_time += dt
+	_juice_tick(dt / maxf(Engine.time_scale, 0.01))
 	if hitstop_t > 0.0:
 		hitstop_t -= dt / Engine.time_scale
 		if hitstop_t <= 0.0:
@@ -707,7 +761,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.7.3", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.8", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()

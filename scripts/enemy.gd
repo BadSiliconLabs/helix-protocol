@@ -697,9 +697,10 @@ func _drv(parent: Node3D, pos: Vector3) -> Node3D:
 	return n
 
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
 	if skin and (alive or dying_t > 0.0):
 		skin.sync()
+	_flash_tick(dt)
 
 
 func _relight() -> void:
@@ -1225,6 +1226,13 @@ func _shoot_at(t: Node3D, power := 1.0) -> void:
 			G.fx.sparks(target, r.normal, 3)
 			if not (r.collider is Prop):
 				G.fx.decal(target, r.normal)
+		# a near miss: the crack of a round going past your head
+		if t == G.player and G.alive_player():
+			var eye: Vector3 = G.player.cam.global_position
+			var cp := Geometry3D.get_closest_point_to_segment(eye, m, target)
+			if cp.distance_to(eye) < 1.6 and cp.distance_to(m) > 2.0:
+				G.sfx.play("whoosh", cp, -4.0, 0.25)
+				G.player.shake = minf(1.0, G.player.shake + 0.08)
 	G.fx.tracer(m, target)
 
 
@@ -1459,6 +1467,7 @@ func take_damage(dmg: float, hit_pos: Vector3, dir: Vector3) -> void:
 		G.fx.sparks(hit_pos, -dir, 5)
 		G.sfx.play("thud_metal", hit_pos, -4.0, 0.15)
 	hp -= dmg
+	_hit_flash()
 	hit_flash = 0.07
 	for m in mats:
 		TexGen.set_amb(m[0], Color(1.6, 1.25, 1.15))
@@ -2326,11 +2335,16 @@ func _variant_body_parts() -> void:
 		"shield":
 			# a riot shield held out in front, with a view slit
 			shield_node = _pivot(Vector3(-0.05, 1.12, -0.52))
-			_part(shield_node, Vector3(0.78, 1.2, 0.07), Vector3.ZERO, Color(0.36, 0.38, 0.42), Vector3(0.05, 0, 0), "shield", "metal", 0.03)
-			_part(shield_node, Vector3(0.82, 0.06, 0.09), Vector3(0, 0.6, 0), Color(0.2, 0.2, 0.22), Vector3(0.05, 0, 0), "shield", "gunmetal", 0.01)
-			_part(shield_node, Vector3(0.82, 0.06, 0.09), Vector3(0, -0.6, 0), Color(0.2, 0.2, 0.22), Vector3(0.05, 0, 0), "shield", "gunmetal", 0.01)
-			_part(shield_node, Vector3(0.7, 0.12, 0.075), Vector3(0, -0.38, -0.005), Color(1, 1, 1), Vector3(0.05, 0, 0), "shield", "hazard", 0.005)
-			_glow(shield_node, Vector3(0.32, 0.05, 0.02), Vector3(0, 0.42, -0.045), Color(0.3, 0.9, 1.0), "shield")
+			# (the modelled riot shield, the same one that drops when it's torn away)
+			var sm := MeshInstance3D.new()
+			sm.mesh = PropModels.build("shield")
+			sm.set_meta("tex", "metal")
+			sm.set_meta("col", Color.WHITE)
+			sm.rotation = Vector3(0.05, 0, 0)
+			sm.scale = Vector3.ONE * bs
+			shield_node.add_child(sm)
+			parts.append([sm, "shield", Vector3(0.78, 1.2, 0.07) * bs])
+			_glow(shield_node, Vector3(0.4, 0.09, 0.01), Vector3(0, 0.34, -0.043), Color(0.3, 0.9, 1.0), "shield")
 			has_shield = true
 		"marksman":
 			# long barrel, scope, red visor
@@ -2880,3 +2894,24 @@ func _wade_mul() -> float:
 	if wt == null:
 		return 1.0
 	return lerpf(1.0, 0.5, clampf((wt.y - global_position.y - 0.2) / 0.8, 0.0, 1.0))
+
+
+## Hit: the body flashes bright for a moment (you see every bullet land).
+var flash_t := 0.0
+
+
+func _hit_flash() -> void:
+	flash_t = 0.07
+	for m in mats:
+		TexGen.set_amb(m[0], Color(2.4, 2.1, 2.0))
+	if skin and skin.mat:
+		skin.mat.set_shader_parameter("amb", Color(2.4, 2.1, 2.0))
+
+
+func _flash_tick(dt: float) -> void:
+	if flash_t > 0.0:
+		flash_t -= dt
+		if flash_t <= 0.0:
+			_relight()
+			if skin and skin.mat and G.level:
+				skin.mat.set_shader_parameter("amb", G.level.ambient_at(global_position))

@@ -1404,6 +1404,27 @@ func ceil_h(x: int, z: int) -> float:
 	return hmap[z * w + x]
 
 
+## What a bullet hit at p (surface normal n): "metal", "wood", "dirt" or "concrete".
+func surface_mat(p: Vector3, n: Vector3) -> String:
+	var tex := ""
+	if n.y > 0.6:
+		var c := world_to_cell(p + Vector3(0, 0.1, 0))
+		tex = _floor_tex(c.x, c.y, "ground" if is_out(c.x, c.y) else "floor")
+	else:
+		var c := world_to_cell(p - n * 0.3)
+		if is_solid(c.x, c.y):
+			tex = _wall_key(ch(c.x, c.y))
+		else:
+			tex = "metal"   # structures: platforms, containers, blocks
+	if tex in ["metal", "grate", "rust", "gunmetal", "hazard"]:
+		return "metal"
+	if tex in ["planks", "crate", "desk"]:
+		return "wood"
+	if tex in ["grass", "dirt", "ground", "forest"]:
+		return "dirt"
+	return "concrete"
+
+
 func _floor_tex(x: int, z: int, fallback: String) -> String:
 	for f in def.get("floors", []):
 		if x >= f[0] and x <= f[2] and z >= f[1] and z <= f[3]:

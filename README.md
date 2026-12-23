@@ -85,6 +85,15 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.8: polish and juice.** Hard landings dip the camera, thud and kick up dust; camera shake
+  now rolls as well as jolts; you lean slightly into strafes; the gun swings down and across
+  while sprinting; a wisp of smoke curls from the muzzle; enemies flash when every round lands;
+  near misses crack past your head; explosions throw out a shockwave ring and a ground dust
+  ring, leave a scorch mark and white out the screen up close; bullets hit by material (sparks
+  and a ping on metal, splinters on wood, earth on the ground, dust on concrete); the world
+  drains of colour when you're badly hurt; rooms echo (more indoors, little outside). Shield
+  troopers carry the modelled riot shield; the Chapter 5 lift house is lit; a crash when a
+  level ended mid-dialogue is fixed.
 - **v3.7.3:** armed NPCs (Rook, the resistance fighters, Brandt) carry the modelled SMG
   properly: two hands on it (grip and foregrip) through elbows and two-bone IK, at low ready
   while walking and raised to the shoulder when they shoot.

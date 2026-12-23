@@ -117,6 +117,27 @@ func blood(pos: Vector3, dir: Vector3, goo: bool) -> void:
 		spawn(k, pos, dir * 1.5 + _rv(1.6) + Vector3(0, 1.0, 0), randf_range(0.3, 0.6), randf_range(0.07, 0.14), 9.0)
 
 
+## A bullet hitting a surface, by material: "metal" sparks and pings,
+## "wood" splinters, "dirt" kicks up earth, "concrete" (default) dust.
+func impact(pos: Vector3, n: Vector3, mat: String) -> void:
+	match mat:
+		"metal":
+			sparks(pos, n, 6)
+		"wood":
+			for i in 5:
+				spawn("debris", pos + n * 0.03, n * randf_range(1.5, 3.0) + _rv(1.5) + Vector3(0, 1.0, 0), randf_range(0.4, 0.7), randf_range(0.03, 0.06), 12.0)
+			spawn("dust", pos + n * 0.05, n * 0.5, 0.5, 0.12, 0.0, 1.4)
+		"dirt":
+			for i in 6:
+				spawn("debris", pos + n * 0.03, n * randf_range(1.0, 2.5) + _rv(1.0) + Vector3(0, 2.0, 0), randf_range(0.4, 0.8), randf_range(0.04, 0.08), 12.0)
+			spawn("dust", pos + n * 0.05, n * 0.6 + Vector3(0, 0.5, 0), 0.9, 0.3, -0.2, 2.0)
+		_:
+			for i in 3:
+				spawn("dust", pos + n * 0.05, n * randf_range(0.6, 1.4) + _rv(0.4), randf_range(0.5, 0.9), randf_range(0.1, 0.18), 0.5, 1.8)
+			for i in 3:
+				spawn("debris", pos + n * 0.03, n * 2.0 + _rv(1.5), 0.35, 0.03, 12.0)
+
+
 ## Something hit the water: a crown of droplets, a column for big ones, foam.
 func splash(pos: Vector3, size := 1.0) -> void:
 	var n := int(6 + size * 8)
@@ -159,6 +180,18 @@ func light(pos: Vector3, col: Color, energy: float, rng: float, dur: float) -> v
 
 func explosion(pos: Vector3) -> void:
 	light(pos + Vector3(0, 0.8, 0), Color(1.0, 0.62, 0.3), 7.0, 14.0, 0.7)
+	_shockwave(pos)
+	# a scorch mark and a ring of dust rolling out along the ground
+	var q := PhysicsRayQueryParameters3D.create(pos + Vector3(0, 0.5, 0), pos + Vector3(0, -3.0, 0), G.L_WORLD)
+	var r := get_world_3d().direct_space_state.intersect_ray(q)
+	if not r.is_empty():
+		paint_splat(r.position, r.normal, Color(0.04, 0.035, 0.03), 2.4)
+		for i in 16:
+			var a := TAU * i / 16.0 + randf() * 0.3
+			var d := Vector3(cos(a), 0, sin(a))
+			spawn("dust", r.position + d * 0.6 + Vector3(0, 0.15, 0), d * randf_range(5.0, 8.0) + Vector3(0, 0.4, 0), randf_range(0.6, 1.0), randf_range(0.35, 0.6), -0.3, 2.5)
+	for i in 8:
+		spawn("spark", pos + _rv(0.3), _rv(9.0) + Vector3(0, 4.0, 0), randf_range(0.4, 0.9), 0.07, 9.0)
 	spawn("fire", pos, Vector3.ZERO, 0.25, 3.2, 0.0, 0.5)
 	for i in 18:
 		spawn("fire", pos + _rv(0.6), _rv(5.0) + Vector3(0, 2.5, 0), randf_range(0.25, 0.55), randf_range(0.5, 1.0), 2.0)
@@ -166,6 +199,52 @@ func explosion(pos: Vector3) -> void:
 		spawn("smoke", pos + _rv(0.8), _rv(1.0) + Vector3(0, 1.6, 0), randf_range(1.2, 2.2), randf_range(0.6, 1.0), -0.5, 2.0)
 	for i in 10:
 		spawn("debris", pos, _rv(7.0) + Vector3(0, 5.0, 0), randf_range(0.6, 1.1), randf_range(0.08, 0.16), 14.0)
+
+
+## An expanding, fading ring of hot air.
+var _ring_mesh: Mesh
+var _ring_mat: ShaderMaterial
+var rings: Array = []
+
+
+func _shockwave(pos: Vector3) -> void:
+	if _ring_mesh == null:
+		var qm := QuadMesh.new()
+		qm.size = Vector2(1, 1)
+		_ring_mesh = qm
+		var sh := Shader.new()
+		sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+uniform float a = 1.0;
+void fragment() {
+	float d = length(UV - 0.5) * 2.0;
+	float ring = smoothstep(0.62, 0.86, d) * (1.0 - smoothstep(0.88, 1.0, d));
+	ALBEDO = vec3(1.0, 0.72, 0.4) * ring * a;
+	ALPHA = ring * a;
+}
+"""
+		_ring_mat = ShaderMaterial.new()
+		_ring_mat.shader = sh
+	var mi := MeshInstance3D.new()
+	mi.mesh = _ring_mesh
+	mi.material_override = _ring_mat.duplicate()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_transform = Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), pos + Vector3(0, 0.3, 0))
+	rings.append([mi, 0.0])
+
+
+func _rings_tick(dt: float) -> void:
+	for r in rings:
+		r[1] = float(r[1]) + dt
+		var t: float = r[1] / 0.45
+		var mi: MeshInstance3D = r[0]
+		mi.scale = Vector3.ONE * (1.0 + t * 13.0)
+		(mi.material_override as ShaderMaterial).set_shader_parameter("a", maxf(0.0, 1.0 - t) * 0.45)
+		if t >= 1.0:
+			mi.queue_free()
+	rings = rings.filter(func(r): return float(r[1]) < 0.45)
 
 
 # ---------------------------------------------------------------- paint ----
@@ -313,6 +392,7 @@ func beam(a: Vector3, b: Vector3, col: Color, width: float, life: float) -> void
 
 
 func _process(dt: float) -> void:
+	_rings_tick(dt)
 	for bm in beams:
 		bm[1] -= dt
 		var k: float = maxf(float(bm[1]) / float(bm[2]), 0.0)
