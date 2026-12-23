@@ -44,6 +44,7 @@ var lift_t := 0.0
 var hurl_t := 0.0
 var hurl_hits := {}
 var human := true
+var skin: SkinnedBody
 
 
 func build(enemy: Enemy, dir: Vector3, speed: float) -> void:
@@ -141,6 +142,14 @@ func build(enemy: Enemy, dir: Vector3, speed: float) -> void:
 			var ra: RigidBody3D = bodies[pair[0]]
 			var rb2: RigidBody3D = bodies[pair[1]]
 			set_meta("rest_" + pair[0] + pair[1], ra.global_transform.basis.inverse() * rb2.global_transform.basis)
+	# the skinned body now follows the rigid bodies
+	if enemy.skin and is_instance_valid(enemy.skin):
+		skin = enemy.skin
+		var gt := skin.global_transform
+		skin.get_parent().remove_child(skin)
+		add_child(skin)
+		skin.global_transform = gt
+		skin.attach_ragdoll(bodies, CharDefs.BODY_OF)
 	enemy.model.visible = false
 	active.append(self)
 	while active.size() > MAX_ACTIVE:
@@ -155,6 +164,14 @@ func sever_bone(bone: String, dir: Vector3) -> bool:
 		return false
 	severed[bone] = true
 	var rb: RigidBody3D = bodies[bone]
+	if skin:
+		# the cut piece takes a static copy of its part of the body along
+		for sb in CharDefs.BODY_OF:
+			if CharDefs.BODY_OF[sb] == bone:
+				for m in skin.limb_meshes(sb, false):
+					rb.add_child(m[0])
+					m[0].global_transform = m[1]
+				skin.hide_bone(sb)
 	for i in joint_info.size():
 		if joint_info[i][1] == rb and is_instance_valid(joints[i]):
 			(joints[i] as Joint3D).queue_free()
@@ -247,6 +264,8 @@ func hurl(v: Vector3, by: Enemy, hits: Dictionary) -> void:
 func _physics_process(dt: float) -> void:
 	if frozen or not bodies.has("pelvis"):
 		return
+	if skin:
+		skin.sync()
 	if lifted_by != null:
 		lift_t -= dt
 		if lift_t <= 0.0 or not is_instance_valid(lifted_by) or not lifted_by.alive:

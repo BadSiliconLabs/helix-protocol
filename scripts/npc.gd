@@ -106,66 +106,30 @@ func _pivot(parent: Node3D, pos: Vector3) -> Node3D:
 	return n
 
 
+var skin: SkinnedBody
+
+
+## One skinned, textured mesh for the body (CharDefs.npc_spec / npc_atlas),
+## driven by the animation pivots.
 func _build(lk: Dictionary) -> void:
 	model = Node3D.new()
 	add_child(model)
-	var top: Color = lk.top
-	var legs: Color = lk.legs
-	var skin: Color = lk.skin
-	var hair: Color = lk.hair
-	var shoe := Color(0.13, 0.12, 0.11)
-	var X := PI * 0.5
-	# legs and shoes
 	leg_l = _pivot(model, Vector3(-0.1, 0.94, 0))
 	leg_r = _pivot(model, Vector3(0.1, 0.94, 0))
-	for lg in [leg_l, leg_r]:
-		_r(lg, "cap", Vector3(0.16, 0.5, 0.17), Vector3(0, -0.24, 0), legs)
-		_r(lg, "cap", Vector3(0.13, 0.46, 0.14), Vector3(0, -0.62, 0), legs)
-		_box(lg, Vector3(0.12, 0.09, 0.26), Vector3(0, -0.89, -0.05), shoe, "armor")
-	# hips, torso, shoulders
-	_box(model, Vector3(0.38, 0.2, 0.24), Vector3(0, 0.98, 0), legs)
-	_box(model, Vector3(0.4, 0.04, 0.25), Vector3(0, 1.07, 0), Color(0.15, 0.12, 0.1), "armor")
-	_box(model, Vector3(0.42, 0.52, 0.25), Vector3(0, 1.33, 0), top)
-	_r(model, "sph", Vector3(0.46, 0.18, 0.25), Vector3(0, 1.53, 0), top)
-	_r(model, "cyl", Vector3(0.14, 0.08, 0.14), Vector3(0, 1.63, 0), skin, "skin")
-	if lk.get("coat", false):
-		# open lab coat: long tails, lapels, a pocket with pens
-		for sx in [-1.0, 1.0]:
-			_box(model, Vector3(0.21, 0.78, 0.04), Vector3(sx * 0.11, 1.07, -0.13), top)
-			_box(model, Vector3(0.07, 0.24, 0.03), Vector3(sx * 0.08, 1.48, -0.145), top * 0.92)
-		_box(model, Vector3(0.44, 0.7, 0.04), Vector3(0, 1.1, 0.13), top)
-		_box(model, Vector3(0.12, 0.36, 0.02), Vector3(0, 1.38, -0.135), Color(0.55, 0.62, 0.75))
-		_box(model, Vector3(0.09, 0.08, 0.02), Vector3(0.12, 1.4, -0.15), top * 0.9)
-		_r(model, "cyl", Vector3(0.012, 0.09, 0.012), Vector3(0.1, 1.45, -0.155), Color(0.2, 0.3, 0.8), "armor")
-	if lk.get("vest", false):
-		_box(model, Vector3(0.46, 0.44, 0.31), Vector3(0, 1.36, 0), Color(0.17, 0.19, 0.17), "armor")
-		for px in [-0.12, 0.0, 0.12]:
-			_box(model, Vector3(0.09, 0.11, 0.05), Vector3(px, 1.25, -0.17), Color(0.24, 0.25, 0.2))
-	if not lk.get("coat", false) and not lk.get("vest", false):
-		# collar and a hood / overall straps
-		_r(model, "cyl", Vector3(0.24, 0.06, 0.2), Vector3(0, 1.6, 0.01), top * 0.85)
-		_box(model, Vector3(0.36, 0.14, 0.12), Vector3(0, 1.56, 0.16), top * 0.85)
-	# head: skull, jaw, ears, nose, eyes with pupils, brows, mouth, hair
 	head = _pivot(model, Vector3(0, 1.66, 0))
-	_r(head, "sph", Vector3(0.22, 0.26, 0.25), Vector3(0, 0.17, 0), skin, "skin")
-	_r(head, "sph", Vector3(0.18, 0.12, 0.17), Vector3(0, 0.08, -0.03), skin, "skin")
-	for sx in [-1.0, 1.0]:
-		_r(head, "sph", Vector3(0.03, 0.07, 0.05), Vector3(sx * 0.112, 0.16, 0.01), skin, "skin")
-		_r(head, "sph", Vector3(0.042, 0.026, 0.02), Vector3(sx * 0.048, 0.19, -0.112), Color(0.95, 0.94, 0.9), "armor")
-		_r(head, "sph", Vector3(0.018, 0.018, 0.012), Vector3(sx * 0.048, 0.19, -0.122), Color(0.12, 0.09, 0.07), "armor")
-		_box(head, Vector3(0.055, 0.014, 0.02), Vector3(sx * 0.05, 0.225, -0.115), hair)
-	_r(head, "cyl", Vector3(0.035, 0.06, 0.04), Vector3(0, 0.15, -0.125), skin, "skin", Vector3(0.25, 0, 0), 0.7)
-	_box(head, Vector3(0.06, 0.012, 0.012), Vector3(0, 0.095, -0.115), Color(0.45, 0.22, 0.2))
-	_r(head, "blob", Vector3(0.24, 0.12, 0.27), Vector3(0, 0.29, 0.01), hair)
-	_r(head, "blob", Vector3(0.23, 0.18, 0.08), Vector3(0, 0.2, 0.11), hair)
-	# arms: sleeve, forearm, hand with a thumb
 	arm_l = _pivot(model, Vector3(-0.27, 1.54, 0))
 	arm_r = _pivot(model, Vector3(0.27, 1.54, 0))
-	for am in [arm_l, arm_r]:
-		_r(am, "cap", Vector3(0.12, 0.34, 0.13), Vector3(0, -0.15, 0), top)
-		_r(am, "cap", Vector3(0.1, 0.3, 0.1), Vector3(0, -0.42, 0), skin if not lk.get("coat", false) else top, "skin" if not lk.get("coat", false) else "fabric")
-		_r(am, "sph", Vector3(0.08, 0.1, 0.05), Vector3(0, -0.6, 0), skin, "skin")
-		_r(am, "cap", Vector3(0.03, 0.06, 0.03), Vector3(0.035, -0.58, -0.02), skin, "skin", Vector3(0, 0, 0.5))
+	var drv := {"pelvis": _pivot(model, Vector3(0, 0.98, 0)), "chest": _pivot(model, Vector3(0, 1.07, 0)),
+		"head": head, "upper_l": arm_l, "upper_r": arm_r, "thigh_l": leg_l, "thigh_r": leg_r}
+	skin = SkinnedBody.new()
+	model.add_child(skin)
+	skin.setup(CharDefs.npc_spec(), drv, CharDefs.npc_atlas(lk), "fabric", 0.35)
+	mats.append(skin.mat)
+	# a nose and ears stand out from the head (the rest is painted)
+	var sk: Color = lk.skin
+	_r(head, "cyl", Vector3(0.035, 0.055, 0.04), Vector3(0, 0.15, -0.122), sk, "skin", Vector3(0.3, 0, 0), 0.6)
+	for sx in [-1.0, 1.0]:
+		_r(head, "sph", Vector3(0.025, 0.06, 0.045), Vector3(sx * 0.112, 0.165, 0.012), sk, "skin")
 	if armed:
 		_arm()
 
@@ -315,6 +279,8 @@ func _physics_process(dt: float) -> void:
 	elif talk_t > 0.0 or dp < 4.0:
 		_face_to(pp, dt * 4.0)
 	_animate(dt, Vector2(velocity.x, velocity.z).length())
+	if skin:
+		skin.sync()
 
 
 ## Left far behind: while you're not looking, close the gap along the path

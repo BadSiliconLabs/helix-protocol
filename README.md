@@ -85,6 +85,13 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.2:** characters are now proper single-mesh models: one skinned, textured mesh per
+  character (smooth knees, elbows and waist) with a painted 512 px texture (plates, straps,
+  pouches, faces, ribs, wounds, grime, baked shading) and photo detail on top. Ragdolls and
+  severed limbs use the same mesh. New animations: falling over (knees buckle, then a topple),
+  pinned (the pinned arm up the pipe, clawing, kicking, then limp), crawling away on the back,
+  getting up after being freed, being dragged by the collar. Trees have leaf cards (see-through
+  leafy branches that sway in the wind).
 - **v3.1:** new character models: Wardens in dark armour with round gas-mask lenses, filter
   snouts, pouches and packs; emaciated Husks with ribcages, spines, split jaws and claws;
   lumpy Brutes; survivors with faces, hair, hands and outfits; rounder rifles and barrels;

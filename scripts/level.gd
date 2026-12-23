@@ -175,6 +175,7 @@ func _tnormal(wx: float, wz: float) -> Vector3:
 ## "rocks": [[x0, z0, x1, z1, count], ...], "paths": rects kept clear.
 ## Trunks / canopies / rocks are merged into one mesh per chunk and material.
 static var _blobs: Array = []
+static var _card_m: ArrayMesh
 
 
 static func _blob(seed_i: int) -> ArrayMesh:
@@ -221,6 +222,19 @@ func _build_woods() -> void:
 	if _blobs.is_empty():
 		for i in 5:
 			_blobs.append(_blob(31 + i * 7))
+	if _card_m == null:
+		# two crossed quads (a "leaf card" pair), UV v = 0 at the top
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for rot in [0.0, PI * 0.5]:
+			var b := Basis(Vector3.UP, rot)
+			var q := [b * Vector3(-0.5, 0.5, 0), b * Vector3(0.5, 0.5, 0), b * Vector3(0.5, -0.5, 0), b * Vector3(-0.5, -0.5, 0)]
+			var uv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+			for idx in [0, 1, 2, 0, 2, 3]:
+				st.set_normal(Vector3.UP)
+				st.set_uv(uv[idx])
+				st.add_vertex(q[idx])
+		_card_m = st.commit()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90210
 	var groups := {}   # "mat|chunk|layer" -> items
@@ -266,11 +280,14 @@ func _build_woods() -> void:
 						var cy := lerpf(th * 0.35, th * 0.95, f)
 						_add_item(groups, "foliage" + key, [cone_m, Transform3D(Basis.from_scale(Vector3(cr, ch_h, cr)), base + lean * Vector3(0, cy + ch_h * 0.5, 0)), lit * lerpf(0.75, 1.0, f), true])
 				else:
-					for k in rng.randi_range(4, 7):
-						var off := Vector3(rng.randf_range(-1.1, 1.1), rng.randf_range(-0.4, 1.6), rng.randf_range(-1.1, 1.1))
-						var s := rng.randf_range(0.7, 1.35)
-						var blob: ArrayMesh = _blobs[rng.randi() % _blobs.size()]
-						_add_item(groups, "foliage" + key, [blob, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * 0.8, s)), top + off), lit * (0.8 + 0.12 * off.y), true])
+					# a dark core (so the crown never looks empty) wrapped in leaf cards
+					var core: ArrayMesh = _blobs[rng.randi() % _blobs.size()]
+					_add_item(groups, "foliage" + key, [core, Transform3D(Basis.from_scale(Vector3(0.75, 0.65, 0.75)), top + Vector3(0, 0.55, 0)), lit * 0.4, true])
+					for k in rng.randi_range(9, 13):
+						var off := Vector3(rng.randf_range(-1.3, 1.3), rng.randf_range(-0.3, 1.7), rng.randf_range(-1.3, 1.3))
+						var s := rng.randf_range(1.5, 2.3)
+						var bas := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.4, 0.4))
+						_add_item(groups, "leaves" + key, [_card_m, Transform3D(bas.scaled(Vector3(s, s, s)), top + off), lit * (0.75 + 0.14 * off.y), true])
 				var cs := CollisionShape3D.new()
 				var cyl := CylinderShape3D.new()
 				cyl.radius = tr + 0.05
@@ -298,7 +315,7 @@ func _build_woods() -> void:
 		var parts: PackedStringArray = (key as String).split("|")
 		var mi := MeshInstance3D.new()
 		mi.mesh = TexGen.merge(groups[key])
-		mi.material_override = TexGen.mat(parts[0])
+		mi.material_override = TexGen.leaf_mat() if parts[0] == "leaves" else TexGen.mat(parts[0])
 		mi.layers = int(parts[3])
 		mi.visibility_range_end = 110.0
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if parts[0] != "foliage" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

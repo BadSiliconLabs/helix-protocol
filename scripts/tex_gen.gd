@@ -753,6 +753,44 @@ static func prim(kind: String, size: Vector3, taper := 1.0, seed_i := 0) -> Arra
 	return out
 
 
+## Leaf cards: alpha-tested branch texture, double-sided, swaying in the wind.
+## The baked light comes in the vertex colour (like the level geometry).
+const LEAF_SHADER := """
+shader_type spatial;
+render_mode ambient_light_disabled, cull_disabled;
+uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_disable;
+uniform float gain = 1.0;
+void vertex() {
+	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float sway = sin(TIME * 1.4 + w.x * 0.37 + w.z * 0.29) + 0.5 * sin(TIME * 2.3 + w.y * 0.8);
+	VERTEX += vec3(sway * 0.05, sway * 0.02, sway * 0.04);
+}
+void fragment() {
+	vec4 c = texture(tex, UV);
+	if (c.a < 0.5) {
+		discard;
+	}
+	vec3 a = c.rgb * gain;
+	ALBEDO = a * 0.55;
+	EMISSION = a * COLOR.rgb;
+	ROUGHNESS = 0.85;
+	SPECULAR = 0.15;
+}
+"""
+static var _leaf_mat: ShaderMaterial
+
+
+static func leaf_mat() -> ShaderMaterial:
+	if _leaf_mat == null:
+		var sh := Shader.new()
+		sh.code = LEAF_SHADER
+		_leaf_mat = ShaderMaterial.new()
+		_leaf_mat.shader = sh
+		_leaf_mat.set_shader_parameter("tex", load("res://textures/hd/leaves_c.png"))
+		_leaf_mat.set_shader_parameter("gain", 1.25)
+	return _leaf_mat
+
+
 ## Normal maps need tangents.
 static func with_tangents(mesh: ArrayMesh) -> ArrayMesh:
 	var st := SurfaceTool.new()

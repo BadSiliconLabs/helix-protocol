@@ -110,6 +110,15 @@ var has_shield := false
 var shield_node: Node3D
 var pins_taken := 0
 var throw_t := 0.0
+## the body as one skinned, textured mesh (see SkinnedBody / CharDefs)
+var skin: SkinnedBody
+## while building: parts made now are visible accessories (gun, claws, pack...),
+## otherwise body parts are invisible proxies (ragdoll / gib collision only)
+var acc := false
+# transition animations: falling over (0..1), getting up (seconds left), crawling
+var fall_t := 1.0
+var getup_t := 0.0
+var crawl_left := 0.0
 ## story levels: which scripted group this one belongs to
 var tag := ""
 ## walking into something and not moving: kick it aside / step around it
@@ -166,6 +175,7 @@ func setup(k: String, pos: Vector3) -> void:
 		_build_husk()
 	_variant_body()
 	_merge_parts()
+	_build_skin()
 	_roll_traits()
 	_variant_stats()
 	if kind == "warden":
@@ -205,7 +215,8 @@ func _part(parent: Node3D, size: Vector3, pos: Vector3, col: Color, rot := Vecto
 	size *= bs
 	pos *= bs
 	var mi := MeshInstance3D.new()
-	mi.mesh = TexGen.bevel_box(size, bev, 5.0)
+	if acc or bone == "gun" or bone == "shield":
+		mi.mesh = TexGen.bevel_box(size, bev, 5.0)
 	mi.set_meta("tex", texn)
 	mi.set_meta("col", col)
 	# draw distance: small details first (lots of parts = lots of draw calls on phones)
@@ -227,7 +238,8 @@ func _rp(parent: Node3D, kind: String, size: Vector3, pos: Vector3, col: Color, 
 	size *= bs
 	pos *= bs
 	var mi := MeshInstance3D.new()
-	mi.mesh = TexGen.prim(kind, size, taper, seed_i)
+	if acc or bone == "gun" or bone == "shield":
+		mi.mesh = TexGen.prim(kind, size, taper, seed_i)
 	mi.set_meta("tex", texn)
 	mi.set_meta("col", col)
 	var vol := size.x * size.y * size.z
@@ -276,6 +288,8 @@ func _merge_parts() -> void:
 	var groups := {}
 	for p in parts:
 		var mi: MeshInstance3D = p[0]
+		if mi.mesh == null:
+			continue
 		var glow := mi.has_meta("glow")
 		var key := "%d|%s|%s" % [mi.get_parent().get_instance_id(), p[1], "#glow" if glow else str(mi.get_meta("tex"))]
 		if not groups.has(key):
@@ -454,10 +468,12 @@ func _build_warden() -> void:
 		_part(model, Vector3(0.11, 0.13, 0.06), Vector3(-0.13 + k * 0.13, 1.27, -0.2), strap, Vector3.ZERO, "chest", "fabric", 0.025)
 	_part(model, Vector3(0.09, 0.07, 0.05), Vector3(0.14, 1.53, -0.2), dark, Vector3.ZERO, "chest", "gunmetal", 0.015)
 	_rp(model, "cyl", Vector3(0.26, 0.08, 0.26), Vector3(0, 1.63, 0), dark, Vector3.ZERO, "chest", "gunmetal")
+	acc = true
 	_part(model, Vector3(0.34, 0.4, 0.16), Vector3(0, 1.4, 0.25), dark, Vector3.ZERO, "chest", "gunmetal", 0.05)
 	_rp(model, "cyl", Vector3(0.1, 0.32, 0.1), Vector3(-0.1, 1.32, 0.34), strap, Vector3(X, 0, 0) * 0.0, "chest", "fabric")
 	_rp(model, "cyl", Vector3(0.018, 0.45, 0.018), Vector3(0.13, 1.8, 0.28), dark, Vector3.ZERO, "chest", "gunmetal", 0.5)
 	_rglow(model, "sph", Vector3(0.04, 0.04, 0.03), Vector3(0.12, 1.5, 0.335), Color(1.0, 0.7, 0.25), Vector3.ZERO, "chest")
+	acc = false
 	# head: neck, rounded helmet, gas-mask face with round lenses and a filter snout
 	_rp(model, "cyl", Vector3(0.13, 0.12, 0.13), Vector3(0, 1.67, 0), suit, Vector3.ZERO, "head", "fabric")
 	_rp(model, "sph", Vector3(0.29, 0.29, 0.31), Vector3(0, 1.85, 0.015), plate, Vector3.ZERO, "head", "armor")
@@ -466,8 +482,10 @@ func _build_warden() -> void:
 	for ex in [-0.055, 0.055]:
 		_rp(model, "cyl", Vector3(0.075, 0.03, 0.075), Vector3(ex, 1.84, -0.165), dark, Vector3(X, 0, 0), "head", "gunmetal")
 		_rglow(model, "cyl", Vector3(0.06, 0.012, 0.06), Vector3(ex, 1.84, -0.182), Color(0.35, 1.0, 0.85), Vector3(X, 0, 0), "head")
+	acc = true
 	_rp(model, "cyl", Vector3(0.09, 0.09, 0.09), Vector3(0, 1.73, -0.19), dark, Vector3(X, 0, 0), "head", "gunmetal", 0.8)
 	_rp(model, "cyl", Vector3(0.1, 0.05, 0.1), Vector3(0.11, 1.73, -0.15), strap, Vector3(0, 0, X), "head", "fabric")
+	acc = false
 	_marker(model, "waist", Vector3(0, 1.12, 0))
 	_marker(model, "neck", Vector3(0, 1.64, 0))
 	# arms: upper arm on the shoulder pivot, forearm on an elbow pivot. Both
@@ -552,8 +570,10 @@ func _build_husk() -> void:
 		_rp(knee, "sph", Vector3(0.11, 0.1, 0.1), Vector3(0, 0.0, -0.03), bone, Vector3.ZERO, sh, "skin")
 		_rp(knee, "cap", Vector3(0.1, 0.4, 0.11), Vector3(0, -0.19, 0), skin, Vector3.ZERO, sh, "skin")
 		_rp(knee, "blob", Vector3(0.13, 0.07, 0.24), Vector3(0, -0.39, -0.05), skin, Vector3.ZERO, sh, "skin", 1.0, 5)
+		acc = true
 		for tx in [-0.04, 0.0, 0.04]:
 			_rp(knee, "cyl", Vector3(0.025, 0.07, 0.025), Vector3(tx, -0.4, -0.18), bone, Vector3(X, 0, 0), sh, "skin", 0.2)
+		acc = false
 		_marker(leg, "hip_" + side, Vector3.ZERO)
 		_marker(leg, "knee_" + side, Vector3(0, -0.41, 0))
 	_rp(model, "blob", Vector3(0.38, 0.22, 0.25), Vector3(0, 0.88, 0), rag, Vector3.ZERO, "pelvis", "fabric", 1.0, 7)
@@ -579,9 +599,11 @@ func _build_husk() -> void:
 	_rp(torso, "blob", Vector3(0.27, 0.07, 0.09), Vector3(0, 0.9, -0.17), skin, Vector3.ZERO, "head", "skin", 1.0, 29)
 	_rp(torso, "blob", Vector3(0.19, 0.08, 0.15), Vector3(0, 0.66, -0.17), skin, Vector3(0.5, 0, 0), "head", "skin", 1.0, 31)
 	_rp(torso, "sph", Vector3(0.15, 0.05, 0.03), Vector3(0, 0.71, -0.23), wound, Vector3.ZERO, "head", "skin")
+	acc = true
 	for tx in [-0.05, -0.017, 0.017, 0.05]:
 		_rp(torso, "cyl", Vector3(0.015, 0.035, 0.015), Vector3(tx, 0.74, -0.225), bone, Vector3(PI, 0, 0), "head", "skin", 0.3)
 		_rp(torso, "cyl", Vector3(0.014, 0.03, 0.014), Vector3(tx, 0.68, -0.22), bone, Vector3.ZERO, "head", "skin", 0.3)
+	acc = false
 	for ex in [-0.065, 0.065]:
 		_rp(torso, "sph", Vector3(0.07, 0.05, 0.03), Vector3(ex, 0.845, -0.2), Color(0.25, 0.08, 0.06), Vector3.ZERO, "head", "skin")
 		_rglow(torso, "sph", Vector3(0.035, 0.025, 0.02), Vector3(ex, 0.845, -0.215), Color(1.0, 0.75, 0.2), Vector3.ZERO, "head")
@@ -598,12 +620,58 @@ func _build_husk() -> void:
 		_rp(arm, "cap", Vector3(0.09, 0.46, 0.09), Vector3(0, -0.68, 0), skin, Vector3(0.1, 0, 0), ab, "skin")
 		_rp(arm, "blob", Vector3(0.1, 0.09, 0.03), Vector3(0, -0.6, -0.05), wound, Vector3.ZERO, ab, "skin", 1.0, 41)
 		_rp(arm, "blob", Vector3(0.12, 0.1, 0.07), Vector3(0, -0.92, -0.01), skin, Vector3.ZERO, ab, "skin", 1.0, 43)
+		acc = true
 		for cx in [-0.04, -0.013, 0.013, 0.04]:
-			_rp(arm, "cyl", Vector3(0.024, 0.22, 0.024), Vector3(cx, -1.02, -0.05), bone, Vector3(-0.35 + PI, 0, 0), ab, "skin", 0.15)
+			_rp(arm, "cyl", Vector3(0.024, 0.22, 0.024), Vector3(cx, -1.08, -0.05), bone, Vector3(-0.35 + PI, 0, 0), ab, "skin", 0.15)
+		acc = false
 		_marker(arm, "shoulder_" + side, Vector3.ZERO)
 	arm_l.rotation.x = 0.5
 	arm_r.rotation.x = 0.5
 	muzzle = _pivot(Vector3(0, 1.4, -0.6))
+
+
+## One skinned mesh for the body, driven by the animation pivots.
+func _build_skin() -> void:
+	var drv := {}
+	if kind == "warden":
+		drv["pelvis"] = _drv(model, Vector3(0, 1.0, 0) * bs)
+		drv["chest"] = _drv(model, Vector3(0, 1.12, 0) * bs)
+		drv["head"] = _drv(model, Vector3(0, 1.64, 0) * bs)
+		for side in ["l", "r"]:
+			drv["upper_" + side] = _drv(arm_l if side == "l" else arm_r, Vector3.ZERO)
+			drv["fore_" + side] = _drv(elbows[side], Vector3.ZERO)
+	else:
+		drv["pelvis"] = _drv(model, Vector3(0, 0.88, 0) * bs)
+		drv["chest"] = _drv(husk_torso, Vector3.ZERO)
+		drv["head"] = _drv(husk_torso, Vector3(0, 0.63, -0.03) * bs)
+		for side in ["l", "r"]:
+			var arm: Node3D = arm_l if side == "l" else arm_r
+			drv["upper_" + side] = _drv(arm, Vector3.ZERO)
+			drv["fore_" + side] = _drv(arm, Vector3(0, -0.48, 0) * bs)
+	for side in ["l", "r"]:
+		drv["thigh_" + side] = _drv(leg_l if side == "l" else leg_r, Vector3.ZERO)
+		drv["shin_" + side] = _drv(knees[side], Vector3.ZERO)
+	skin = SkinnedBody.new()
+	model.add_child(skin)
+	if kind == "warden":
+		var visor := Color(1.0, 0.3, 0.2) if variant == "marksman" else Color(0.35, 1.0, 0.85)
+		skin.setup(CharDefs.warden_spec(bs), drv, CharDefs.warden_atlas(Color(0.36, 0.41, 0.48), Color(0.3, 0.33, 0.3), visor), "fabric", 0.45)
+	else:
+		var skin_c := Color(0.86, 0.72, 0.66) if variant == "brute" else Color(0.92, 0.84, 0.76)
+		skin.setup(CharDefs.husk_spec(bs), drv, CharDefs.husk_atlas(skin_c, Color(0.5, 0.54, 0.48), randi() % 1000), "", 0.0)
+	mats.append([skin.mat, Color.WHITE])
+
+
+func _drv(parent: Node3D, pos: Vector3) -> Node3D:
+	var n := Node3D.new()
+	n.position = pos
+	parent.add_child(n)
+	return n
+
+
+func _process(_dt: float) -> void:
+	if skin and alive:
+		skin.sync()
 
 
 func _relight() -> void:
@@ -884,6 +952,11 @@ func _physics_process(dt: float) -> void:
 		"thrown":
 			_thrown_tick(dt)
 			return
+	if getup_t > 0.0:
+		_getup_pose(dt)
+		velocity = Vector3(0, velocity.y - 15.0 * dt, 0)
+		move_and_slide()
+		return
 	_face_req = Vector3.INF
 	_update_laser()
 	leap_t -= dt
@@ -1245,6 +1318,8 @@ func sever(limb: String, dir: Vector3, speed: float) -> void:
 	parts = keep
 	for b in gibs:
 		_spawn_gib(b, gibs[b], dir, speed)
+	if skin:
+		skin.hide_bone(CharDefs.LIMB_BONE[limb])
 	bleed.append([STUMP[limb], 4.0, 0.0])
 	G.sfx.play("gib", global_position + Vector3(0, 1.0, 0), 0.0, 0.1)
 	_update_abilities()
@@ -1277,6 +1352,12 @@ func _spawn_gib(bone: String, list: Array, dir: Vector3, speed: float) -> void:
 			cs.shape = bs
 			cs.transform = mi.transform
 			body.add_child(cs)
+	if skin:
+		for sb in CharDefs.BODY_OF:
+			if CharDefs.BODY_OF[sb] == bone:
+				for m in skin.limb_meshes(sb, false):
+					body.add_child(m[0])
+					m[0].global_transform = m[1]
 	body.linear_velocity = dir * speed * 0.45 + Vector3(randf_range(-1, 1), 2.5, randf_range(-1, 1))
 	body.angular_velocity = Vector3(randf_range(-8, 8), randf_range(-8, 8), randf_range(-8, 8))
 
@@ -1473,6 +1554,7 @@ func unpin(by_helper := false) -> void:
 		if by_helper and conscious:
 			state = "normal"
 			hp = maxf(hp, 20.0)
+			getup_t = 1.1
 			say("freed")
 		else:
 			state = "normal"
@@ -1509,6 +1591,7 @@ func _pinned_tick(dt: float) -> void:
 	var t = threat
 	if kind == "husk":
 		# still dangerous: claws at anything in reach, and tears itself loose
+		_pinned_pose(dt, false)
 		arm_l.rotation.x = 0.8 + sin(time * 13.0) * 0.9
 		if wind < 0.0:
 			arm_r.rotation.x = 0.8 + cos(time * 11.0) * 0.9
@@ -1568,14 +1651,15 @@ func _pinned_tick(dt: float) -> void:
 				say("pinned_fire")
 		elif randf() < dt * 0.2:
 			say("pinned")
-		_pose_warden(dt, 0.0)
+		var firing := armed and pin_limb != "arm_r" and t != null and threat_visible
+		if firing:
+			_pose_warden(dt, 0.0)
+		_pinned_pose(dt, firing)
 		if faint_t <= 0.0:
 			conscious = false
 			say("passout")
 	else:
-		model.rotation.x = lerpf(model.rotation.x, 0.35, dt * 2.0)
-		arm_l.rotation = arm_l.rotation.lerp(Vector3(0.1, 0, -0.2), dt * 3.0)
-		arm_r.rotation = arm_r.rotation.lerp(Vector3(0.1, 0, 0.2), dt * 3.0)
+		_pinned_pose(dt, false)
 	bleedout_t -= dt
 	if bleedout_t <= 0.0:
 		_die(Vector3.DOWN, 10.0)
@@ -1753,9 +1837,11 @@ func go_down() -> void:
 	if gun_light:
 		gun_light.get_parent().visible = false
 	say("scream")
-	# lie on the floor
-	model.rotation.x = 1.45
-	model.position = Vector3(0, 0.2, 0)
+	# fall over: knees buckle, then a topple onto the back (see _fall_pose)
+	fall_t = 0.0
+	crawl_left = 6.0 if float(trt("toughness")) > 0.25 else 0.0
+	model.position.x = 0.0
+	model.position.z = 0.0
 	var cap := cs_body.shape as CapsuleShape3D
 	cap.height = 0.9
 	cs_body.position.y = 0.45
@@ -1795,9 +1881,14 @@ func _lie_clear() -> void:
 func _downed_tick(dt: float) -> void:
 	velocity.x = 0.0
 	velocity.z = 0.0
+	if fall_t < 1.0:
+		_fall_pose(dt)
+	elif conscious and crawl_left > 0.0:
+		_crawl_away(dt)
 	velocity.y = maxf(velocity.y - 15.0 * dt, -20.0)
 	move_and_slide()
-	_writhe(dt)
+	if fall_t >= 1.0 and not (conscious and crawl_left > 0.0 and velocity.length() > 0.1):
+		_writhe(dt)
 	if conscious:
 		scream_t -= dt
 		if randf() < dt * 0.8:
@@ -1809,6 +1900,127 @@ func _downed_tick(dt: float) -> void:
 	bleedout_t -= dt
 	if bleedout_t <= 0.0:
 		_die(Vector3.DOWN, 10.0)
+
+
+## Going down: the knees give, the body folds forward a little, then it
+## topples back and lands with a small bounce.
+func _fall_pose(dt: float) -> void:
+	fall_t = minf(1.0, fall_t + dt * 1.5)
+	var a := clampf(fall_t / 0.38, 0.0, 1.0)
+	var b := clampf((fall_t - 0.38) / 0.62, 0.0, 1.0)
+	var bb := b * b
+	var land := sin(clampf((fall_t - 0.85) / 0.15, 0.0, 1.0) * PI) * 0.08
+	model.rotation.x = lerpf(0.28 * a, 1.45, bb) - land
+	model.position.y = lerpf(-0.42 * a, 0.2, bb)
+	leg_l.rotation.x = lerpf(1.1 * a, 0.25, bb)
+	leg_r.rotation.x = lerpf(0.8 * a, 0.1, bb)
+	if knees.has("l"):
+		(knees["l"] as Node3D).rotation.x = lerpf(-1.9 * a, -0.5, bb)
+		(knees["r"] as Node3D).rotation.x = lerpf(-1.6 * a, -0.2, bb)
+	# arms fly out as they go over
+	arm_l.rotation = Vector3(lerpf(0.4, 2.4, b), 0, lerpf(-0.2, -0.9, b))
+	arm_r.rotation = Vector3(lerpf(0.4, 2.2, b), 0, lerpf(0.2, 0.9, b))
+	if fall_t >= 1.0:
+		G.sfx.play("thud_flesh", global_position, -4.0, 0.1)
+
+
+## Downed but conscious (and tough): scoot away from the danger on the back,
+## pushing with the heels and digging in with the elbows, until out of sight.
+func _crawl_away(dt: float) -> void:
+	var t = threat
+	if t == null or not is_instance_valid(t) or (t is Enemy and not t.alive):
+		crawl_left = 0.0
+		return
+	var away := global_position - (t as Node3D).global_position
+	away.y = 0.0
+	if away.length() > 26.0 or not _sees_point((t as Node3D).global_position + Vector3(0, 1.2, 0)):
+		# out of sight: stay put and keep quiet
+		crawl_left = minf(crawl_left, 0.5)
+	away = away.normalized()
+	var ahead := global_position + away * 0.9
+	if not G.level.walkable(G.level.world_to_cell(ahead)):
+		away = away.rotated(Vector3.UP, 1.2)
+	# head first: the head lies along the model's +Z
+	model.rotation.y = lerp_angle(model.rotation.y, atan2(away.x, away.z), dt * 3.0)
+	var push := maxf(0.0, sin(time * 5.0))
+	velocity.x = away.x * (0.25 + push * 0.6)
+	velocity.z = away.z * (0.25 + push * 0.6)
+	crawl_left -= dt * (0.25 + push * 0.6)
+	var s1 := sin(time * 5.0)
+	model.rotation.x = lerpf(model.rotation.x, 1.35, dt * 4.0)
+	model.rotation.z = s1 * 0.06
+	leg_l.rotation.x = 0.6 + s1 * 0.45
+	leg_r.rotation.x = 0.6 - s1 * 0.45
+	if knees.has("l"):
+		(knees["l"] as Node3D).rotation.x = -1.3 - s1 * 0.5
+		(knees["r"] as Node3D).rotation.x = -1.3 + s1 * 0.5
+	arm_l.rotation = Vector3(2.5 + s1 * 0.35, 0, -0.55)
+	arm_r.rotation = Vector3(2.5 - s1 * 0.35, 0, 0.55)
+	if randf() < dt * 0.6:
+		say("scream")
+
+
+## Hanging on a spear: the pinned limb stretched up the pipe, the free hand
+## clawing at it, legs kicking and the body twisting while there's fight
+## left; limp when they black out.
+func _pinned_pose(dt: float, firing: bool) -> void:
+	var live := conscious or kind == "husk"
+	var k := clampf(dt * 6.0, 0.0, 1.0)
+	var s1 := sin(time * 6.5)
+	var s2 := sin(time * 4.3 + 1.0)
+	if live:
+		model.rotation.x = lerpf(model.rotation.x, 0.18 + s2 * 0.05, k)
+		model.rotation.z = lerpf(model.rotation.z, s1 * 0.09, k)
+		leg_l.rotation.x = lerpf(leg_l.rotation.x, 0.35 + s1 * 0.45, k)
+		leg_r.rotation.x = lerpf(leg_r.rotation.x, 0.3 - s2 * 0.45, k)
+		if knees.has("l"):
+			(knees["l"] as Node3D).rotation.x = lerpf((knees["l"] as Node3D).rotation.x, -0.7 - maxf(0.0, s1) * 0.7, k)
+			(knees["r"] as Node3D).rotation.x = lerpf((knees["r"] as Node3D).rotation.x, -0.7 - maxf(0.0, -s2) * 0.7, k)
+	else:
+		model.rotation.x = lerpf(model.rotation.x, 0.42, dt * 2.0)
+		model.rotation.z = lerpf(model.rotation.z, 0.12, dt * 2.0)
+		leg_l.rotation.x = lerpf(leg_l.rotation.x, 0.12, dt * 2.0)
+		leg_r.rotation.x = lerpf(leg_r.rotation.x, 0.05, dt * 2.0)
+		if knees.has("l"):
+			(knees["l"] as Node3D).rotation.x = lerpf((knees["l"] as Node3D).rotation.x, -0.35, dt * 2.0)
+			(knees["r"] as Node3D).rotation.x = lerpf((knees["r"] as Node3D).rotation.x, -0.2, dt * 2.0)
+	if pin_limb == "leg_l" or pin_limb == "leg_r":
+		var lg: Node3D = leg_l if pin_limb == "leg_l" else leg_r
+		lg.rotation.x = lerpf(lg.rotation.x, 1.0, k)
+	if firing or kind == "husk":
+		return
+	var pinned_arm: Node3D = arm_l if pin_limb == "arm_l" else (arm_r if pin_limb == "arm_r" else null)
+	var free_arm: Node3D = arm_r if pin_limb == "arm_l" else (arm_l if pin_limb == "arm_r" else null)
+	if not live:
+		arm_l.rotation = arm_l.rotation.lerp(Vector3(0.1, 0, -0.2), dt * 3.0)
+		arm_r.rotation = arm_r.rotation.lerp(Vector3(0.1, 0, 0.2), dt * 3.0)
+		if pinned_arm:
+			pinned_arm.rotation = pinned_arm.rotation.lerp(Vector3(2.3, 0, -0.6 if pinned_arm == arm_l else 0.6), dt * 3.0)
+		return
+	if pinned_arm:
+		pinned_arm.rotation = pinned_arm.rotation.lerp(Vector3(2.35 + s2 * 0.08, 0, -0.65 if pinned_arm == arm_l else 0.65), k)
+		free_arm.rotation = free_arm.rotation.lerp(Vector3(2.0 + s1 * 0.25, 0, 0.75 if free_arm == arm_l else -0.75), k)
+	else:
+		# through the body: both hands clutch at the pipe
+		arm_l.rotation = arm_l.rotation.lerp(Vector3(1.05 + s1 * 0.15, 0, 0.45), k)
+		arm_r.rotation = arm_r.rotation.lerp(Vector3(1.05 - s1 * 0.15, 0, -0.45), k)
+
+
+## Freed (pulled off the wall, or tore free): get up off the floor before
+## fighting again.
+func _getup_pose(dt: float) -> void:
+	getup_t -= dt
+	var k := clampf(getup_t / 1.1, 0.0, 1.0)
+	var e := k * k * (3.0 - 2.0 * k)
+	model.position.y = -0.45 * e
+	model.rotation.x = 0.45 * e
+	leg_l.rotation.x = 1.2 * e
+	leg_r.rotation.x = 0.5 * e
+	if knees.has("l"):
+		(knees["l"] as Node3D).rotation.x = -1.6 * e
+		(knees["r"] as Node3D).rotation.x = -1.9 * e
+	arm_l.rotation = Vector3(0.9 * e, 0, -0.3 * e)
+	arm_r.rotation = Vector3(0.6 * e, 0, 0.3 * e)
 
 
 func _writhe(dt: float) -> void:
@@ -1856,7 +2068,20 @@ func _dragged_tick(dt: float) -> void:
 	# (the dragger turning by a wall must not shove the body into it)
 	if G.level.walkable(G.level.world_to_cell(nxt)) and G.level._sees(dragger.global_position + Vector3(0, 0.5, 0), nxt + Vector3(0, 0.5, 0)):
 		global_position = nxt
-	model.rotation.y = dragger.model.rotation.y
+	# pulled by the collar: head towards the rescuer, half sitting, arms up
+	# over the head, legs trailing behind
+	var to_d := dragger.global_position - global_position
+	model.rotation.y = lerp_angle(model.rotation.y, atan2(to_d.x, to_d.z), dt * 6.0)
+	var bob := sin(time * 7.0) * 0.04
+	model.rotation.x = lerpf(model.rotation.x, 1.12 + bob, dt * 5.0)
+	model.position.y = lerpf(model.position.y, 0.32, dt * 5.0)
+	arm_l.rotation = arm_l.rotation.lerp(Vector3(2.75, 0, -0.25), dt * 6.0)
+	arm_r.rotation = arm_r.rotation.lerp(Vector3(2.75, 0, 0.25), dt * 6.0)
+	leg_l.rotation.x = lerpf(leg_l.rotation.x, 0.08 + bob, dt * 4.0)
+	leg_r.rotation.x = lerpf(leg_r.rotation.x, 0.02 - bob, dt * 4.0)
+	if knees.has("l"):
+		(knees["l"] as Node3D).rotation.x = lerpf((knees["l"] as Node3D).rotation.x, -0.25, dt * 4.0)
+		(knees["r"] as Node3D).rotation.x = lerpf((knees["r"] as Node3D).rotation.x, -0.45, dt * 4.0)
 	bleedout_t -= dt * 0.5
 	if bleedout_t <= 0.0:
 		_die(Vector3.DOWN, 10.0)
@@ -1916,6 +2141,12 @@ func _rip_time() -> float:
 
 ## Extra body parts for the variants (added before the parts are merged).
 func _variant_body() -> void:
+	acc = true
+	_variant_body_parts()
+	acc = false
+
+
+func _variant_body_parts() -> void:
 	match variant:
 		"brute":
 			var hide := Color(0.85, 0.72, 0.66)

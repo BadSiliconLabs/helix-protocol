@@ -25,8 +25,17 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [x] Tests: tests/harbor_play (whole chapter, side quests, tools), tests/ui_shots
 
 ## Next (visuals)
-- [ ] Leaf-card foliage (alpha-tested leaves) for the trees
-- [ ] Further character detail (skinned meshes would allow smooth joints; the part system keeps severing / pinning / ragdolls working)
+- [ ] More model polish: hands with fingers, more facial detail, per-character texture variants
+- [ ] Pine trees with needle cards
+- [ ] More animation: stumbling when hit hard, vaulting low cover, a death-throe before the ragdoll
+
+## Done (v3.2)
+- [x] Characters as ONE skinned, textured mesh each (SkinnedBody + CharDefs): ring-built bodies with anatomy, a skeleton driven by the animation pivots, smooth joints; painted 512 px atlases (cached in memory and on disk) with baked shading, bevelled plates, straps, buckles, rivets, stitching, grime, faces; photo detail texture on top
+- [x] Ragdolls drive the skinned mesh from their bodies; severing collapses the limb on the body and the cut piece carries a static copy
+- [x] Survivors: the same approach, plus nose and ears
+- [x] Animations: falling over, pinned (struggle / limp), crawling away, getting up, being dragged
+- [x] Leaf cards: a branch texture built from CC0 leaves (tools/make_leaves.gd), crossed alpha-tested cards that sway, around a dark core
+- [x] Tests: tests/anim2_shots, tests/rag_shots, tests/model_shots
 
 ## Done (v3.1)
 - [x] New models built from rounded shapes (capsules, ellipsoids, tapered cylinders, organic blobs) on the same bones: Warden (helmet, gas mask with round lenses and filter, vest pouches, pack, antenna, knee pads, boots), Husk (wasted body, ribs, spine, split jaw with teeth, glowing eyes, claws), Brute (hump, spine spurs, swollen arms), Marksman (long round barrel, scope, red lenses), survivors (faces with eyes / brows / nose / ears / mouth, hair, hands, lab coat / vest / collar)
