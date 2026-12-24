@@ -85,6 +85,17 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.19: the look.** A rendering pass along the lines of "twelve words that make it real":
+  **procedural noise** (big soft patches over grass, dirt, forest and rock, so the ground stops
+  tiling), **ambient occlusion** (the ground darkens round containers, blocks and houses, and
+  every enemy has a soft contact shadow), **soft shadows** (soft-edged sun and lamp shadows on
+  desktop), **subsurface scattering** (leaves light up when the sun is behind them), **water
+  caustics** (rippling light on river beds, the cistern floor and the shallows round the island),
+  **Fresnel rim light** (enemies, props and models pick up a rim at their silhouettes), **haze**
+  per level (outdoors the air takes on the sky's colour with distance; the island fades into a
+  sea haze), **ACES filmic tone mapping** with bloom retuned to it. Normal and roughness maps
+  were already in. Left out: volumetric fog and planar reflections (not available / too costly
+  on the phone renderer).
 - **v3.18: new tether toys, island fixes.** Two new throwables, everywhere (the island, and in
   every chapter's clutter; the sandbox spawn menu has them too):
   - **Gas canister** (red, hazard band). Punt it and the valve snaps: it rockets off where you

@@ -527,6 +527,8 @@ class _Gen:
 			"terrain": {"rect": [1, 1, N - 2, N - 2], "amp": 6.5, "seed": 57, "freq": 0.022, "island": {"depth": 7.0}},
 			"water": [[1, 1, N - 2, N - 2, SEA_Y, -7.5]],
 			"water_sky": Color(0.56, 0.7, 0.8),
+			# sea haze: the far side of the island fades into the sky
+			"fog": [Color(0.6, 0.66, 0.72), 0.0032, 0.0, 0.012],
 			"woods": [[2, 2, N - 3, N - 3, 0.3]],
 			"rocks": [[2, 2, N - 3, N - 3, 40]],
 			"paths": paths,

@@ -121,10 +121,10 @@ func _configure_viewport() -> void:
 	vp.set_positional_shadow_atlas_quadrant_subdiv(2, Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_4)
 	vp.set_positional_shadow_atlas_quadrant_subdiv(3, Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_16)
 	RenderingServer.directional_shadow_atlas_set_size(4096 if high else 2048, true)
-	RenderingServer.positional_soft_shadow_filter_set_quality(
-		RenderingServer.SHADOW_QUALITY_SOFT_LOW if high else RenderingServer.SHADOW_QUALITY_HARD)
-	RenderingServer.directional_soft_shadow_filter_set_quality(
-		RenderingServer.SHADOW_QUALITY_SOFT_LOW if high else RenderingServer.SHADOW_QUALITY_HARD)
+	# soft shadow edges (hard on phones: each soft tap is another texture read)
+	var soft := RenderingServer.SHADOW_QUALITY_SOFT_LOW if high else (RenderingServer.SHADOW_QUALITY_HARD if OS.has_feature("mobile") else RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
+	RenderingServer.positional_soft_shadow_filter_set_quality(soft)
+	RenderingServer.directional_soft_shadow_filter_set_quality(soft)
 
 
 func _shadowed(l: Light3D, bias: float) -> void:
@@ -186,8 +186,7 @@ func _make_sun() -> void:
 		s.shadow_bias = 0.15
 		s.shadow_normal_bias = 2.5
 		s.shadow_opacity = 0.85
-		if mode == "high":
-			s.shadow_blur = 1.2
+		s.shadow_blur = 1.2 if mode == "high" else 0.8
 	sun = s
 	sun_box = Rect2(lo * Level.CELL, (hi - lo) * Level.CELL)
 

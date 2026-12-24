@@ -205,6 +205,7 @@ func setup(k: String, pos: Vector3) -> void:
 	_build_skin()
 	_snap_accessories()
 	_merge_parts()
+	_make_blob()
 	_roll_traits()
 	_variant_stats()
 	hp_max = hp
@@ -710,7 +711,46 @@ func _drv(parent: Node3D, pos: Vector3) -> Node3D:
 	return n
 
 
+## Contact shadow: a soft dark patch on the ground under the feet (grounds
+## them even where real shadows are off or far away).
+var _blob: MeshInstance3D
+static var _blob_mat: StandardMaterial3D
+
+
+func _make_blob() -> void:
+	if _blob_mat == null:
+		var gt := GradientTexture2D.new()
+		gt.fill = GradientTexture2D.FILL_RADIAL
+		gt.fill_from = Vector2(0.5, 0.5)
+		gt.fill_to = Vector2(1.0, 0.5)
+		var gr := Gradient.new()
+		gr.set_color(0, Color(0, 0, 0, 0.55))
+		gr.set_color(1, Color(0, 0, 0, 0.0))
+		gt.gradient = gr
+		gt.width = 64
+		gt.height = 64
+		_blob_mat = StandardMaterial3D.new()
+		_blob_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_blob_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_blob_mat.albedo_texture = gt
+		_blob_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_blob = MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	var r := 1.15 * bs if not crawling else 1.6 * bs
+	pm.size = Vector2(r, r)
+	_blob.mesh = pm
+	_blob.material_override = _blob_mat
+	_blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_blob.top_level = true
+	_blob.visibility_range_end = 40.0
+	add_child(_blob)
+
+
 func _process(dt: float) -> void:
+	if _blob:
+		_blob.visible = alive and state != "thrown" and state != "carried"
+		if _blob.visible and is_on_floor():
+			_blob.global_position = global_position + Vector3(0, 0.035, 0)
 	if skin and (alive or dying_t > 0.0) and (_need_sync or not lod_far):
 		skin.sync()
 		_need_sync = false

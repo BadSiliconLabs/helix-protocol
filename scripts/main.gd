@@ -134,8 +134,35 @@ func _juice_tick(dt: float) -> void:
 func set_underwater(on: bool) -> void:
 	if world_env == null:
 		return
-	world_env.fog_light_color = Color(0.05, 0.13, 0.11) if on else Color(0.13, 0.14, 0.15)
-	world_env.fog_density = 0.16 if on else 0.011
+	world_env.fog_light_color = Color(0.05, 0.13, 0.11) if on else fog_col
+	world_env.fog_density = 0.16 if on else fog_dens
+	world_env.fog_height_density = 0.0 if on else fog_hdens
+
+
+## this level's haze (restored after being under water)
+var fog_col := Color(0.13, 0.14, 0.15)
+var fog_dens := 0.011
+var fog_hdens := 0.0
+
+
+## Atmosphere per level: indoors a dark haze; out in the open, air that
+## takes on the sky's colour with distance and pools in the low ground.
+## Level def "fog": [colour, density, height, height density].
+func _level_fog() -> void:
+	if world_env == null:
+		return
+	var f: Array = level_def.get("fog", [])
+	if f.is_empty() and level_def.has("terrain"):
+		f = [Color(0.5, 0.54, 0.58), 0.004, 0.0, 0.01]
+	if f.is_empty():
+		f = [Color(0.13, 0.14, 0.15), 0.011, 0.0, 0.0]
+	fog_col = f[0]
+	fog_dens = float(f[1])
+	fog_hdens = float(f[3])
+	world_env.fog_light_color = fog_col
+	world_env.fog_density = fog_dens
+	world_env.fog_height = float(f[2])
+	world_env.fog_height_density = fog_hdens
 
 
 func _setup_env() -> void:
@@ -147,13 +174,20 @@ func _setup_env() -> void:
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.13, 0.14, 0.15)
 	env.fog_density = 0.011
-	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	# filmic (ACES) tone mapping: bright things roll off instead of clipping
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.05
+	env.tonemap_white = 3.2
+	# (ACES pales colours a little: give some back)
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.15
+	env.adjustment_contrast = 1.04
 	# bloom on glowing things (lamps, visors, helix, beams)
 	env.glow_enabled = true
 	env.glow_intensity = 0.7
 	env.glow_strength = 1.0
 	env.glow_bloom = 0.0
-	env.glow_hdr_threshold = 0.85
+	env.glow_hdr_threshold = 0.95
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	we.environment = env
 	add_child(we)
@@ -227,6 +261,7 @@ func _load_world(actors: bool, level_id := "ch1") -> void:
 	world.add_child(lvl)
 	G.level = lvl
 	lvl.build(level_def)
+	_level_fog()
 	var fx := Fx.new()
 	world.add_child(fx)
 	G.fx = fx
@@ -806,7 +841,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.18", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.19", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()

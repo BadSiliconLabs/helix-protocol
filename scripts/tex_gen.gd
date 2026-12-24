@@ -464,10 +464,45 @@ uniform vec4 amb : source_color = vec4(0.5, 0.5, 0.5, 1.0);
 uniform float vshade = 0.4;
 uniform float rough = 0.8;
 uniform float spec = 0.3;
+// procedural macro noise (big patches, breaks up the tiling), water
+// caustics on what's under water, a Fresnel rim on objects
+uniform sampler2D macro_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform float macro = 0.0;
+uniform vec4 caus_rect = vec4(0.0);
+uniform float caus_y = -1000.0;
+uniform float rim = 0.0;
+varying vec3 wpos;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+float caustic(vec2 p, float t) {
+	vec2 q = p * 1.25;
+	float c = sin(q.x * 2.1 + t * 1.1 + sin(q.y * 1.7 + t * 0.7) * 1.6);
+	c += sin(q.y * 2.3 - t * 0.9 + sin(q.x * 1.9 - t * 0.6) * 1.6);
+	c = abs(c) * 0.5;
+	return pow(clamp(1.0 - c, 0.0, 1.0), 7.0) * 1.8;
+}
+vec3 macro_tint(vec3 a) {
+	if (macro <= 0.0) { return a; }
+	float m1 = texture(macro_tex, wpos.xz * 0.011).r;
+	float m2 = texture(macro_tex, wpos.xz * 0.057 + vec2(0.37, 0.11)).r;
+	return a * mix(1.0, (0.68 + 0.64 * m1) * (0.86 + 0.28 * m2), macro);
+}
+vec3 extras(vec3 a, vec3 n, vec3 v, vec3 ambc) {
+	vec3 e = vec3(0.0);
+	if (wpos.y < caus_y && wpos.x > caus_rect.x && wpos.z > caus_rect.y && wpos.x < caus_rect.z && wpos.z < caus_rect.w) {
+		float dep = caus_y - wpos.y;
+		e += a * caustic(wpos.xz, TIME) * 0.55 * exp(-dep * 0.28) * smoothstep(0.0, 0.25, dep);
+	}
+	if (rim > 0.0) {
+		e += a * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * rim * (ambc + vec3(0.25));
+	}
+	return e;
+}
 void fragment() {
-	vec3 a = texture(tex, UV).rgb * tint.rgb;
+	vec3 a = macro_tint(texture(tex, UV).rgb * tint.rgb);
 	ALBEDO = a * mix(vec3(1.0), COLOR.rgb, vshade);
-	EMISSION = a * COLOR.rgb * amb.rgb;
+	EMISSION = a * COLOR.rgb * amb.rgb + extras(a, NORMAL, VIEW, amb.rgb);
 	ROUGHNESS = rough;
 	SPECULAR = spec;
 }
@@ -493,15 +528,50 @@ uniform float spec = 0.3;
 uniform float uvs = 1.0;
 uniform float gain = 1.0;
 uniform float bump = 1.0;
+// procedural macro noise (big patches, breaks up the tiling), water
+// caustics on what's under water, a Fresnel rim on objects
+uniform sampler2D macro_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform float macro = 0.0;
+uniform vec4 caus_rect = vec4(0.0);
+uniform float caus_y = -1000.0;
+uniform float rim = 0.0;
+varying vec3 wpos;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+float caustic(vec2 p, float t) {
+	vec2 q = p * 1.25;
+	float c = sin(q.x * 2.1 + t * 1.1 + sin(q.y * 1.7 + t * 0.7) * 1.6);
+	c += sin(q.y * 2.3 - t * 0.9 + sin(q.x * 1.9 - t * 0.6) * 1.6);
+	c = abs(c) * 0.5;
+	return pow(clamp(1.0 - c, 0.0, 1.0), 7.0) * 1.8;
+}
+vec3 macro_tint(vec3 a) {
+	if (macro <= 0.0) { return a; }
+	float m1 = texture(macro_tex, wpos.xz * 0.011).r;
+	float m2 = texture(macro_tex, wpos.xz * 0.057 + vec2(0.37, 0.11)).r;
+	return a * mix(1.0, (0.68 + 0.64 * m1) * (0.86 + 0.28 * m2), macro);
+}
+vec3 extras(vec3 a, vec3 n, vec3 v, vec3 ambc) {
+	vec3 e = vec3(0.0);
+	if (wpos.y < caus_y && wpos.x > caus_rect.x && wpos.z > caus_rect.y && wpos.x < caus_rect.z && wpos.z < caus_rect.w) {
+		float dep = caus_y - wpos.y;
+		e += a * caustic(wpos.xz, TIME) * 0.55 * exp(-dep * 0.28) * smoothstep(0.0, 0.25, dep);
+	}
+	if (rim > 0.0) {
+		e += a * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * rim * (ambc + vec3(0.25));
+	}
+	return e;
+}
 void fragment() {
 	vec2 uv = UV * uvs;
-	vec3 a = texture(tex, uv).rgb * tint.rgb * gain;
+	vec3 a = macro_tint(texture(tex, uv).rgb * tint.rgb * gain);
 	vec3 nt = texture(nmap, uv).rgb;
 	vec3 tn = normalize(nt * 2.0 - 1.0);
 	float relief = 0.72 + 0.42 * clamp(dot(tn, normalize(vec3(-0.35, 0.5, 0.8))), 0.0, 1.0);
 	relief = mix(1.0, relief, bump);
 	ALBEDO = a * mix(vec3(1.0), COLOR.rgb, vshade);
-	EMISSION = a * COLOR.rgb * amb.rgb * relief;
+	EMISSION = a * COLOR.rgb * amb.rgb * relief + extras(a, NORMAL, VIEW, amb.rgb);
 	NORMAL_MAP = nt;
 	NORMAL_MAP_DEPTH = bump;
 	ROUGHNESS = clamp(texture(rmap, uv).r * rough * 1.25, 0.05, 1.0);
@@ -575,6 +645,9 @@ static func mat(tname: String) -> ShaderMaterial:
 		m.set_shader_parameter("tex", tex(tname))
 	m.set_shader_parameter("amb", Color.WHITE)
 	m.set_shader_parameter("vshade", 0.0)
+	if tname in MACRO:
+		m.set_shader_parameter("macro", MACRO[tname])
+		m.set_shader_parameter("macro_tex", macro_noise())
 	m.set_shader_parameter("rough", 0.55 if tname in ["tile", "floor", "metal"] else 0.85)
 	m.set_shader_parameter("spec", 0.4 if tname in ["tile", "floor", "metal"] else (0.04 if tname in ["grass", "dirt", "forest", "bark", "rock"] else 0.2))
 	_mats[tname] = m
@@ -648,13 +721,14 @@ uniform float dstr = 0.6;
 uniform float nstr = 0.6;
 uniform float glow = 0.0;
 uniform float gain = 1.0;
+uniform float rim = 0.5;
 //VM_VERTEX
 void fragment() {
 	vec3 d = texture(detail, UV).rgb;
 	float dl = dot(d, vec3(0.3333));
 	vec3 base = COLOR.rgb * tint.rgb * gain * mix(1.0, clamp(0.45 + dl * 1.15, 0.55, 1.45), dstr);
 	ALBEDO = base;
-	EMISSION = base * amb.rgb + base * glow;
+	EMISSION = base * amb.rgb + base * glow + base * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0) * rim * (amb.rgb + vec3(0.25));
 	NORMAL_MAP = texture(dnorm, UV).rgb;
 	NORMAL_MAP_DEPTH = nstr;
 	METALLIC = COLOR.a * 0.55;
@@ -708,6 +782,34 @@ static func model_mat(detail: String, vm := false) -> ShaderMaterial:
 
 ## Fresh per-object lit material. `col` is the surface colour; the ambient
 ## (baked indirect light where the object is) is set with set_amb().
+## Ground that gets big soft patches of procedural noise (strength).
+const MACRO := {"grass": 0.55, "dirt": 0.5, "forest": 0.5, "ground": 0.45, "rock": 0.35, "sand": 0.5}
+static var _macro: NoiseTexture2D
+
+
+static func macro_noise() -> NoiseTexture2D:
+	if _macro == null:
+		var nz := FastNoiseLite.new()
+		nz.seed = 9
+		nz.frequency = 0.012
+		nz.fractal_octaves = 3
+		_macro = NoiseTexture2D.new()
+		_macro.width = 256
+		_macro.height = 256
+		_macro.seamless = true
+		_macro.noise = nz
+	return _macro
+
+
+## Water caustics on every world material: the first water's rect (world
+## x0, z0, x1, z1) and surface height; y -1000 turns them off.
+static func set_caustics(rect: Vector4, y: float) -> void:
+	for k in _mats:
+		var m: ShaderMaterial = _mats[k]
+		m.set_shader_parameter("caus_rect", rect)
+		m.set_shader_parameter("caus_y", y)
+
+
 static func lit_mat(tname: String, col := Color.WHITE, ambient := Color(0.5, 0.5, 0.5)) -> ShaderMaterial:
 	var m: ShaderMaterial
 	if hd_ok(tname):
@@ -718,6 +820,8 @@ static func lit_mat(tname: String, col := Color.WHITE, ambient := Color(0.5, 0.5
 		m.set_shader_parameter("tex", tex(tname))
 	m.set_shader_parameter("tint", col)
 	m.set_shader_parameter("amb", ambient)
+	# objects get a Fresnel rim (world geometry doesn't)
+	m.set_shader_parameter("rim", 0.45)
 	if tname in ["gunmetal", "metal", "barrel"]:
 		m.set_shader_parameter("rough", 0.45)
 		m.set_shader_parameter("spec", 0.55)
@@ -832,6 +936,9 @@ render_mode ambient_light_disabled, cull_disabled;
 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform float gain = 1.0;
 uniform float tip_only = 0.0;
+// subsurface: the sun behind a leaf shines through it
+uniform vec3 sun_dir = vec3(0.45, 0.8, 0.35);
+uniform float sss = 1.0;
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float sway = sin(TIME * 1.4 + w.x * 0.37 + w.z * 0.29) + 0.5 * sin(TIME * 2.3 + w.y * 0.8);
@@ -849,7 +956,9 @@ void fragment() {
 	}
 	vec3 a = c.rgb * gain;
 	ALBEDO = a * 0.55;
-	EMISSION = a * COLOR.rgb;
+	vec3 sv = normalize((VIEW_MATRIX * vec4(normalize(sun_dir), 0.0)).xyz);
+	float bl = pow(clamp(dot(-VIEW, sv), 0.0, 1.0), 5.0);
+	EMISSION = a * COLOR.rgb + a * bl * sss * vec3(1.0, 0.95, 0.55) * 0.9;
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.15;
 }

@@ -43,13 +43,15 @@ uniform vec4 amb : source_color = vec4(0.5, 0.5, 0.5, 1.0);
 uniform float dscale = 5.0;
 uniform float dstr = 0.5;
 uniform float vshade = 1.0;
+uniform float rim = 0.55;
 void fragment() {
 	vec3 base = texture(atlas, UV).rgb * tint.rgb;
 	vec3 d = texture(detail, UV * dscale).rgb;
 	float dl = dot(d, vec3(0.3333));
 	base *= mix(1.0, clamp(0.45 + dl * 1.1, 0.55, 1.45), dstr);
 	ALBEDO = base;
-	EMISSION = base * amb.rgb;
+	// a Fresnel rim picks the silhouette out of the background
+	EMISSION = base * amb.rgb + base * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0) * rim * (amb.rgb + vec3(0.25));
 	NORMAL_MAP = texture(dnorm, UV * dscale).rgb;
 	NORMAL_MAP_DEPTH = dstr;
 	ROUGHNESS = 0.78;

@@ -472,6 +472,13 @@ var waters: Array = []
 
 
 func _build_water() -> void:
+	# caustics shimmer on whatever's under the first water
+	var wl: Array = def.get("water", [])
+	if wl.is_empty():
+		TexGen.set_caustics(Vector4.ZERO, -1000.0)
+	else:
+		var w0: Array = wl[0]
+		TexGen.set_caustics(Vector4(float(w0[0]) * CELL, float(w0[1]) * CELL, (float(w0[2]) + 1.0) * CELL, (float(w0[3]) + 1.0) * CELL), float(w0[4]))
 	for wd in def.get("water", []):
 		var wt := Water.new()
 		add_child(wt)
@@ -910,10 +917,14 @@ func _ao(p: Vector3, kind: int) -> float:
 		if p.y - _ao_base > 2.9:
 			return 0.85
 		return 1.0
-	var s := 0
+	var s := 0.0
 	for off in [Vector2(-0.4, -0.4), Vector2(0.4, -0.4), Vector2(-0.4, 0.4), Vector2(0.4, 0.4)]:
-		if is_solid(int(floorf((p.x + off.x) / CELL)), int(floorf((p.z + off.y) / CELL))):
-			s += 1
+		var oc := Vector2i(int(floorf((p.x + off.x) / CELL)), int(floorf((p.z + off.y) / CELL)))
+		if is_solid(oc.x, oc.y):
+			s += 1.0
+		elif kind == 1 and (ground_blocked.has(oc) or house_cells.has(oc)):
+			# (containers, blocks, houses: the ground round them darkens too)
+			s += 0.5
 	return 1.0 - (0.17 if kind == 1 else 0.1) * s
 
 
