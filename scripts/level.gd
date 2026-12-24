@@ -1951,6 +1951,8 @@ var structures: Array = []
 var ground_blocked := {}
 ## Vector2i -> Array of platform / block-top heights over that cell
 var decks := {}
+## things shown on the map while they last: [label, world position, colour]
+var markers: Array = []
 ## Vector2i -> true: under a free-standing house (flat ground, no trees)
 var house_cells := {}
 ## Vector2i -> Array of [a: Vector2, b: Vector2]: house walls (world xz) that

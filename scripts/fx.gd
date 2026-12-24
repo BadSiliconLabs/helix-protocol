@@ -45,6 +45,7 @@ func _ready() -> void:
 		"trail": Color(0.5, 1.0, 0.92),
 		"water": Color(0.62, 0.72, 0.72),
 		"foam": Color(0.85, 0.9, 0.9),
+		"flare": Color(0.9, 0.22, 0.14),
 	}
 	for k in defs:
 		var m := StandardMaterial3D.new()
@@ -56,10 +57,10 @@ func _ready() -> void:
 			m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			m.albedo_texture = TexGen.tex("flash")
-		elif k in ["dust", "smoke", "water", "foam", "debris", "goo", "blood"]:
+		elif k in ["dust", "smoke", "water", "foam", "debris", "goo", "blood", "flare"]:
 			# soft round puffs and droplets, not flat squares
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			m.albedo_texture = _soft_tex(k in ["dust", "smoke", "foam"])
+			m.albedo_texture = _soft_tex(k in ["dust", "smoke", "foam", "flare"])
 			m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		pmats[k] = m
 	for i in MAXP:

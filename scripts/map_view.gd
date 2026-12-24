@@ -95,6 +95,13 @@ func _draw() -> void:
 		var p := r.position + (Vector2(lm[1]) + Vector2(0.5, 0.5)) * cs
 		draw_circle(p, 3.0, Ui.BONE)
 		draw_string(font, p + Vector2(6, -4), str(lm[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Ui.BONE)
+	# live markers (supply drops...)
+	for mk in lv.markers:
+		var p := _to_map(r, mk[1])
+		var col: Color = mk[2]
+		draw_circle(p, 5.0, col)
+		draw_arc(p, 9.0 + 5.0 * fmod(t * 1.5, 1.0), 0, TAU, 24, Color(col, 1.0 - fmod(t * 1.5, 1.0)), 2.0)
+		draw_string(font, p + Vector2(12, 5), str(mk[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, col)
 	# the exit, pulsing
 	var ex := Vector2.ZERO
 	var n := 0

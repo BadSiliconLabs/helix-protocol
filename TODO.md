@@ -29,6 +29,11 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.17)
+- [x] Island supply drops (scripts/supply_drop.gd): parachute, flare smoke, map marker, loot, contest squads (tests/island_test, tests/drop_shots)
+- [x] Enemy distance LOD (1/3 animation rate, no shadows past 35 m)
+- [x] Enemy goto goal (roaming patrols and drop squads walk to their destination)
+
 ## Done (v3.16)
 - [x] Performance: batched structure meshes, bigger chunks on big maps, prop visibility ranges, island terrain tsub 2, auto resolution, phone shadow defaults; perf_probe / perf_break tests
 

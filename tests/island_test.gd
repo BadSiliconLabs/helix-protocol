@@ -110,6 +110,37 @@ func _ready() -> void:
 	G.hud.close_map()
 	await wait(0.2)
 	ok(not G.hud.map_open() and not get_tree().paused, "...and closes")
+	# a supply drop: falls, lands, is on the map, spills loot; others go for it
+	G.ai_off = false
+	var rd: RoamDirector = null
+	for n in G.main.world.get_children():
+		if n is RoamDirector:
+			rd = n
+	ok(rd != null and rd.supply_drop(), "a supply drop is sent")
+	var sd: SupplyDrop = null
+	for n in G.main.world.get_children():
+		if n is SupplyDrop:
+			sd = n
+	ok(sd != null and lv.markers.size() == 1, "...and marked on the map")
+	var errands: Array = []
+	for e in G.enemies:
+		if is_instance_valid(e) and e.has_meta("errand"):
+			errands.append([e, e.global_position.distance_to(sd.target)])
+	var pk0 := get_tree().get_nodes_in_group("pickups").size()
+	for i in 200:
+		await wait(0.1)
+		if sd.landed:
+			break
+	ok(sd.landed and absf(sd.global_position.y - sd.target.y) < 0.05, "it lands (%s)" % sd.global_position)
+	await wait(0.5)
+	ok(get_tree().get_nodes_in_group("pickups").size() >= pk0 + 6, "loot spills out (%d -> %d)" % [pk0, get_tree().get_nodes_in_group("pickups").size()])
+	await wait(8.0)
+	var closer := 0
+	for er in errands:
+		if is_instance_valid(er[0]) and (er[0] as Node3D).global_position.distance_to(sd.target) < float(er[1]) - 4.0:
+			closer += 1
+	ok(errands.size() >= 3 and closer >= errands.size() / 2, "others head for it (%d of %d closer)" % [closer, errands.size()])
+	G.ai_off = true
 	# quiet around the player: the island sends company
 	G.ai_off = true
 	for e in G.enemies.duplicate():

@@ -64,6 +64,9 @@ var threat_visible := false
 ## Node3D -> {"pos": Vector3, "t": seconds}
 var mem := {}
 var disturbance := Vector3.INF
+## somewhere to go when there's nothing better to do (a patrol's
+## destination, a supply drop): walked to over the nav graph
+var goto := Vector3.INF
 var under_fire_t := 0.0
 var squad_order := {}
 var mag := MAG
@@ -706,8 +709,9 @@ func _drv(parent: Node3D, pos: Vector3) -> Node3D:
 
 
 func _process(dt: float) -> void:
-	if skin and (alive or dying_t > 0.0):
+	if skin and (alive or dying_t > 0.0) and (_need_sync or not lod_far):
 		skin.sync()
+		_need_sync = false
 	_flash_tick(dt)
 
 
@@ -819,6 +823,19 @@ func _flow_move() -> Vector3:
 
 
 # ------------------------------------------------------------ navigation ----
+
+## Walk towards goto (cleared on arrival, or if there's no way there).
+func _goto_move() -> Vector3:
+	if flat_dist(goto) < 2.0:
+		goto = Vector3.INF
+		return Vector3.ZERO
+	move_to(goto)
+	if nav_failed:
+		var d := goto - global_position
+		d.y = 0.0
+		return d.normalized()
+	return nav_move()
+
 
 ## Head for p along an A* path over the level grid (repaths as p moves).
 func move_to(p: Vector3) -> void:
@@ -1037,7 +1054,11 @@ func _physics_process(dt: float) -> void:
 			_face(move, dt)
 	else:
 		idle_t -= dt
-		if idle_t <= 0.0:
+		if goto != Vector3.INF:
+			move = _goto_move() * 0.7
+			if move.length() > 0.01:
+				_face(move, dt)
+		elif idle_t <= 0.0:
 			idle_t = randf_range(2.0, 5.0)
 			model.rotation.y += randf_range(-0.8, 0.8)
 		# hearing: humans investigate noises (G.main.noise alerts us directly)
@@ -1072,7 +1093,55 @@ func _physics_process(dt: float) -> void:
 					(o as Prop).take_damage(40.0, c.get_position(), -c.get_normal())
 			else:
 				(o as RigidBody3D).apply_central_impulse(-c.get_normal() * 0.8)
-	_animate(dt)
+	_animate_lod(dt)
+
+
+# ------------------------------------------------------------------ LOD ----
+## Far from the camera (and just walking about) an enemy animates at a third
+## of the rate and casts no shadow; close, or in trouble, it's full detail.
+const LOD_FAR := 35.0
+var lod_far := false
+var _lod_t := randf() * 0.5
+var _anim_acc := 0.0
+var _anim_n := 0
+var _lod_meshes: Array = []
+var _need_sync := true
+
+
+func _animate_lod(dt: float) -> void:
+	_lod_t -= dt
+	if _lod_t <= 0.0:
+		_lod_t = 0.5
+		_update_lod()
+	if not lod_far:
+		_animate(dt)
+		_need_sync = true
+		return
+	_anim_acc += dt
+	_anim_n += 1
+	if _anim_n < 3:
+		return
+	_anim_n = 0
+	_animate(_anim_acc)
+	_anim_acc = 0.0
+	_need_sync = true
+
+
+func _update_lod() -> void:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var far := false
+	if cam and alive and state == "normal" and not (self is Ooze):
+		far = cam.global_position.distance_to(global_position) > LOD_FAR
+	if far == lod_far:
+		return
+	lod_far = far
+	if _lod_meshes.is_empty() and model:
+		for g in model.find_children("*", "GeometryInstance3D", true, false):
+			if (g as GeometryInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				_lod_meshes.append(g)
+	for g in _lod_meshes:
+		if is_instance_valid(g):
+			(g as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if far else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
 # --------------------------------------------------------------- combat ----
@@ -1151,6 +1220,8 @@ func _monster_think(dt: float) -> Vector3:
 		return Vector3.ZERO
 	if t == null or not is_instance_valid(t):
 		fire_t -= dt
+		if goto != Vector3.INF:
+			return _goto_move()
 		return _flow_move() if G.alive_player() and not G.ghost and disturbance == Vector3.INF else Vector3.ZERO
 	var tp := target_pos(t)
 	var d := flat_dist(tp)
@@ -1547,6 +1618,8 @@ func take_damage(dmg: float, hit_pos: Vector3, dir: Vector3) -> void:
 
 func _die(dir: Vector3, dmg: float) -> void:
 	alive = false
+	if lod_far:
+		_update_lod()   # (full detail for the death and the body)
 	collision_layer = 0
 	collision_mask = 0
 	G.kills += 1

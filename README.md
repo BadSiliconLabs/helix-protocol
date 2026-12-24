@@ -85,6 +85,13 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.17: supply drops, cheaper crowds.** On the island a supply crate parachutes in every
+  three or four minutes, 35-75 m from you: red flare smoke you can see across the island, a
+  marker on the map, armour, health, ammo, grenades, a gun and sometimes a gene sample spilled
+  round it, and a soldier squad and a monster pack sent for it from the other side. Enemies
+  farther than 35 m animate at a third of the rate and cast no shadows. Fix: enemies sent
+  somewhere (roaming patrols, drop squads) now actually walk there (a new "go to" goal; before,
+  monsters given a destination stood still).
 - **v3.16: performance.** Structure boxes (containers, crates, platforms, stairs, house walls and
   roofs) are merged into one mesh per texture per group, lit by vertex colour, instead of a mesh
   and a material each; big maps use bigger mesh chunks (8 cells, the island 14); small props vanish
