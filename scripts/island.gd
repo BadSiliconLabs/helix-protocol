@@ -10,7 +10,7 @@ extends RefCounted
 const N := 112
 const C := Vector2(56.0, 57.0)
 const R := 43.0
-const SEA_Y := -0.35
+const SEA_Y := -2.2   # (below every inland hollow: the sea mustn't flood them)
 
 static var _def := {}
 static var _nz: FastNoiseLite
@@ -141,7 +141,8 @@ class _Gen:
 		floors.append([cx - 13, cz - 2, cx + 9, cz + 2, "dirt"])
 		paths.append([cx - 13, cz - 2, cx + 9, cz + 2])
 		structures.append({"t": "block", "r": [cx - 1, cz - 1, cx, cz], "h": 0.9, "tex": "brick", "band": false})
-		for p in [[-6, -1, "barrel"], [5, 1, "crate"], [6, 1, "crate"], [-9, 1, "barrel"], [3, -2, "cardboard"]]:
+		for p in [[-6, -1, "barrel"], [5, 1, "crate"], [6, 1, "crate"], [-9, 1, "barrel"], [3, -2, "cardboard"],
+				[-11, 0, "saw"], [-10, 0, "saw"], [8, -1, "pipe"], [8, 0, "pipe"], [1, 2, "canister"], [-4, -2, "shockcell"]]:
 			extra.append([p[2], Vector2i(cx + int(p[0]), cz + int(p[1]))])
 		unit("warden", cx - 4, cz)
 		unit("warden", cx + 4, cz + 1)
@@ -184,6 +185,9 @@ class _Gen:
 		extra.append(["barrel", Vector2i(x0 + 3, yz)])
 		extra.append(["barrel", Vector2i(x0 + 3, yz + 1)])
 		extra.append(["crate", Vector2i(x0 + 9, yz + 4)])
+		for t in [["canister", 2, yz + 4], ["canister", 3, yz + 4], ["canister", 8, yz + 6], ["shockcell", 6, yz + 4],
+				["shockcell", 11, yz + 3], ["pipe", 1, yz + 5], ["pipe", 9, yz], ["saw", 12, yz + 1]]:
+			extra.append([t[0], Vector2i(x0 + int(t[1]), int(t[2]))])
 		claim(x0 - 1, yz - 1, x0 + 14, yz + 7, 1)
 		# watchtower at the corner
 		var tx := x0 + 16
@@ -215,6 +219,10 @@ class _Gen:
 		unit("shotgun", mx + 1, z0 + 2)
 		unit("health", mx - 1, z0 + 2)
 		extra.append(["barrel", Vector2i(x1 - 1, z0 + 1)])
+		extra.append(["canister", Vector2i(x1 - 2, z0 + 1)])
+		extra.append(["canister", Vector2i(x0 + 4, z1 - 1)])
+		extra.append(["shockcell", Vector2i(mx + 2, z1 - 2)])
+		extra.append(["pipe", Vector2i(mx - 3, z1 - 1)])
 		extra.append(["crate", Vector2i(x1 - 1, z1 - 1)])
 		genes.append(Vector2i(x1 - 2, z0 + 2))
 		claim(x0, z0, x1, z1 + 4, 2)
@@ -241,6 +249,8 @@ class _Gen:
 		unit("warden", hx + 2, z0 + 4)
 		unit("ammo", hx + 5, z0 + 3)
 		stations.append(Vector2i(hx + 1, z0 + 5))
+		extra.append(["shockcell", Vector2i(hx + 4, z0 + 4)])
+		extra.append(["canister", Vector2i(x1 - 7, z1 - 1)])
 		# the evac pad
 		for z in range(z1 - 3, z1 - 1):
 			for x in range(x1 - 5, x1 - 2):
@@ -280,6 +290,8 @@ class _Gen:
 		unit("brute", cx, cz + 1)
 		unit("crawler", cx - 4, cz + 2)
 		unit("grenade", cx - 1, cz)
+		for t in [["pipe", -4, -1], ["pipe", -4, 0], ["pipe", 3, 2], ["saw", 0, -3], ["saw", 4, 3], ["shockcell", -2, 3]]:
+			extra.append([t[0], Vector2i(cx + int(t[1]), cz + int(t[2]))])
 		genes.append(Vector2i(cx + 3, cz - 1))
 		claim(cx - 8, cz - 5, cx + 7, cz + 7, 1)
 
@@ -323,6 +335,11 @@ class _Gen:
 		units.append(["health", sx - 2, sz - 2, 0.0])
 		extra.append(["crate", Vector2i(sx + 3, sz - 1)])
 		extra.append(["crate", Vector2i(sx + 3, sz)])
+		# something for the tether straight away
+		extra.append(["pipe", Vector2i(sx - 2, sz - 1)])
+		extra.append(["pipe", Vector2i(sx - 2, sz)])
+		extra.append(["saw", Vector2i(sx - 3, sz - 1)])
+		extra.append(["canister", Vector2i(sx + 2, sz - 3)])
 		# the big pieces, roughly where they belong (nudged if the coast says no)
 		var spots := [
 			["headland", 46, 25, 20, 8],
@@ -395,6 +412,8 @@ class _Gen:
 			structures.append({"t": "block", "r": [x + 1, z + 4, x + 2, z + 4], "h": 0.7, "tex": "planks"})
 			extra.append(["barrel", Vector2i(x + 5, z)])
 			extra.append(["cardboard", Vector2i(x + 2, z + 2)])
+			extra.append([["pipe", "saw", "canister", "shockcell"][camp % 4], Vector2i(x + 5, z + 4)])
+			extra.append([["saw", "pipe", "pipe", "canister"][camp % 4], Vector2i(x, z + 3)])
 			floors.append([x - 1, z - 1, x + 6, z + 5, "dirt"])
 			unit(["warden", "husk", "warden", "brute"][camp], x + 2, z + 1)
 			unit(["warden", "crawler", "shield", "husk"][camp], x + 3, z + 3)
@@ -469,6 +488,18 @@ class _Gen:
 				used[Vector2i(x, z)] = true
 		# everything else: grass (sand-coloured mud along the shore, see "shore")
 		floors.append([1, 1, N - 2, N - 2, "grass"])
+		# tether toys lying about the woods
+		var toys := 0
+		for tries in 400:
+			if toys >= 16:
+				break
+			var x := rng.randi_range(8, N - 9)
+			var z := rng.randi_range(8, N - 9)
+			if not open_rect(x, z, x, z, 0.82):
+				continue
+			extra.append([["pipe", "saw", "canister", "pipe", "shockcell", "saw"][toys % 6], Vector2i(x, z)])
+			used[Vector2i(x, z)] = true
+			toys += 1
 		var rows: Array = []
 		for row in g:
 
@@ -493,8 +524,8 @@ class _Gen:
 			"structures": structures,
 			"units": units,
 			"lamps": lamps,
-			"terrain": {"rect": [1, 1, N - 2, N - 2], "amp": 6.5, "seed": 57, "freq": 0.022, "island": {"depth": 5.0}},
-			"water": [[1, 1, N - 2, N - 2, SEA_Y, -5.5]],
+			"terrain": {"rect": [1, 1, N - 2, N - 2], "amp": 6.5, "seed": 57, "freq": 0.022, "island": {"depth": 7.0}},
+			"water": [[1, 1, N - 2, N - 2, SEA_Y, -7.5]],
 			"water_sky": Color(0.56, 0.7, 0.8),
 			"woods": [[2, 2, N - 3, N - 3, 0.3]],
 			"rocks": [[2, 2, N - 3, N - 3, 40]],

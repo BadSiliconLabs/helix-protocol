@@ -1421,6 +1421,8 @@ func _launch_body(pr: RigidBody3D, mult := 1.0) -> void:
 		(pr as Prop).launch_saw(fwd, SAW_SPEED * mult, cam.global_transform.basis.y)
 	elif pr is Prop and (pr as Prop).kind == "pipe":
 		(pr as Prop).launch_spear(fwd, SPEAR_SPEED * mult)
+	elif pr is Prop and (pr as Prop).kind == "canister":
+		(pr as Prop).launch_rocket(fwd, 16.0 * mult)
 	else:
 		pr.linear_velocity = Vector3.ZERO
 		pr.apply_central_impulse(fwd * pr.mass * LAUNCH_SPEED * mult * minf(1.0, 60.0 / pr.mass))
@@ -1711,6 +1713,10 @@ func _tether(firing: bool) -> void:
 	if b and b is Prop and (b as Prop).kind == "pipe":
 		(b as Prop).launch_spear(fwd, SPEAR_SPEED * 0.8)
 		(b as Prop).trail_t = 0.7
+		G.sfx.play("tether_punt", null, -2.0, 0.05)
+		return
+	if b and b is Prop and (b as Prop).kind == "canister":
+		(b as Prop).launch_rocket(fwd, 14.0)
 		G.sfx.play("tether_punt", null, -2.0, 0.05)
 		return
 	if b:

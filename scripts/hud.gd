@@ -43,10 +43,11 @@ const SPAWN_ITEMS := [["WARDEN", "warden"], ["HUSK", "husk"], ["BRUTE", "brute"]
 	["SHIELD TROOPER", "shield"], ["MARKSMAN", "marksman"], ["CRATE", "crate"], ["BARREL", "barrel"],
 	["SAWBLADE", "saw"], ["CARDBOARD", "cardboard"], ["CABINET", "cabinet"], ["DESK", "desk"],
 	["CHAIR", "chair"], ["PIPE", "pipe"], ["CINDER BLOCK", "block"], ["PAINT CAN", "can"],
+	["GAS CANISTER", "canister"], ["SHOCK CELL", "shockcell"],
 	["MEDKIT", "health"], ["SUIT CELL", "armor"], ["AMMO", "ammo"], ["GRENADES", "grenade"],
 	["P-9 PISTOL", "pistol"], ["KESTREL SMG", "smg"], ["BREACHER", "shotgun"]]
 const ITEM_ICON := {"warden": "spawn", "husk": "spawn", "brute": "spawn", "crawler": "spawn", "shield": "spawn", "marksman": "spawn", "crate": "inv", "barrel": "nade", "saw": "saw",
-	"cardboard": "cardboard", "cabinet": "inv", "desk": "inv", "chair": "inv", "pipe": "pipe", "block": "block",
+	"cardboard": "cardboard", "cabinet": "inv", "desk": "inv", "chair": "inv", "pipe": "pipe", "block": "block", "canister": "nade", "shockcell": "inv",
 	"can": "can", "health": "health", "armor": "suit", "ammo": "reload", "grenade": "nade",
 	"pistol": "pistol", "smg": "smg", "shotgun": "shotgun"}
 
@@ -618,7 +619,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 3.17", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 3.18", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)

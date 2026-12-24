@@ -85,6 +85,21 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.18: new tether toys, island fixes.** Two new throwables, everywhere (the island, and in
+  every chapter's clutter; the sandbox spawn menu has them too):
+  - **Gas canister** (red, hazard band). Punt it and the valve snaps: it rockets off where you
+    aimed, trailing gas and flame, and explodes on whatever it hits. Shoot one lying about and it
+    spins off on its own and goes up a moment later.
+  - **Shock cell** (blue glowing coils). Throw it hard into a group (or shoot it): lightning
+    jumps from enemy to enemy (up to five), hurting and stunning each where they stand. The coils
+    go dark and it recharges in four seconds: pick it up and throw it again.
+  The island now has pipes and saw blades too (the landing beach, the compound, the village, the
+  ruins, the camps, the mesa, and a scatter through the woods). Fixes: the island's sea was a
+  plane at -0.35 m over the whole map, so inland hollows (the ooze pit) were flooded and their
+  oozes dissolved: the sea is now at -2.2 m, below every hollow. Floors of buildings on a smooth
+  hill (the radio hut) were raised twice, putting its soldier and ammo on the roof.
+  `tests/island_audit` (floating/buried/wet things, the player dropped at 40 spots, enemies that
+  never move) and `tests/special_throwables`.
 - **v3.17: supply drops, cheaper crowds.** On the island a supply crate parachutes in every
   three or four minutes, 35-75 m from you: red flare smoke you can see across the island, a
   marker on the map, armour, health, ammo, grenades, a gun and sometimes a gene sample spilled

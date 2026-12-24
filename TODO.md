@@ -29,6 +29,11 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.18)
+- [x] Gas canister (rocket + explode) and shock cell (chain lightning, stun, recharge) (tests/special_throwables, tests/toy_shots)
+- [x] Pipes, saws, canisters, shock cells on the island; canisters + shock cells in every chapter's clutter
+- [x] Island: sea level below inland hollows; indoor floors on smooth hills not raised twice (tests/island_audit)
+
 ## Done (v3.17)
 - [x] Island supply drops (scripts/supply_drop.gd): parachute, flare smoke, map marker, loot, contest squads (tests/island_test, tests/drop_shots)
 - [x] Enemy distance LOD (1/3 animation rate, no shadows past 35 m)

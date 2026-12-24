@@ -131,6 +131,8 @@ var getup_t := 0.0
 var crawl_left := 0.0
 # a hard hit: stagger back for a moment
 var stagger_t := 0.0
+## electrocuted (seconds left): rooted, convulsing, can't shoot
+var shock_t := 0.0
 var stagger_dir := Vector3.ZERO
 # dying: a short crumple before the ragdoll takes over
 var dying_t := 0.0
@@ -1027,6 +1029,9 @@ func _physics_process(dt: float) -> void:
 		_getup_pose(dt)
 		velocity = Vector3(0, velocity.y - 15.0 * dt, 0)
 		move_and_slide()
+		return
+	if shock_t > 0.0:
+		_shocked(dt)
 		return
 	if stagger_t > 0.0:
 		_stagger(dt)
@@ -2317,6 +2322,32 @@ func _vault_pose(dt: float) -> void:
 
 
 ## Staggered by a hard hit: knocked back a step, arms thrown out.
+## A shock cell's lightning: stunned where they stand for a few seconds.
+func shock(secs: float) -> void:
+	if not alive or state != "normal":
+		return
+	shock_t = maxf(shock_t, secs)
+	burst = 0
+	alert()
+
+
+func _shocked(dt: float) -> void:
+	shock_t -= dt
+	velocity.x *= 0.85
+	velocity.z *= 0.85
+	velocity.y = maxf(velocity.y - 15.0 * dt, -20.0)
+	move_and_slide()
+	# every muscle at once
+	var j := 0.25 if shock_t > 0.3 else 0.08
+	model.rotation.z = randf_range(-0.07, 0.07) * j * 4.0
+	model.rotation.x = lerpf(model.rotation.x, -0.15, dt * 10.0)
+	arm_l.rotation = Vector3(randf_range(0.6, 1.6), randf_range(-0.3, 0.3), randf_range(-1.2, -0.4))
+	arm_r.rotation = Vector3(randf_range(0.6, 1.6), randf_range(-0.3, 0.3), randf_range(0.4, 1.2))
+	if randf() < dt * 8.0:
+		G.fx.sparks(global_position + Vector3(randf_range(-0.3, 0.3), randf_range(0.6, 1.6), randf_range(-0.3, 0.3)), Vector3.UP, 3)
+	_need_sync = true
+
+
 func _stagger(dt: float) -> void:
 	stagger_t -= dt
 	var k := clampf(stagger_t / 0.45, 0.0, 1.0)

@@ -276,8 +276,11 @@ func terrain_h(wx: float, wz: float) -> float:
 	var b := base_at(cx, cz)
 	if _th.is_empty():
 		return b
-	# (smooth hills carry their height in the lattice, not per cell)
-	if is_smooth(cx, cz) and is_terrain(cx, cz):
+	# (smooth hills carry their height in the lattice, not per cell; a
+	# building's floor is its own level, hill or no hill)
+	if not is_terrain(cx, cz):
+		return _lat(_th, wx, wz) + b
+	if is_smooth(cx, cz):
 		b = 0.0
 	return _noise_h(wx, wz) + b
 

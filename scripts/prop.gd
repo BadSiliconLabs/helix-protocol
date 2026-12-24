@@ -30,6 +30,12 @@ const KINDS := {
 		"tex": "metal", "tint": Color(0.75, 0.78, 0.82), "mat": "metal"},
 	"cabinet": {"shape": "box", "size": Vector3(0.5, 1.3, 0.6), "mass": 55.0, "hp": -1.0,
 		"tex": "cabinet", "tint": Color(1, 1, 1), "mat": "metal"},
+	# punted (or shot) its valve snaps: it flies like a rocket and goes off
+	"canister": {"shape": "cyl", "r": 0.16, "h": 0.78, "mass": 8.0, "hp": -1.0,
+		"tex": "barrel", "tint": Color(0.95, 0.3, 0.22), "mat": "metal", "rocket": true},
+	# thrown hard (or shot) it discharges: lightning jumps enemy to enemy
+	"shockcell": {"shape": "box", "size": Vector3(0.34, 0.5, 0.34), "mass": 10.0, "hp": -1.0,
+		"tex": "metal", "tint": Color(0.42, 0.46, 0.55), "mat": "metal", "shock": true},
 	"saw": {"shape": "saw", "r": 0.36, "h": 0.05, "mass": 6.0, "hp": -1.0,
 		"tex": "grain", "tint": Color(1.35, 1.35, 1.4), "mat": "metal", "saw": true},
 	"desk": {"shape": "parts", "parts": [
@@ -96,6 +102,15 @@ var held := false
 var radius := 0.5
 # sawblade state
 var is_saw := false
+## gas canister: burning (seconds left), the way it's going, wild (shot, not aimed)
+var rocket_t := 0.0
+var rocket_dir := Vector3.ZERO
+var rocket_wild := false
+var rocket_age := 0.0
+## shock cell: recharging (seconds left), coil glow
+const SHOCK_COL := Color(0.45, 0.8, 1.0)
+var shock_cd := 0.0
+var coil_mat: StandardMaterial3D
 var saw_fly_t := 0.0
 var saw_hits := {}
 var embedded := false
@@ -258,6 +273,42 @@ func setup(k: String, pos: Vector3) -> void:
 			term.material_override = TexGen.lit_mat("gunmetal", Color(0.8, 0.6, 0.3))
 			term.position = Vector3(tx, 0.34, 0)
 			add_child(term)
+	if k == "canister":
+		# a valve on top, a hazard band round the middle
+		var vm := TexGen.lit_mat("gunmetal", Color(0.55, 0.55, 0.58))
+		var neck := MeshInstance3D.new()
+		neck.mesh = TexGen.cylinder(0.05, 0.08, 8)
+		neck.material_override = vm
+		neck.position.y = 0.43
+		add_child(neck)
+		var wheel := MeshInstance3D.new()
+		wheel.mesh = TexGen.cylinder(0.09, 0.025, 10)
+		wheel.material_override = vm
+		wheel.position.y = 0.48
+		add_child(wheel)
+		var band := MeshInstance3D.new()
+		band.mesh = TexGen.cylinder(0.165, 0.09, 12)
+		band.material_override = TexGen.lit_mat("hazard", Color.WHITE)
+		band.position.y = 0.12
+		add_child(band)
+		lit_mats.append(vm)
+	if k == "shockcell":
+		# glowing coils (they go dark while it recharges) and two terminals
+		coil_mat = StandardMaterial3D.new()
+		coil_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		coil_mat.albedo_color = SHOCK_COL
+		for gy in [-0.14, -0.04, 0.06, 0.16]:
+			var ring := MeshInstance3D.new()
+			ring.mesh = TexGen.bevel_box(Vector3(0.36, 0.035, 0.36), 0.005, 4.0)
+			ring.material_override = coil_mat
+			ring.position.y = gy
+			add_child(ring)
+		for tx in [-0.08, 0.08]:
+			var term := MeshInstance3D.new()
+			term.mesh = TexGen.cylinder(0.035, 0.09, 8)
+			term.material_override = TexGen.lit_mat("gunmetal", Color(0.85, 0.65, 0.3))
+			term.position = Vector3(tx, 0.29, 0)
+			add_child(term)
 	if k == "cabinet" and not modeled:
 		# drawer handles
 		var hm := TexGen.lit_mat("gunmetal", Color(0.75, 0.76, 0.78))
@@ -364,6 +415,10 @@ func _end_flight() -> void:
 
 func _physics_process(dt: float) -> void:
 	snd_cd -= dt
+	if rocket_t > 0.0:
+		_rocket_tick(dt)
+	if shock_cd > 0.0:
+		_shock_recharge(dt)
 	if kind == "pipe":
 		_spear_update(dt)
 	elif kind == "charge":
@@ -435,6 +490,16 @@ func _saw_cut(dt: float) -> void:
 func _on_body_entered(body: Node) -> void:
 	if dead:
 		return
+	# a burning canister goes off on whatever it hits
+	if rocket_t > 0.0 and rocket_age > 0.12 and (last_speed > 4.0 or body is Enemy):
+		if body is Enemy:
+			# (a direct hit: the canister itself, then the blast)
+			(body as Enemy).take_damage(70.0, global_position, linear_velocity.normalized())
+		_rocket_boom()
+		return
+	# a shock cell thrown hard discharges where it lands
+	if kind == "shockcell" and not held and shock_cd <= 0.0 and (last_speed > 6.5 or (body is Enemy and last_speed > 4.0)):
+		discharge(global_position)
 	# a flying blade bites into walls and sticks there
 	# (only when flying roughly level: a blade hitting the floor skids instead)
 	# (edge-first: walls, and floors too when thrown downward)
@@ -553,6 +618,15 @@ func take_damage(dmg: float, pos: Vector3, dir: Vector3) -> void:
 			_burst(dir)
 		else:
 			_puncture(pos, dir)
+		return
+	if kind == "canister" and rocket_t <= 0.0:
+		# shot: the valve goes, and off it spins on its own
+		ignite(global_transform.basis.y * (1.0 if randf() < 0.5 else -1.0), true)
+		if dmg >= 60.0:
+			_rocket_boom()
+		return
+	if kind == "shockcell" and shock_cd <= 0.0 and dmg >= 8.0:
+		discharge(global_position)
 		return
 	if hp < 0.0:
 		return
@@ -905,3 +979,149 @@ func _kill_juice(secs := 0.06) -> void:
 	if G.alive_player():
 		G.player.shake = minf(1.0, G.player.shake + 0.25)
 		G.vibrate(45)
+
+
+# -------------------------------------------------------- gas canister ----
+
+## Punted by the tether: the valve snaps and it rockets off that way.
+func launch_rocket(dir: Vector3, speed: float) -> void:
+	held = false
+	linear_velocity = dir * speed
+	ignite(dir, false)
+
+
+func ignite(dir: Vector3, wild: bool) -> void:
+	if rocket_t > 0.0 or dead:
+		return
+	rocket_dir = dir.normalized()
+	rocket_wild = wild
+	rocket_t = 1.4 if wild else 2.2
+	rocket_age = 0.0
+	gravity_scale = 0.6 if wild else 0.12
+	sleeping = false
+	trail_t = rocket_t
+	hostile_t = rocket_t
+	G.sfx.play("whoosh", global_position, 2.0, 0.1)
+	G.fx.sparks(global_position + global_transform.basis.y * 0.42, global_transform.basis.y, 10)
+
+
+func _rocket_tick(dt: float) -> void:
+	rocket_t -= dt
+	rocket_age += dt
+	if rocket_wild:
+		# no one's aiming it: it wanders and tumbles
+		rocket_dir = (rocket_dir + Vector3(randf_range(-1, 1), randf_range(-0.3, 0.6), randf_range(-1, 1)) * dt * 5.0).normalized()
+		apply_central_force(rocket_dir * mass * 30.0)
+		angular_velocity = angular_velocity.lerp(Vector3(randf_range(-12, 12), randf_range(-12, 12), randf_range(-12, 12)), dt * 2.0)
+	else:
+		# it holds its line and picks up speed; nose first
+		linear_velocity = linear_velocity.lerp(rocket_dir * 30.0, dt * 2.5)
+		var b := Basis.looking_at(rocket_dir, Vector3.UP if absf(rocket_dir.y) < 0.95 else Vector3.RIGHT) * Basis(Vector3.RIGHT, -PI * 0.5)
+		global_transform.basis = global_transform.basis.slerp(b.orthonormalized(), minf(1.0, dt * 10.0)).orthonormalized()
+		angular_velocity = rocket_dir * 10.0
+	# gas and flame out of the back
+	var back := global_position - linear_velocity.normalized() * 0.45
+	G.fx.spawn("smoke", back, -linear_velocity * 0.15 + Vector3(randf_range(-0.5, 0.5), 0.4, randf_range(-0.5, 0.5)), randf_range(0.5, 0.9), randf_range(0.18, 0.3), -0.2, 3.0)
+	if randf() < 0.6:
+		G.fx.spawn("fire", back, -linear_velocity * 0.1, 0.12, 0.22)
+	if snd_cd <= 0.0:
+		snd_cd = 0.22
+		G.sfx.play("whoosh", global_position, -6.0, 0.15)
+	if rocket_t <= 0.0:
+		_rocket_boom()
+
+
+func _rocket_boom() -> void:
+	if dead:
+		return
+	dead = true
+	rocket_t = 0.0
+	G.main.explode(global_position, 4.2, 110.0)
+	queue_free()
+
+
+# ---------------------------------------------------------- shock cell ----
+
+## Lightning from here to the nearest enemy, from it to the next, and so
+## on (up to five): each takes a jolt and is stunned. Then it recharges.
+func discharge(at: Vector3) -> void:
+	if shock_cd > 0.0 or dead:
+		return
+	shock_cd = 4.0
+	if coil_mat:
+		coil_mat.albedo_color = SHOCK_COL * 0.15
+	var hit: Array = []
+	var from := at + Vector3(0, 0.3, 0)
+	for hop in 5:
+		var best: Enemy = null
+		var bd := 7.0 if hop == 0 else 6.0
+		for e in G.enemies:
+			if not is_instance_valid(e) or not e.alive or hit.has(e):
+				continue
+			var d: float = (e.global_position + Vector3(0, 1.0, 0)).distance_to(from)
+			if d < bd:
+				bd = d
+				best = e
+		if best == null:
+			break
+		var to := best.global_position + Vector3(0, 1.1, 0)
+		Prop.bolt(from, to)
+		best.take_damage(30.0, to, (to - from).normalized())
+		if best.alive and best.has_method("shock"):
+			best.shock(2.6)
+		G.fx.sparks(to, Vector3.UP, 10)
+		hit.append(best)
+		from = to
+	if hit.is_empty():
+		# nothing to jump to: it crackles at the ground round it
+		for i in 4:
+			var a := randf() * TAU
+			Prop.bolt(at + Vector3(0, 0.3, 0), at + Vector3(cos(a) * 1.8, -0.1, sin(a) * 1.8))
+	G.sfx.play("lance", at, 4.0, 0.1)
+	G.sfx.play("eshot", at, 0.0, 0.2)
+	G.fx.light(at + Vector3(0, 0.5, 0), SHOCK_COL, 6.0, 9.0, 0.25)
+	G.fx.sparks(at, Vector3.UP, 14)
+	if G.main:
+		G.main.noise(at, 16.0)
+
+
+func _shock_recharge(dt: float) -> void:
+	shock_cd -= dt
+	if coil_mat:
+		var k := 1.0 - clampf(shock_cd / 4.0, 0.0, 1.0)
+		coil_mat.albedo_color = SHOCK_COL * (0.15 + 0.6 * k + (0.25 if fmod(shock_cd, 0.5) < 0.1 else 0.0))
+	if shock_cd <= 0.0:
+		shock_cd = 0.0
+		if coil_mat:
+			coil_mat.albedo_color = SHOCK_COL
+		G.sfx.play("click", global_position, -6.0, 0.1)
+
+
+## A jagged lightning bolt from a to b, gone in a blink.
+static func bolt(a: Vector3, b: Vector3) -> void:
+	if G.main == null or G.main.world == null:
+		return
+	var root := Node3D.new()
+	G.main.world.add_child(root)
+	var gm := StandardMaterial3D.new()
+	gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gm.albedo_color = Color(0.75, 0.92, 1.0)
+	var n := 8
+	var prev := a
+	var side := (b - a).cross(Vector3.UP).normalized()
+	if side.length() < 0.1:
+		side = Vector3.RIGHT
+	var up := side.cross(b - a).normalized()
+	for i in range(1, n + 1):
+		var k := float(i) / n
+		var p := a.lerp(b, k)
+		if i < n:
+			p += (side * randf_range(-1, 1) + up * randf_range(-1, 1)) * 0.28 * sin(k * PI)
+		var seg := MeshInstance3D.new()
+		seg.mesh = TexGen.box(Vector3(0.085, 0.085, prev.distance_to(p)))
+		seg.material_override = gm
+		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(seg)
+		seg.look_at_from_position((prev + p) * 0.5, p, Vector3.UP if absf((p - prev).normalized().y) < 0.95 else Vector3.RIGHT)
+		prev = p
+	root.get_tree().create_timer(0.18).timeout.connect(root.queue_free)
