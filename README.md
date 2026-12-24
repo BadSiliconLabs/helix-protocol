@@ -85,6 +85,16 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.16: performance.** Structure boxes (containers, crates, platforms, stairs, house walls and
+  roofs) are merged into one mesh per texture per group, lit by vertex colour, instead of a mesh
+  and a material each; big maps use bigger mesh chunks (8 cells, the island 14); small props vanish
+  past 35 m (big ones past 70 m). The island's draw calls drop from ~2700 to ~950 and its terrain
+  is half as dense. **Auto resolution** (on by default, in Options): when frames run slow the 3D
+  render scale drops (to 50%) and creeps back up to your RENDER SCALE when there's headroom. On
+  phones, lamps don't cast shadows in DYNAMIC lighting (the sun still does) and distant trees
+  don't cast sun shadows. Still slow? Set LIGHTING to CLASSIC and turn FLUID OOZE off.
+  `tests/perf_probe` (fps, draw calls, triangles per level) and `tests/perf_break` (what's drawn,
+  by owner) measure it.
 - **v3.15: real houses.** The island's village and hunters' cabins are free-standing houses
   turned at their own angles: a wooden floor, walls with a door and open windows (you can shoot
   through them), a pitched roof with gables, a warm lamp inside, furniture, and someone or

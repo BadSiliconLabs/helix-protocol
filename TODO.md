@@ -29,6 +29,9 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.16)
+- [x] Performance: batched structure meshes, bigger chunks on big maps, prop visibility ranges, island terrain tsub 2, auto resolution, phone shadow defaults; perf_probe / perf_break tests
+
 ## Done (v3.15)
 - [x] Free-standing turned houses ("house" structures): walls, door, windows, gabled roof, lamp; nav round walls + door links; island village and cabins use them
 

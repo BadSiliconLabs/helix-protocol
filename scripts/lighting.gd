@@ -55,6 +55,9 @@ func setup(lvl: Level) -> void:
 	level = lvl
 	mode = quality()
 	shadow_budget = {"classic": 0, "dynamic": 1, "high": 3}.get(mode, 1)
+	if OS.has_feature("mobile") and mode == "dynamic":
+		# (each shadowed lamp re-renders the room around it every frame)
+		shadow_budget = 0
 	_configure_viewport()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7

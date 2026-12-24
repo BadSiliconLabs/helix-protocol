@@ -652,7 +652,38 @@ func _unhandled_input(e: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+## Automatic resolution: when frames run slow the 3D render scale drops (to
+## 50%), and creeps back up to the chosen scale when there's headroom.
+var _ft := 0.0
+var _ft_n := 0
+var _res_t := 0.0
+
+
+func _auto_res(dt: float) -> void:
+	if not G.settings.get("autores", true) or state != "play" or get_tree().paused:
+		return
+	_ft += dt
+	_ft_n += 1
+	_res_t += dt
+	if _res_t < 1.5:
+		return
+	var avg := _ft / maxf(_ft_n, 1)
+	_ft = 0.0
+	_ft_n = 0
+	_res_t = 0.0
+	var vp := get_viewport()
+	var top := float(G.settings.res)
+	var cur := vp.scaling_3d_scale
+	if avg > 1.0 / 45.0:
+		cur = maxf(0.5, cur - (0.1 if avg > 1.0 / 30.0 else 0.05))
+	elif avg < 1.0 / 57.0:
+		cur = minf(top, cur + 0.05)
+	if absf(cur - vp.scaling_3d_scale) > 0.001:
+		vp.scaling_3d_scale = cur
+
+
 func _process(dt: float) -> void:
+	_auto_res(dt)
 	var cam := get_viewport().get_camera_3d()
 	if sky and cam:
 		sky.global_position = cam.global_position
@@ -775,7 +806,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.15", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.16", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()
@@ -950,6 +981,7 @@ func _build_options() -> void:
 	_toggle("VIBRATION", "vibe")
 	_toggle("SHOW FPS", "fps")
 	_toggle("FLUID OOZE (SDF)", "ooze_sdf")
+	_toggle("AUTO RESOLUTION", "autores")
 	# lighting quality: cycles classic -> dynamic -> high
 	var lname := {"classic": "CLASSIC (BAKED)", "dynamic": "DYNAMIC", "high": "DYNAMIC HIGH"}
 	var lb := Ui.make_button("LIGHTING: " + str(lname.get(G.settings.light, "DYNAMIC")), Ui.AMBER, Ui.XS, 400)

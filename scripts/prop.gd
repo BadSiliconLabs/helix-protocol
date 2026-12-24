@@ -274,6 +274,9 @@ func setup(k: String, pos: Vector3) -> void:
 		# some blades lean against things / stand on edge
 		rotation.x = randf_range(-0.5, 0.5)
 	for c in get_children():
+		# (small things vanish at a distance)
+		if c is MeshInstance3D:
+			(c as MeshInstance3D).visibility_range_end = 35.0 if radius < 0.3 else 70.0
 		# small things and trims don't cast shadows (each caster costs a draw per shadow)
 		if c is MeshInstance3D and (radius < 0.3 or c.material_override != mat):
 			(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -286,7 +289,7 @@ func setup(k: String, pos: Vector3) -> void:
 				c.queue_free()
 		var mm := MeshInstance3D.new()
 		mm.mesh = PropModels.build(k)
-		mm.visibility_range_end = 80.0
+		mm.visibility_range_end = 35.0 if radius < 0.3 else 70.0
 		mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if radius >= 0.3 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mm)
 		for m2 in Mk.apply(mm, false):

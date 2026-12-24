@@ -483,6 +483,8 @@ class _Gen:
 			"sandbox": false,
 			"open_world": true,
 			"roofs": true,
+			"chunk": 14,
+			"tsub": 2,
 			"h_out": 4.2,
 			"map": rows,
 			"heights": heights,

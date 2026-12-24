@@ -140,8 +140,10 @@ func _build_base() -> void:
 ## Rolling outdoor ground (level "terrain": {rect: [x0, z0, x1, z1], amp,
 ## seed, flat: [[x, z], ...]}): a smooth noise heightfield, flat at the
 ## rect's edges, at doors and under structures. Sampled on a lattice of
-## TSUB points per cell; heights are bilinear in between.
+## _tsub points per cell; heights are bilinear in between.
 const TSUB := 3
+## terrain lattice points per cell (def "tsub": fewer on big maps)
+var _tsub := TSUB
 var _th := PackedFloat32Array()
 var _tr := Rect2i()
 
@@ -195,28 +197,28 @@ func _build_terrain() -> void:
 						break
 	for f in td.get("flat", []):
 		flats.append(Vector2(float(f[0]) + 0.5, float(f[1]) + 0.5))
-	var nx := _tr.size.x * TSUB + 1
-	var nzc := _tr.size.y * TSUB + 1
+	var nx := _tr.size.x * _tsub + 1
+	var nzc := _tr.size.y * _tsub + 1
 	_th.resize(nx * nzc)
 	# flattening round each flat spot (each touches only the lattice near it)
 	var fk := PackedFloat32Array()
 	fk.resize(nx * nzc)
 	fk.fill(1.0)
 	for f in flats:
-		var i0 := maxi(0, int(floorf((f.x - 3.2 - _tr.position.x) * TSUB)))
-		var i1 := mini(nx - 1, int(ceilf((f.x + 3.2 - _tr.position.x) * TSUB)))
-		var j0 := maxi(0, int(floorf((f.y - 3.2 - _tr.position.y) * TSUB)))
-		var j1 := mini(nzc - 1, int(ceilf((f.y + 3.2 - _tr.position.y) * TSUB)))
+		var i0 := maxi(0, int(floorf((f.x - 3.2 - _tr.position.x) * _tsub)))
+		var i1 := mini(nx - 1, int(ceilf((f.x + 3.2 - _tr.position.x) * _tsub)))
+		var j0 := maxi(0, int(floorf((f.y - 3.2 - _tr.position.y) * _tsub)))
+		var j1 := mini(nzc - 1, int(ceilf((f.y + 3.2 - _tr.position.y) * _tsub)))
 		for j in range(j0, j1 + 1):
 			for i in range(i0, i1 + 1):
-				var fd := Vector2(_tr.position.x + float(i) / TSUB, _tr.position.y + float(j) / TSUB).distance_to(f)
+				var fd := Vector2(_tr.position.x + float(i) / _tsub, _tr.position.y + float(j) / _tsub).distance_to(f)
 				if fd < 3.2:
 					fk[j * nx + i] *= smoothstep(0.9, 3.2, fd)
 	var isl: Dictionary = td.get("island", {})
 	for j in nzc:
 		for i in nx:
-			var cx := _tr.position.x + float(i) / TSUB
-			var cz := _tr.position.y + float(j) / TSUB
+			var cx := _tr.position.x + float(i) / _tsub
+			var cz := _tr.position.y + float(j) / _tsub
 			var bd := minf(minf(cx - _tr.position.x, _tr.end.x - cx), minf(cz - _tr.position.y, _tr.end.y - cz))
 			var k := smoothstep(0.6, 3.5, bd) * fk[j * nx + i]
 			var n := nz.get_noise_2d(cx * CELL, cz * CELL) * 0.5 + 0.5
@@ -247,8 +249,8 @@ func _build_terrain() -> void:
 		_tb.fill(0.0)
 		for j in nzc:
 			for i in nx:
-				var cx := _tr.position.x + float(i) / TSUB
-				var cz := _tr.position.y + float(j) / TSUB
+				var cx := _tr.position.x + float(i) / _tsub
+				var cz := _tr.position.y + float(j) / _tsub
 				var up := 0.0
 				var dn := 0.0
 				for sr in _smooth_rects:
@@ -284,10 +286,10 @@ func terrain_h(wx: float, wz: float) -> float:
 func _lat(arr: PackedFloat32Array, wx: float, wz: float) -> float:
 	if arr.is_empty():
 		return 0.0
-	var fx := (wx / CELL - _tr.position.x) * TSUB
-	var fz := (wz / CELL - _tr.position.y) * TSUB
-	var nx := _tr.size.x * TSUB + 1
-	var nzc := _tr.size.y * TSUB + 1
+	var fx := (wx / CELL - _tr.position.x) * _tsub
+	var fz := (wz / CELL - _tr.position.y) * _tsub
+	var nx := _tr.size.x * _tsub + 1
+	var nzc := _tr.size.y * _tsub + 1
 	if fx < 0.0 or fz < 0.0 or fx > nx - 1 or fz > nzc - 1:
 		return 0.0
 	var i := mini(int(fx), nx - 2)
@@ -312,7 +314,7 @@ func _noise_h(wx: float, wz: float) -> float:
 
 
 func _tnormal(wx: float, wz: float) -> Vector3:
-	var e := CELL / TSUB
+	var e := CELL / _tsub
 	var hx := _noise_h(wx + e, wz) - _noise_h(wx - e, wz)
 	var hz := _noise_h(wx, wz + e) - _noise_h(wx, wz - e)
 	return Vector3(-hx, 2.0 * e, -hz).normalized()
@@ -385,7 +387,7 @@ func _build_woods() -> void:
 		for z in range(int(wd[1]), int(wd[3]) + 1):
 			for x in range(int(wd[0]), int(wd[2]) + 1):
 				var c := Vector2i(x, z)
-				var key := "|%d|%d|%d" % [x / CHUNK, z / CHUNK, layer_of_cell(x, z)]
+				var key := "|%d|%d|%d" % [x / _chunk, z / _chunk, layer_of_cell(x, z)]
 				var tree := rng.randf() <= float(wd[4]) and _tree_ok(c)
 				if not tree:
 					_undergrowth(fb, rng, c, key, float(wd[4]), body)
@@ -433,7 +435,7 @@ func _build_woods() -> void:
 			mi.visibility_range_end = 52.0
 		elif far:
 			mi.visibility_range_begin = 52.0
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if m in ["grass", "fern"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if m in ["grass", "fern"] or (OS.has_feature("mobile") and not near_set) else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		add_child(mi)
 	for rd in def.get("rocks", []):
 		for i in int(rd[4]):
@@ -444,7 +446,7 @@ func _build_woods() -> void:
 			var sc := Vector3(rng.randf_range(0.8, 1.8), rng.randf_range(0.5, 1.2), rng.randf_range(0.8, 1.8))
 			var tf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(sc), p + Vector3(0, sc.y * 0.35, 0))
 			var blob: ArrayMesh = _blobs[rng.randi() % _blobs.size()]
-			_add_item(groups, "rock|%d|%d|%d" % [c.x / CHUNK, c.y / CHUNK, layer_of_cell(c.x, c.y)], [blob, tf, light_at(p + Vector3(0, 1, 0), Vector3.ZERO, -1), true])
+			_add_item(groups, "rock|%d|%d|%d" % [c.x / _chunk, c.y / _chunk, layer_of_cell(c.x, c.y)], [blob, tf, light_at(p + Vector3(0, 1, 0), Vector3.ZERO, -1), true])
 			var rcs := CollisionShape3D.new()
 			rcs.shape = blob.create_convex_shape(true, true)
 			rcs.transform = tf
@@ -590,21 +592,21 @@ func _add_item(groups: Dictionary, key: String, item: Array) -> void:
 	groups[key].append(item)
 
 
-## One terrain cell as TSUB x TSUB smooth-shaded quads (render + collision).
+## One terrain cell as _tsub x _tsub smooth-shaded quads (render + collision).
 var _tfaces := PackedVector3Array()
 
 
 func _terrain_cell(x: int, z: int, key: String) -> void:
-	var st := _st("%s|%d|%d|%d" % [key, x / CHUNK, z / CHUNK, layer_of_cell(x, z)])
-	var e := CELL / TSUB
+	var st := _st("%s|%d|%d|%d" % [key, x / _chunk, z / _chunk, layer_of_cell(x, z)])
+	var e := CELL / _tsub
 	# (this cell's own floor level, also on its far edges)
 	var fb := 0.0 if is_smooth(x, z) else base_at(x, z)
 	# the cell's lattice: each point lit once, shared by the triangles round it
 	var pts: Array[Vector3] = []
 	var nrm: Array[Vector3] = []
 	var cols: Array[Color] = []
-	for j in TSUB + 1:
-		for i in TSUB + 1:
+	for j in _tsub + 1:
+		for i in _tsub + 1:
 			var wx := x * CELL + i * e
 			var wz := z * CELL + j * e
 			var p := Vector3(wx, _noise_h(wx, wz) + fb, wz)
@@ -612,10 +614,10 @@ func _terrain_cell(x: int, z: int, key: String) -> void:
 			pts.append(p)
 			nrm.append(n)
 			cols.append(light_at(p, n, 1) * _ao(p, 1))
-	for j in TSUB:
-		for i in TSUB:
-			var a := j * (TSUB + 1) + i
-			for idx in [a, a + 1, a + TSUB + 2, a, a + TSUB + 2, a + TSUB + 1]:
+	for j in _tsub:
+		for i in _tsub:
+			var a := j * (_tsub + 1) + i
+			for idx in [a, a + 1, a + _tsub + 2, a, a + _tsub + 2, a + _tsub + 1]:
 				var p: Vector3 = pts[idx]
 				st.set_color(cols[idx])
 				st.set_normal(nrm[idx])
@@ -634,11 +636,17 @@ func world_to_cell(p: Vector3) -> Vector2i:
 static var profile := false
 
 
+## mesh chunk size in cells (bigger on big maps: fewer, larger draws)
+var _chunk := CHUNK
+
+
 func build(d: Dictionary = Levels.DEFS["ch1"]) -> void:
 	def = d
 	dynamic = G.settings.get("light", "dynamic") != "classic"
 	var _t3 := Time.get_ticks_msec()
 	_parse()
+	_chunk = int(def.get("chunk", 8 if w * h > 4000 else CHUNK))
+	_tsub = int(def.get("tsub", TSUB))
 	if profile: print("_parse() %d ms" % (Time.get_ticks_msec() - _t3))
 	var _t6 := Time.get_ticks_msec()
 	_build_heights()
@@ -1112,7 +1120,7 @@ func _build_pipes(runs: Array) -> void:
 ## A single triangle on the level mesh (lit like _quad), facing n.
 func _tri(key: String, a: Vector3, b: Vector3, c: Vector3, n: Vector3, kind: int) -> void:
 	var cc := world_to_cell((a + b + c) / 3.0 + n * 0.2)
-	var st := _st("%s|%d|%d|%d" % [key, cc.x / CHUNK, cc.y / CHUNK, layer_of_cell(cc.x, cc.y)])
+	var st := _st("%s|%d|%d|%d" % [key, cc.x / _chunk, cc.y / _chunk, layer_of_cell(cc.x, cc.y)])
 	var pts := [a, b, c]
 	if (b - a).cross(c - a).dot(n) > 0.0:
 		pts = [a, c, b]
@@ -1125,7 +1133,7 @@ func _tri(key: String, a: Vector3, b: Vector3, c: Vector3, n: Vector3, kind: int
 
 func _quad(key: String, o: Vector3, ua: Vector3, va: Vector3, n: Vector3, nu: int, nv: int, uv0: Vector2, uvd: Vector2, kind: int) -> void:
 	var cc := world_to_cell(o + ua * 0.5 + va * 0.5 + n * 0.2)
-	var st := _st("%s|%d|%d|%d" % [key, cc.x / CHUNK, cc.y / CHUNK, layer_of_cell(cc.x, cc.y)])
+	var st := _st("%s|%d|%d|%d" % [key, cc.x / _chunk, cc.y / _chunk, layer_of_cell(cc.x, cc.y)])
 	var pts := []
 	var cols := []
 	var uvs := []
@@ -2293,6 +2301,7 @@ func _build_structures() -> void:
 					var side := Vector3(sgn * (wid * 0.5 - 0.05), 0.55, 0) if along_z else Vector3(0, 0.55, sgn * (wid * 0.5 - 0.05))
 					var rsz := Vector3(0.06, 0.06, length) if along_z else Vector3(length, 0.06, 0.06)
 					_struct_box(null, centre + bas * side, rsz, "gunmetal", amb, lay, false, bas)
+	_flush_batches()
 	_sparent = null
 
 
@@ -2348,13 +2357,7 @@ func _build_house(body: StaticBody3D, st: Dictionary, ctr: Vector3, size: Vector
 		_struct_box(body, ctr + r0 * c, Vector3(lng + 0.8, 0.14, slab_l), rt, amb * 0.9, lay, true, r0 * Basis(Vector3.RIGHT, sg * pitch))
 	_struct_box(null, ctr + r0 * Vector3(0, y0 + hh + rise + 0.12, 0), Vector3(lng + 0.85, 0.16, 0.2), "gunmetal", amb, lay, false, r0)
 	for sg in [-1.0, 1.0]:
-		var gm := _gable_mesh(sht - th * 2.0, rise, th)
-		var mi := MeshInstance3D.new()
-		mi.mesh = gm
-		mi.material_override = TexGen.lit_mat(wt, Color.WHITE, amb)
-		mi.transform = Transform3D(r0, ctr + r0 * Vector3(sg * (lng * 0.5 - th * 0.5), y0 + hh, 0))
-		mi.layers = lay
-		body.add_child(mi)
+		_batch_add(_gable_mesh(sht - th * 2.0, rise, th), Transform3D(r0, ctr + r0 * Vector3(sg * (lng * 0.5 - th * 0.5), y0 + hh, 0)), wt, amb * 1.15, lay)
 	# a lamp inside (warm, no shadows, gone at a distance)
 	var ol := OmniLight3D.new()
 	ol.position = ctr + Vector3(0, y0 + hh - 0.35, 0)
@@ -2461,13 +2464,33 @@ func _gable_mesh(wid: float, rise: float, th: float) -> Mesh:
 	return st.commit()
 
 
+## Structure meshes are batched: one merged mesh per (parent, texture,
+## layer), lit by vertex colour like the level walls, instead of a mesh and a
+## material per box (thousands of draw calls).
+var _sbatch := {}
+
+
+func _batch_add(mesh: Mesh, xf: Transform3D, tex: String, amb: Color, lay: int) -> void:
+	var par: Node3D = _sparent if _sparent else self
+	var key := "%d|%s|%d" % [par.get_instance_id(), tex, lay]
+	if not _sbatch.has(key):
+		_sbatch[key] = [par, tex, lay, []]
+	_sbatch[key][3].append([mesh, xf, amb, false])
+
+
+func _flush_batches() -> void:
+	for key in _sbatch:
+		var b: Array = _sbatch[key]
+		var mi := MeshInstance3D.new()
+		mi.mesh = TexGen.merge(b[3])
+		mi.material_override = TexGen.mat(b[1])
+		mi.layers = b[2]
+		(b[0] as Node3D).add_child(mi)
+	_sbatch.clear()
+
+
 func _struct_box(body, pos: Vector3, size: Vector3, tex: String, amb: Color, lay: int, solid: bool, bas := Basis()) -> void:
-	var mi := MeshInstance3D.new()
-	mi.mesh = TexGen.bevel_box(size, minf(0.03, minf(size.x, minf(size.y, size.z)) * 0.2), 0.4)
-	mi.material_override = TexGen.lit_mat(tex, Color.WHITE, amb)
-	mi.transform = Transform3D(bas, pos)
-	mi.layers = lay
-	(_sparent if _sparent else self).add_child(mi)
+	_batch_add(TexGen.bevel_box(size, minf(0.03, minf(size.x, minf(size.y, size.z)) * 0.2), 0.4), Transform3D(bas, pos), tex, amb * 1.15, lay)
 	if solid and body:
 		var cs := CollisionShape3D.new()
 		var bs := BoxShape3D.new()
