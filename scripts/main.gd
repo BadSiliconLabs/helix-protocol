@@ -46,6 +46,7 @@ func _ready() -> void:
 	_build_pause()
 	_build_options()
 	get_viewport().scaling_3d_scale = float(G.settings.res)
+	apply_aa()
 	_load_world(false)
 	_show_menu()
 
@@ -223,6 +224,11 @@ func _sky_mat() -> ShaderMaterial:
 	return sky_mat
 
 
+## Anti-aliasing (MSAA): smooth edges; "off", "2x", "4x".
+func apply_aa() -> void:
+	get_viewport().msaa_3d = {"off": Viewport.MSAA_DISABLED, "2x": Viewport.MSAA_2X, "4x": Viewport.MSAA_4X}.get(str(G.settings.get("aa", "4x")), Viewport.MSAA_4X)
+
+
 func _setup_env() -> void:
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
@@ -234,7 +240,7 @@ func _setup_env() -> void:
 	env.fog_density = 0.011
 	# filmic (ACES) tone mapping: bright things roll off instead of clipping
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = 1.2
 	env.tonemap_white = 3.2
 	# (ACES pales colours a little: give some back)
 	env.adjustment_enabled = true
@@ -259,12 +265,12 @@ func _setup_env() -> void:
 	var sh := Shader.new()
 	sh.code = """
 shader_type canvas_item;
-uniform float vig = 0.45;
+uniform float vig = 0.3;
 void fragment() {
+	// a smooth, gentle darkening towards the corners
 	vec2 uv = SCREEN_UV - 0.5;
 	uv.x *= SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x;
-	float d = floor(length(uv) * 28.0) / 28.0;
-	COLOR = vec4(0.0, 0.0, 0.0, smoothstep(0.5, 0.95, d) * vig);
+	COLOR = vec4(0.0, 0.0, 0.0, smoothstep(0.42, 0.9, length(uv)) * vig);
 }
 """
 	var mat := ShaderMaterial.new()
@@ -914,7 +920,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.21", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.22", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()
@@ -1091,6 +1097,7 @@ func _build_options() -> void:
 	_toggle("FLUID OOZE (SDF)", "ooze_sdf")
 	_toggle("AUTO RESOLUTION", "autores")
 	_toggle("LASER SIGHT", "laser")
+	_aa_button()
 	# lighting quality: cycles classic -> dynamic -> high
 	var lname := {"classic": "CLASSIC (BAKED)", "dynamic": "DYNAMIC", "high": "DYNAMIC HIGH"}
 	var lb := Ui.make_button("LIGHTING: " + str(lname.get(G.settings.light, "DYNAMIC")), Ui.AMBER, Ui.XS, 400)
@@ -1110,6 +1117,18 @@ func _build_options() -> void:
 	var back := Ui.make_button("BACK", Ui.BONE, Ui.SM, 240)
 	back.pressed.connect(_close_options)
 	opt_box.add_child(back)
+
+
+func _aa_button() -> void:
+	var names := {"off": "OFF", "2x": "2X", "4x": "4X"}
+	var b := Ui.make_button("ANTI-ALIASING: " + str(names.get(str(G.settings.aa), "4X")), Ui.AMBER, Ui.XS, 400)
+	b.pressed.connect(func():
+		var order := ["off", "2x", "4x"]
+		G.settings.aa = order[(order.find(str(G.settings.aa)) + 1) % order.size()]
+		b.text = "ANTI-ALIASING: " + str(names[G.settings.aa])
+		apply_aa()
+		G.save_settings())
+	opt_grid.add_child(b)
 
 
 func _toggle(label: String, key: String) -> void:

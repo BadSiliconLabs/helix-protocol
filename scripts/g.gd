@@ -43,7 +43,7 @@ var inf_ammo := false
 var ai_off := false
 var settings := {"sens": 1.0, "res": 0.75, "fov": 80.0, "vol": 0.8,
 	"aim_slow": 0.0, "ui": 1.0, "vibe": true, "fps": false, "music": 0.6,
-	"light": "dynamic", "hud": 0.75, "tex": "hd", "ooze_sdf": true, "autores": true, "laser": true}
+	"light": "dynamic", "hud": 0.75, "tex": "hd", "ooze_sdf": true, "autores": true, "laser": true, "aa": "4x", "gfx": 1}
 
 
 func _ready() -> void:
@@ -53,9 +53,20 @@ func _ready() -> void:
 
 func load_settings() -> void:
 	var cf := ConfigFile.new()
-	if cf.load("user://settings.cfg") == OK:
+	var mobile := OS.has_feature("mobile")
+	if mobile:
+		settings.aa = "2x"
+	var had := cf.load("user://settings.cfg") == OK
+	if had:
 		for k in settings.keys():
 			settings[k] = cf.get_value("s", k, settings[k])
+	# graphics defaults moved on (v3.22): full resolution on desktop, a bit
+	# more on phones (auto resolution still drops it when frames run slow)
+	if int(settings.get("gfx", 1)) < 2:
+		settings.gfx = 2
+		settings.res = 0.8 if mobile else 1.0
+		if had:
+			save_settings()
 
 
 func save_settings() -> void:

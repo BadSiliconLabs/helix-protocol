@@ -85,6 +85,11 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.22: sharper picture.** Full resolution by default on desktop (80% on phones, auto
+  resolution still steps in), **anti-aliasing** (MSAA: 4x on desktop, 2x on phones; Options >
+  ANTI-ALIASING), 16x anisotropic texture filtering on desktop (4x on phones: floors and walls stay
+  sharp at a glancing angle), a smooth vignette instead of the banded one, brighter and wider lamp
+  pools and a little more exposure.
 - **v3.21: real models, and a scoped rifle.** Props, pickups and two guns are now Poly Haven
   photo-scanned models (CC0, one library, so they match each other and the photo-textured levels;
   see `models/polyhaven/CREDITS.txt`): the crate, the explosive barrel, the cardboard box, the

@@ -75,11 +75,11 @@ func setup(lvl: Level) -> void:
 				sl.position = Vector3(p.x, p.y + 0.1, p.z)
 				sl.rotation.x = -PI * 0.5
 				sl.light_color = col
-				sl.spot_range = 13.0
-				sl.spot_angle = 75.0
-				sl.spot_attenuation = 0.9
+				sl.spot_range = 15.0
+				sl.spot_angle = 82.0
+				sl.spot_attenuation = 1.15
 				sl.spot_angle_attenuation = 0.7
-				sl.light_energy = 4.2
+				sl.light_energy = 6.0
 				sl.light_specular = 0.35
 				sl.light_cull_mask = room_mask(level.layer_at(p))
 				_fade(sl, 24.0)

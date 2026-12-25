@@ -29,6 +29,9 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.22)
+- [x] Picture quality: full-res default, MSAA option, anisotropic 16x/4x, smooth vignette, lamp pools, exposure
+
 ## Done (v3.21)
 - [x] Poly Haven models for props, pickups, pistol, rifle (scripts/poly_models.gd; tests/poly_gallery, tests/weapon_shots)
 - [x] LONGBOW scoped rifle: scope zoom, overlay, touch SCOPE button (tests/rifle_test)
