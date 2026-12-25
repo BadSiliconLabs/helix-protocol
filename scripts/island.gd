@@ -216,7 +216,7 @@ class _Gen:
 		unit("warden", mx, z0 + 4)
 		unit("warden", mx - 2, z0 + 6)
 		unit("marksman", x0 + 1, z0 + 1, 2.4)
-		unit("shotgun", mx + 1, z0 + 2)
+		unit("rifle", mx + 1, z0 + 2)
 		unit("health", mx - 1, z0 + 2)
 		extra.append(["barrel", Vector2i(x1 - 1, z0 + 1)])
 		extra.append(["canister", Vector2i(x1 - 2, z0 + 1)])
@@ -242,6 +242,7 @@ class _Gen:
 		lamps.append([lx + 3, lz - 1, 12.8])
 		unit("marksman", lx - 1, lz + 2, 9.0)
 		unit("armor", lx + 2, lz - 1, 9.0)
+		unit("rifle", lx, lz - 1, 9.0)
 		# radio hut
 		var hx := mx + 1
 		room(hx, z0 + 2, hx + 6, z0 + 6, "M", [Vector2i(hx + 3, z0 + 6)], Vector2i(hx + 3, z0 + 4))

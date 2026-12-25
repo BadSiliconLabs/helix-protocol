@@ -120,7 +120,7 @@ func _land() -> void:
 	body.add_child(cs)
 	add_child(body)
 	# the loot spills out round it
-	var loot := ["armor", "health", "ammo", "ammo", "grenade", ["smg", "shotgun"].pick_random()]
+	var loot := ["armor", "health", "ammo", "ammo", "grenade", ["smg", "shotgun", "rifle"].pick_random()]
 	if randf() < 0.4:
 		loot.append("gene")
 	for i in loot.size():

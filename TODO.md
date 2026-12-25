@@ -29,6 +29,10 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.21)
+- [x] Poly Haven models for props, pickups, pistol, rifle (scripts/poly_models.gd; tests/poly_gallery, tests/weapon_shots)
+- [x] LONGBOW scoped rifle: scope zoom, overlay, touch SCOPE button (tests/rifle_test)
+
 ## Done (v3.20)
 - [x] Kill House challenge level (clear_all) (tests/killhouse_test, tests/killhouse_shots)
 - [x] Batched persistent crater decals (600) with grit puffs

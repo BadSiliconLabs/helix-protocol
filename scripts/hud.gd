@@ -43,13 +43,13 @@ const SPAWN_ITEMS := [["WARDEN", "warden"], ["HUSK", "husk"], ["BRUTE", "brute"]
 	["SHIELD TROOPER", "shield"], ["MARKSMAN", "marksman"], ["CRATE", "crate"], ["BARREL", "barrel"],
 	["SAWBLADE", "saw"], ["CARDBOARD", "cardboard"], ["CABINET", "cabinet"], ["DESK", "desk"],
 	["CHAIR", "chair"], ["PIPE", "pipe"], ["CINDER BLOCK", "block"], ["PAINT CAN", "can"],
-	["GAS CANISTER", "canister"], ["SHOCK CELL", "shockcell"],
+	["GAS CANISTER", "canister"], ["SHOCK CELL", "shockcell"], ["LONGBOW RIFLE", "rifle"],
 	["MEDKIT", "health"], ["SUIT CELL", "armor"], ["AMMO", "ammo"], ["GRENADES", "grenade"],
 	["P-9 PISTOL", "pistol"], ["KESTREL SMG", "smg"], ["BREACHER", "shotgun"]]
 const ITEM_ICON := {"warden": "spawn", "husk": "spawn", "brute": "spawn", "crawler": "spawn", "shield": "spawn", "marksman": "spawn", "crate": "inv", "barrel": "nade", "saw": "saw",
 	"cardboard": "cardboard", "cabinet": "inv", "desk": "inv", "chair": "inv", "pipe": "pipe", "block": "block", "canister": "nade", "shockcell": "inv",
 	"can": "can", "health": "health", "armor": "suit", "ammo": "reload", "grenade": "nade",
-	"pistol": "pistol", "smg": "smg", "shotgun": "shotgun"}
+	"pistol": "pistol", "smg": "smg", "shotgun": "shotgun", "rifle": "shotgun"}
 
 
 class Painter extends Control:
@@ -301,7 +301,9 @@ func _paint(c: CanvasItem) -> void:
 		return
 	if get_tree().paused and overlay == null:
 		return
-	if not screens_open:
+	if p.scope_k > 0.55:
+		_paint_scope(c, vs, p.scope_k)
+	elif not screens_open:
 		_paint_crosshair(c, vs, p)
 	if boot_t < 3.0:
 		_paint_boot(c, vs, p)
@@ -521,6 +523,32 @@ func _paint_boss(c: CanvasItem, vs: Vector2, p: Player) -> void:
 		return
 
 
+## Through the rifle's scope: black all round a round lens, a fine
+## crosshair with heavy outer posts, a red dot, the lens edge darkening.
+func _paint_scope(c: CanvasItem, vs: Vector2, k: float) -> void:
+	var ctr := vs * 0.5
+	var r := minf(vs.x, vs.y) * 0.46
+	var blk := Color(0, 0, 0, clampf((k - 0.55) / 0.3, 0.0, 1.0))
+	c.draw_rect(Rect2(0, 0, ctr.x - r, vs.y), blk)
+	c.draw_rect(Rect2(ctr.x + r, 0, vs.x - ctr.x - r, vs.y), blk)
+	c.draw_rect(Rect2(ctr.x - r, 0, r * 2.0, ctr.y - r), blk)
+	c.draw_rect(Rect2(ctr.x - r, ctr.y + r, r * 2.0, vs.y - ctr.y - r), blk)
+	c.draw_arc(ctr, r + r * 0.26, 0.0, TAU, 96, blk, r * 0.52)
+	for i in 6:
+		c.draw_arc(ctr, r - i * 5.0, 0.0, TAU, 96, Color(0, 0, 0, blk.a * 0.22 * (1.0 - i / 6.0)), 6.0)
+	var ln := Color(0, 0, 0, blk.a * 0.9)
+	c.draw_line(ctr - Vector2(r, 0), ctr + Vector2(r, 0), ln, 1.5)
+	c.draw_line(ctr - Vector2(0, r), ctr + Vector2(0, r), ln, 1.5)
+	for sd in [-1.0, 1.0]:
+		c.draw_line(ctr + Vector2(sd * r, 0), ctr + Vector2(sd * r * 0.32, 0), ln, 6.0)
+		c.draw_line(ctr + Vector2(0, sd * r), ctr + Vector2(0, sd * r * 0.32), ln, 6.0)
+		for m in range(1, 5):
+			var o := float(m) * r * 0.06
+			c.draw_line(ctr + Vector2(sd * o, -4), ctr + Vector2(sd * o, 4), ln, 1.5)
+			c.draw_line(ctr + Vector2(-4, sd * o), ctr + Vector2(4, sd * o), ln, 1.5)
+	c.draw_circle(ctr, 2.5, Color(1.0, 0.15, 0.1, blk.a))
+
+
 ## Levels without a story: a minimap (north up, you in the middle, the
 ## exit / evac and live markers on it), the time on the clock and how many
 ## enemies are left.
@@ -687,7 +715,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 3.20", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 3.21", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)

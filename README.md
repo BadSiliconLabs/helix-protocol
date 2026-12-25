@@ -85,6 +85,18 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.21: real models, and a scoped rifle.** Props, pickups and two guns are now Poly Haven
+  photo-scanned models (CC0, one library, so they match each other and the photo-textured levels;
+  see `models/polyhaven/CREDITS.txt`): the crate, the explosive barrel, the cardboard box, the
+  steel shelves, the office desk, the school chair, the gas canister (a propane tank), the ammo
+  box, the medkit, the grenade, the pistol and a new rifle. Their materials go through the game's
+  own lighting (baked light, rim, macro noise) and their collision follows the real shape.
+  **LONGBOW rifle**: a bolt-action with a scope, 110 damage (a body shot drops a soldier), five
+  rounds, a bolt cycle you hear. **Right mouse** (or the **SCOPE** button on touch) looks through
+  the scope: the view zooms right in, the gun drops away, a black surround with a fine crosshair,
+  posts and a red dot; still, it's dead on, from the hip it's wild; mouse look slows to match.
+  Found on the mesa camp and the lighthouse gallery, at the Kill House start, in supply drops and
+  in the sandbox spawn menu. The SMG and shotgun keep their own models (Poly Haven has none).
 - **v3.20: kill house.** A new challenge level, **Kill House** (PLAY menu, after The Island): a
   training house of open-roofed concrete rooms on sand, doorways all through it, cover, two
   catwalks; eighteen hostiles, an SMG and a shotgun at the start, and the round ends when the last

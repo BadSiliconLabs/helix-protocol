@@ -349,7 +349,7 @@ func _load_world(actors: bool, level_id := "ch1") -> void:
 			var p2 := Prop.new()
 			world.add_child(p2)
 			p2.setup("crate", pr[1])
-			p2.position = p.position + Vector3(randf_range(-0.1, 0.1), 1.12, randf_range(-0.1, 0.1))
+			p2.position = p.position + Vector3(randf_range(-0.1, 0.1), p.height + 0.02, randf_range(-0.1, 0.1))
 	for pk in lvl.spawns.pickups:
 		spawn_pickup(pk[0], pk[1])
 	for sc in level_def.get("stations", []):
@@ -447,7 +447,7 @@ func spawn_thing(kind: String, pos: Vector3, yaw := 0.0) -> void:
 			world.add_child(en)
 			en.setup(kind, pos)
 			en.model.rotation.y = yaw
-		"health", "armor", "ammo", "grenade", "pistol", "smg", "shotgun":
+		"health", "armor", "ammo", "grenade", "pistol", "smg", "shotgun", "rifle":
 			spawn_pickup(kind, pos)
 		_:
 			if not Prop.KINDS.has(kind):
@@ -914,7 +914,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.20", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.21", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()

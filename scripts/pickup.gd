@@ -80,6 +80,15 @@ func setup(k: String, pos: Vector3) -> void:
 ## Modelled pickups: the real gun models, and item models from PropModels.
 func _modelled(k: String) -> bool:
 	var meshes: Array = []
+	if k in ["pistol", "rifle"] and PolyModels.has(k):
+		# the Poly Haven guns, lying on their side
+		var gmi := PolyModels.make(k, 1.15 if k == "pistol" else 0.75)
+		gmi.visibility_range_end = 60.0
+		gmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		model.add_child(gmi)
+		for si in gmi.mesh.get_surface_count():
+			gmi.get_surface_override_material(si).set_shader_parameter("amb", light * 1.15)
+		return true
 	if k in ["pistol", "smg", "shotgun", "tether", "cutter", "detonator"]:
 		var d: Dictionary = GunModels.build(k)
 		meshes.append([d.body, Vector3.ZERO])
@@ -88,6 +97,15 @@ func _modelled(k: String) -> bool:
 		# (lying on its side, a little bigger so it reads from a distance)
 		model.rotation = Vector3(0, 0, 0)
 		model.scale = Vector3.ONE * 1.25
+	elif k in ["health", "ammo", "grenade"] and PolyModels.has(k) and str(G.settings.get("tex", "hd")) == "hd":
+		# Poly Haven scans: the ammo box, the medical box, the grenade
+		var pmi := PolyModels.make(k, PolyModels.fit_scale(k))
+		pmi.visibility_range_end = 60.0
+		pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		model.add_child(pmi)
+		for si in pmi.mesh.get_surface_count():
+			pmi.get_surface_override_material(si).set_shader_parameter("amb", light * 1.15)
+		return true
 	elif k in ["health", "medcase", "armor", "ammo", "grenade", "gene"]:
 		meshes.append([PropModels.build(k), Vector3.ZERO])
 	else:

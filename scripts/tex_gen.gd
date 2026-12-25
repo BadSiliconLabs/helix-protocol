@@ -528,6 +528,8 @@ uniform float spec = 0.3;
 uniform float uvs = 1.0;
 uniform float gain = 1.0;
 uniform float bump = 1.0;
+// which channel of rmap holds roughness (Poly Haven ARM maps: green)
+uniform int rch = 0;
 // procedural macro noise (big patches, breaks up the tiling), water
 // caustics on what's under water, a Fresnel rim on objects
 uniform sampler2D macro_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
@@ -574,7 +576,7 @@ void fragment() {
 	EMISSION = a * COLOR.rgb * amb.rgb * relief + extras(a, NORMAL, VIEW, amb.rgb);
 	NORMAL_MAP = nt;
 	NORMAL_MAP_DEPTH = bump;
-	ROUGHNESS = clamp(texture(rmap, uv).r * rough * 1.25, 0.05, 1.0);
+	ROUGHNESS = clamp(texture(rmap, uv)[rch] * rough * 1.25, 0.05, 1.0);
 	SPECULAR = spec;
 }
 """
@@ -632,6 +634,25 @@ static func _hd_mat(tname: String, cull := "cull_back") -> ShaderMaterial:
 	m.set_shader_parameter("uvs", float(HD[tname][0]))
 	m.set_shader_parameter("gain", float(HD[tname][1]))
 	return m
+
+
+static var _hd_vm: Shader
+
+
+## The HD material drawn like the viewmodel (see VM_SHADER).
+static func hd_vm_shader() -> Shader:
+	if _hd_vm == null:
+		_hd_vm = Shader.new()
+		_hd_vm.code = (HD_SHADER % "cull_back").replace("""void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}""", """const float VM_TAN = 0.52;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	POSITION = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	POSITION.xy *= (1.0 / abs(PROJECTION_MATRIX[1][1])) / VM_TAN;
+	POSITION.z = mix(POSITION.w, POSITION.z, 0.06);
+}""")
+	return _hd_vm
 
 
 static func _lit_shader(cull: String) -> Shader:

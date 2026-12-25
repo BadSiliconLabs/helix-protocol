@@ -10,6 +10,9 @@ const WDEF := {
 		"spread": 0.035, "pellets": 1, "reload": 1.6, "kick": 0.014, "snd": "smg"},
 	"shotgun": {"name": "BREACHER", "dmg": 8.0, "rate": 0.9, "mag": 6, "max": 36,
 		"spread": 0.085, "pellets": 9, "reload": 2.1, "kick": 0.08, "snd": "shotgun"},
+	# bolt-action, scoped (right mouse / SCOPE): one shot, one body
+	"rifle": {"name": "LONGBOW RIFLE", "dmg": 110.0, "rate": 1.2, "mag": 5, "max": 35,
+		"spread": 0.04, "pellets": 1, "reload": 2.6, "kick": 0.14, "snd": "shotgun"},
 	"tether": {"name": "KINETIC TETHER", "dmg": 0.0, "rate": 0.55, "mag": -1, "max": 0,
 		"spread": 0.0, "pellets": 0, "reload": 0.0, "kick": 0.05, "snd": "tether_punt"},
 	# special tools for special jobs (story levels): they take the secondary slot
@@ -18,7 +21,7 @@ const WDEF := {
 	"detonator": {"name": "REMOTE DETONATOR", "dmg": 0.0, "rate": 0.4, "mag": -1, "max": 0,
 		"spread": 0.0, "pellets": 0, "reload": 0.0, "kick": 0.0, "snd": "click"},
 }
-const ORDER := ["pistol", "smg", "shotgun", "tether", "cutter", "detonator"]
+const ORDER := ["pistol", "smg", "shotgun", "rifle", "tether", "cutter", "detonator"]
 const TOOLS := ["cutter", "detonator"]
 const CUTTER_RANGE := 2.8
 ## the detonator marks the charge closest to where you point, within this cone
@@ -27,7 +30,7 @@ const MARK_DOT := 0.93
 const TETHER_GRAB_RANGE := 12.0
 const TETHER_PUNT_RANGE := 7.0
 const TETHER_MAX_MASS := 90.0
-const AMMO_GIVE := {"pistol": 15, "smg": 36, "shotgun": 6}
+const AMMO_GIVE := {"pistol": 15, "smg": 36, "shotgun": 6, "rifle": 5}
 const VM_BASE := Vector3(0.1, -0.112, -0.29)
 
 var head: Node3D
@@ -60,9 +63,9 @@ var secondary := "pistol"
 var cut_fx_t := 0.0
 var cut_snd_t := 0.0
 var cut_dmg_t := 0.0
-const GUNS := ["pistol", "smg", "shotgun"]
+const GUNS := ["pistol", "smg", "shotgun", "rifle"]
 ## what can go in the one secondary slot: a gun, or a special tool
-const SECONDARIES := ["pistol", "smg", "shotgun", "cutter", "detonator"]
+const SECONDARIES := ["pistol", "smg", "shotgun", "rifle", "cutter", "detonator"]
 var fire_cd := 0.0
 var reloading := 0.0
 var switch_t := 0.0
@@ -133,8 +136,8 @@ const BARRAGE_CD := 6.0
 const REPULSE_CD := 8.0
 ## small physics objects that fit in the inventory
 const STORABLE := {"can": "PAINT CAN", "block": "CINDER BLOCK", "pipe": "PIPE", "cardboard": "BOX", "saw": "SAWBLADE", "cell": "POWER CELL", "charge": "BREACH CHARGE", "brain": "OOZE BRAIN", "plate": "ARMOUR PLATE"}
-const WEAPON_KINDS := ["pistol", "smg", "shotgun", "tether"]
-const SHORT := {"pistol": "P-9", "smg": "SMG", "shotgun": "BREACHER", "tether": "TETHER", "cutter": "CUTTER", "detonator": "REMOTE"}
+const WEAPON_KINDS := ["pistol", "smg", "shotgun", "rifle", "tether"]
+const SHORT := {"pistol": "P-9", "smg": "SMG", "shotgun": "BREACHER", "rifle": "LONGBOW", "tether": "TETHER", "cutter": "CUTTER", "detonator": "REMOTE"}
 const LANCE_CD := 8.0
 const SLOW_CD := 25.0
 const SLOW_SECS := 7.0
@@ -150,6 +153,11 @@ var recalls: Array = []
 var barrage_q: Array = []
 var barrage_t := 0.0
 var fov_kick := 0.0
+## the rifle's scope: held (right mouse) or toggled (touch), and how far in
+const SCOPE_FOV := 14.0
+var scoped := false
+var scope_k := 0.0
+var touch_scope := false
 var want_cycle := false
 var genes := 0
 var mutations := {}
@@ -398,11 +406,45 @@ func _vmesh(parent: Node3D, mesh: ArrayMesh) -> void:
 
 func _build_vm() -> void:
 	# Guns are modelled meshes (GunModels); hands are still built here.
-	var g := _vmodel("pistol")
+	var g: Node3D
+	if PolyModels.has("pistol"):
+		# the Poly Haven service pistol: frame, and the slide on its own node
+		# (it runs back on each shot); its muzzle points down -Z
+		g = Node3D.new()
+		vm.add_child(g)
+		vm_guns["pistol"] = g
+		var pxf := Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(0, 0.005, -0.02))
+		var fr := PolyModels.make_vm("pistol_frame", pxf)
+		g.add_child(fr)
+		var sl := Node3D.new()
+		sl.position = Vector3(0, 0.078, -0.05)
+		g.add_child(sl)
+		vm_parts["slide"] = sl
+		sl.add_child(PolyModels.make_vm("pistol_slide", Transform3D(pxf.basis, pxf.origin - sl.position)))
+		for mi in [fr, sl.get_child(0)]:
+			for si in (mi as MeshInstance3D).mesh.get_surface_count():
+				vm_mats.append([(mi as MeshInstance3D).get_surface_override_material(si), Color.WHITE, false])
+		muzzles["pistol"] = Vector3(0, 0.069, -0.19)
+	else:
+		g = _vmodel("pistol")
+		muzzles["pistol"] = Vector3(0, 0.074, -0.155)
 	g.position = Vector3(-0.025, 0.0, 0.0)
 	g.rotation = Vector3(-0.02, 0.07, 0)
 	_vm_grip_hand(g, Vector3.ZERO, 1.0)
-	muzzles["pistol"] = Vector3(0, 0.074, -0.155)
+
+	# the scoped rifle (Poly Haven bolt-action, muzzle down -Z)
+	g = Node3D.new()
+	vm.add_child(g)
+	vm_guns["rifle"] = g
+	var rmi := PolyModels.make_vm("rifle", Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(0, 0.04, -0.34)))
+	g.add_child(rmi)
+	for si in rmi.mesh.get_surface_count():
+		vm_mats.append([rmi.get_surface_override_material(si), Color.WHITE, false])
+	g.position = Vector3(0.01, -0.02, 0.06)
+	g.rotation = Vector3(-0.02, 0.05, 0)
+	_vm_grip_hand(g, Vector3.ZERO, 1.0, 0.3)
+	_vm_under_hand(g, Vector3(0, -0.02, -0.36))
+	muzzles["rifle"] = Vector3(0, 0.07, -0.93)
 
 	g = _vmodel("smg")
 	g.rotation = Vector3(-0.02, 0.06, 0)
@@ -491,6 +533,8 @@ func _unhandled_input(e: InputEvent) -> void:
 func add_look(d: Vector2) -> void:
 	if not alive or frozen:
 		return
+	# (through the scope, the same mouse moves the view as much on screen)
+	d *= lerpf(1.0, SCOPE_FOV / maxf(float(G.settings.fov), 1.0), scope_k)
 	if assist_target != null and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		d *= 1.0 - 0.45 * float(G.settings.get("aim_slow", 0.0))
 	yaw -= d.x
@@ -926,6 +970,8 @@ func _weapons(dt: float) -> void:
 		return
 	var w: Dictionary = weapons[cur]
 	var d: Dictionary = WDEF[cur]
+	scoped = cur == "rifle" and reloading <= 0.0 and not sprinting and \
+		(touch_scope or (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed("grab")))
 	if reloading > 0.0:
 		reloading -= dt
 		if reloading <= 0.0:
@@ -967,6 +1013,10 @@ func _fire(w: Dictionary, d: Dictionary) -> void:
 	var b := cam.global_transform.basis
 	var mv := Vector2(velocity.x, velocity.z).length()
 	var spread: float = float(d.spread) * (1.0 + mv * 0.08) * (1.0 if is_on_floor() else 1.6)
+	if cur == "rifle":
+		# dead on through the scope (if you're still), wild from the hip
+		spread *= lerpf(1.0, 0.012 + mv * 0.01, scope_k)
+		get_tree().create_timer(0.45, false).timeout.connect(func(): G.sfx.play("pump", null, -6.0, 0.05))
 	var hit_any := false
 	var head_any := false
 	var kill_any := false
@@ -1129,7 +1179,7 @@ func give_item(what: String) -> void:
 	var k := parts[0]
 	var n := int(parts[1]) if parts.size() > 1 else 0
 	match k:
-		"cutter", "detonator", "pistol", "smg", "shotgun":
+		"cutter", "detonator", "pistol", "smg", "shotgun", "rifle":
 			# one secondary slot: whatever you carried drops at your feet
 			if secondary != k:
 				swap_gun(k)
@@ -1472,6 +1522,7 @@ func _storable_in_view() -> Prop:
 func _select(k: String) -> void:
 	if not (k == "tether" or k == secondary) or k == cur:
 		return
+	touch_scope = false
 	# leaving the tether (no graft): the object in front joins the orbit, or
 	# is set down if it's too heavy to orbit
 	if held_body and not hand_carry and k != "tether" and not has_mut("graft"):
@@ -1563,7 +1614,12 @@ func _process(dt: float) -> void:
 	var spd := Vector2(velocity.x, velocity.z).length()
 	fov_kick = move_toward(fov_kick, 0.0, dt * 30.0)
 	var fov_target := float(G.settings.fov) + (7.0 if sprinting and spd > 5.0 else 0.0) + fov_kick - 4.0 * charge
-	cam.fov = lerpf(cam.fov, fov_target, minf(1.0, dt * 6.0))
+	# the rifle's scope: zoom right in (the HUD draws the scope)
+	scope_k = move_toward(scope_k, 1.0 if scoped else 0.0, dt * 6.0)
+	fov_target = lerpf(fov_target, SCOPE_FOV, scope_k)
+	cam.fov = lerpf(cam.fov, fov_target, minf(1.0, dt * (14.0 if scoped else 6.0)))
+	if cur == "rifle" and vm_guns.has("rifle"):
+		(vm_guns["rifle"] as Node3D).visible = scope_k < 0.6
 	if is_on_floor():
 		bob_t += dt * spd * 1.7
 	var bob := clampf(spd / 6.0, 0.0, 1.0)
@@ -2060,7 +2116,7 @@ func try_pickup(kind: String) -> bool:
 				return false
 			grenades = mini(MAX_GRENADES, grenades + 2)
 			_picked("+2 GRENADES", "pickup")
-		"pistol", "smg", "shotgun", "tether", "cutter", "detonator":
+		"pistol", "smg", "shotgun", "rifle", "tether", "cutter", "detonator":
 			var w: Dictionary = weapons[kind]
 			var d: Dictionary = WDEF[kind]
 			if kind == "tether":

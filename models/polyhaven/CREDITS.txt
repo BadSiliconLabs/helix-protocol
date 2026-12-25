@@ -1,0 +1,18 @@
+3D models from Poly Haven (https://polyhaven.com), licensed CC0 1.0
+(public domain): no attribution required; credited here anyway, with thanks.
+
+  service_pistol            pistol (viewmodel and pickup)
+  bolt_action_rifle_7_62    LONGBOW rifle (viewmodel and pickup)
+  stick_grenade             grenade pickup
+  ammo_box                  ammo pickup
+  medical_box               medkit pickup
+  wooden_crate_01           crate
+  Barrel_01                 explosive barrel
+  propane_tank              gas canister
+  cardboard_box_01          cardboard box
+  metal_office_desk         desk
+  steel_frame_shelves_01    cabinet / shelves
+  SchoolChair_01            chair
+  can_rusted                (downloaded; the paint can keeps its own model)
+
+glTF, 1k textures, downloaded through the Poly Haven public API.

@@ -102,6 +102,8 @@ var held := false
 var radius := 0.5
 # sawblade state
 var is_saw := false
+## how tall it stands (stacking)
+var height := 1.0
 ## gas canister: burning (seconds left), the way it's going, wild (shot, not aimed)
 var rocket_t := 0.0
 var rocket_dir := Vector3.ZERO
@@ -138,7 +140,8 @@ func setup(k: String, pos: Vector3) -> void:
 	mat = TexGen.lit_mat(def.tex, def.tint)
 	# modelled props: the shape code below still makes the collision, the
 	# placeholder mesh is swapped for the model further down
-	var modeled := PropModels.has(k)
+	var poly := PolyModels.has(k) and PolyModels.FIT.has(k) and str(G.settings.get("tex", "hd")) == "hd"
+	var modeled := PropModels.has(k) and not poly
 	var bottom := 0.0
 	match def.shape:
 		"box":
@@ -273,7 +276,7 @@ func setup(k: String, pos: Vector3) -> void:
 			term.material_override = TexGen.lit_mat("gunmetal", Color(0.8, 0.6, 0.3))
 			term.position = Vector3(tx, 0.34, 0)
 			add_child(term)
-	if k == "canister":
+	if k == "canister" and not poly:
 		# a valve on top, a hazard band round the middle
 		var vm := TexGen.lit_mat("gunmetal", Color(0.55, 0.55, 0.58))
 		var neck := MeshInstance3D.new()
@@ -318,6 +321,36 @@ func setup(k: String, pos: Vector3) -> void:
 			hd.material_override = hm
 			hd.position = Vector3(0, dy, -0.31)
 			add_child(hd)
+	# Poly Haven models (CC0 scans) replace the built ones; the collision
+	# follows the model's real shape
+	if poly:
+		for c in get_children():
+			if c is MeshInstance3D or c is CollisionShape3D:
+				c.queue_free()
+				remove_child(c)
+		var kf := PolyModels.fit_scale(k)
+		var ab: AABB = PolyModels.get_model(k)[1]
+		var sz := ab.size * kf
+		var pm2 := PolyModels.make(k, kf)
+		pm2.visibility_range_end = 35.0 if sz.length() < 0.6 else 70.0
+		pm2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if sz.length() > 0.6 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(pm2)
+		for si in pm2.mesh.get_surface_count():
+			lit_mats.append(pm2.get_surface_override_material(si))
+		var pcs := CollisionShape3D.new()
+		if PolyModels.FIT[k][2] == "cyl":
+			var cy := CylinderShape3D.new()
+			cy.radius = maxf(sz.x, sz.z) * 0.5
+			cy.height = sz.y
+			pcs.shape = cy
+		else:
+			var bx := BoxShape3D.new()
+			bx.size = sz
+			pcs.shape = bx
+		add_child(pcs)
+		bottom = sz.y * 0.5
+		radius = sz.length() * 0.5
+		height = sz.y
 	position = pos + Vector3(randf_range(-0.35, 0.35), bottom + 0.02, randf_range(-0.35, 0.35))
 	spawn_pos = position
 	rotation.y = randf() * TAU if k != "crate" else randf_range(-0.4, 0.4)
