@@ -3,7 +3,8 @@ extends Node3D
 ## Pooled particles, bullet-hole decals and tracers.
 
 const MAXP := 160
-const MAXD := 64
+## bullet marks: one batched mesh (a single draw), the oldest recycled
+const MAXD := 600
 const MAXT := 12
 
 
@@ -365,23 +366,120 @@ func paint_splat(pos: Vector3, n: Vector3, col: Color, size: float) -> MeshInsta
 	return d
 
 
+## Bullet marks: chipped craters (four variants in one atlas, now and then
+## a wider scuff of chipped-off surface), lit like the spot they're on, that
+## stay and pile up into the clusters a firefight leaves on a wall.
+const DECAL_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
+uniform sampler2D atlas : source_color, filter_linear_mipmap;
+varying vec4 cd;
+void vertex() {
+	cd = INSTANCE_CUSTOM;
+}
+void fragment() {
+	float v = floor(cd.r * 4.0 + 0.5);
+	vec2 uv = UV * 0.5 + vec2(mod(v, 2.0), floor(v / 2.0)) * 0.5;
+	vec4 c = texture(atlas, uv);
+	ALBEDO = c.rgb * cd.g;
+	ALPHA = c.a;
+}
+"""
+var _dmm: MultiMesh
+var _dn := 0
+
+
+func _decals_init() -> void:
+	_dmm = MultiMesh.new()
+	_dmm.transform_format = MultiMesh.TRANSFORM_3D
+	_dmm.use_custom_data = true
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	_dmm.mesh = q
+	_dmm.instance_count = MAXD
+	_dmm.visible_instance_count = 0
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = _dmm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sh := Shader.new()
+	sh.code = DECAL_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("atlas", _crater_atlas())
+	mmi.material_override = m
+	# (the marks are everywhere: never culled as one box)
+	mmi.custom_aabb = AABB(Vector3(-1000, -200, -1000), Vector3(2000, 400, 2000))
+	add_child(mmi)
+
+
 func decal(pos: Vector3, n: Vector3) -> void:
-	var d: MeshInstance3D
-	if decals.size() < MAXD:
-		d = MeshInstance3D.new()
-		d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var q := QuadMesh.new()
-		q.size = Vector2(0.17, 0.17)
-		d.mesh = q
-		d.material_override = hole_mat
-		add_child(d)
-		decals.append(d)
-	else:
-		d = decals[didx]
-		didx = (didx + 1) % MAXD
+	if _dmm == null:
+		_decals_init()
 	var up := Vector3.RIGHT if absf(n.y) > 0.9 else Vector3.UP
-	d.transform = Transform3D(Basis.looking_at(-n, up), pos + n * 0.012)
-	d.rotate_object_local(Vector3(0, 0, 1), randf() * TAU)
+	var b := Basis.looking_at(-n, up) * Basis(Vector3(0, 0, 1), randf() * TAU)
+	var scuff := randf() < 0.18
+	var sz := randf_range(0.5, 0.75) if scuff else randf_range(0.2, 0.3)
+	var t := Transform3D(b.scaled(Vector3(sz, sz, 1.0)), pos + n * (0.006 + 0.0004 * (didx % 9)))
+	var light := 0.9
+	if G.level:
+		var l: Color = G.level.sample_light(pos + n * 0.3)
+		light = clampf((l.r + l.g + l.b) / 3.0 * 1.6 + 0.12, 0.15, 1.15)
+	_dmm.set_instance_transform(didx, t)
+	_dmm.set_instance_custom_data(didx, Color((3.0 if scuff else float(randi() % 3)) / 4.0, light, 0.0, 1.0))
+	didx = (didx + 1) % MAXD
+	_dn = mini(_dn + 1, MAXD)
+	_dmm.visible_instance_count = _dn
+	# a puff of grit off the wall
+	for i in 3:
+		spawn("dust", pos + n * 0.05, n * randf_range(0.6, 1.4) + _rv(0.5), randf_range(0.5, 0.9), randf_range(0.12, 0.22), 1.5, 2.0)
+
+
+## Four 128 px crater cells: three bullet holes (dark punched core, a ring of
+## chipped-off surface, specks) and one wide scuff.
+static var _atlas: ImageTexture
+
+
+static func _crater_atlas() -> ImageTexture:
+	if _atlas:
+		return _atlas
+	var img := Image.create(256, 256, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 41
+	var nz := FastNoiseLite.new()
+	nz.frequency = 0.09
+	for cell in 4:
+		var ox := (cell % 2) * 128
+		var oy := (cell / 2) * 128
+		var scuff := cell == 3
+		nz.seed = 100 + cell
+		var core := 0.0 if scuff else rng.randf_range(6.0, 9.0)
+		var ring := 58.0 if scuff else rng.randf_range(24.0, 34.0)
+		for y in 128:
+			for x in 128:
+				var dx := x - 63.5
+				var dy := y - 63.5
+				var d := sqrt(dx * dx + dy * dy)
+				var wob := nz.get_noise_2d(x + ox, y + oy)
+				var r := ring * (0.75 + 0.45 * (wob * 0.5 + 0.5))
+				var col := Color(0, 0, 0, 0)
+				if not scuff and d < core * (0.9 + 0.3 * wob):
+					col = Color(0.03, 0.028, 0.025, 1.0)
+				elif d < r:
+					var k := d / r
+					# chipped surface: mottled grey, darker near the hole
+					var g := 0.3 + 0.24 * (nz.get_noise_2d(x * 3.1 + ox, y * 3.1 + oy) * 0.5 + 0.5) + 0.1 * k
+					var a := (1.0 - smoothstep(0.6, 1.0, k)) * (0.7 if scuff else 0.95)
+					if not scuff and k < 0.5:
+						g *= 0.45 + k
+					col = Color(g, g * 0.97, g * 0.93, a)
+				# a few specks thrown out round it
+				if col.a == 0.0 and d < ring * 1.6 and rng.randf() < 0.012:
+					col = Color(0.2, 0.19, 0.18, 0.8)
+				img.set_pixel(ox + x, oy + y, col)
+	img.generate_mipmaps()
+	_atlas = ImageTexture.create_from_image(img)
+	return _atlas
 
 
 func tracer(a: Vector3, b: Vector3) -> void:

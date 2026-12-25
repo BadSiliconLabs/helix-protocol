@@ -29,6 +29,11 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.20)
+- [x] Kill House challenge level (clear_all) (tests/killhouse_test, tests/killhouse_shots)
+- [x] Batched persistent crater decals (600) with grit puffs
+- [x] HUD minimap + clock + hostiles left; laser sight; procedural cloud sky per level; sand material
+
 ## Done (v3.19)
 - [x] Rendering pass: macro noise, caustics, Fresnel rim, leaf SSS, ground AO near structures, enemy contact shadows, soft shadows, per-level haze, ACES tone mapping
 

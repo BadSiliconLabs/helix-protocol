@@ -85,6 +85,16 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.20: kill house.** A new challenge level, **Kill House** (PLAY menu, after The Island): a
+  training house of open-roofed concrete rooms on sand, doorways all through it, cover, two
+  catwalks; eighteen hostiles, an SMG and a shotgun at the start, and the round ends when the last
+  one drops (your time is on the score screen). Everywhere: **bullet marks** are now one batched
+  mesh of 600 chipped craters (and wider scuffs) that stay and pile up into clusters, with a puff
+  of grit off each hit; **a minimap** (top left on levels without a story: north up, you in the
+  middle, the exit and live markers on it) with the clock and how many hostiles are left; a red
+  **laser sight** dot where your gun points (Options > LASER SIGHT); a **real sky**: a gradient
+  with drifting clouds and a glow round the sun, per level (clear over the island, the sandbox and
+  the kill house, hazy blue over the labs, smog over the foundry, overcast in the city).
 - **v3.19: the look.** A rendering pass along the lines of "twelve words that make it real":
   **procedural noise** (big soft patches over grass, dirt, forest and rock, so the ground stops
   tiling), **ambient occlusion** (the ground darkens round containers, blocks and houses, and
@@ -393,6 +403,7 @@ Pick a level from **PLAY** on the main menu (**M** / **MAP** shows a map of it i
 - **Chapter 5: The Surface**: the city above, the Hunter, the ferry (see v3.5 above).
 - **Chapter 6: Upriver**: the river, the flooded lock, Kestrel Mill (see v3.6 above).
 - **Chapter 7: The Spire**: the plaza, the storm canal, the Helix Core (see v3.7 above).
+- **Challenge: Kill House**: clear every room of a training house against the clock.
 - **Open World: The Island**: no story; roam a big island, reach the evac pad when you want out
   (see v3.12 above).
 - **Arena: Spectator Battle**: you start in ghost mode (fly, unseen); soldiers dig in on the west

@@ -10,7 +10,7 @@ extends RefCounted
 ##   stations:    [cell, ...]  Helix Sequencers ("free_helix" makes them free + offer everything)
 ##   genes:       [cell, ...]  gene samples lying around
 
-const ORDER := ["ch1", "ch2", "ch3", "ch4", "ch5", "ch6", "ch7", "island", "sandbox", "arena"]
+const ORDER := ["ch1", "ch2", "ch3", "ch4", "ch5", "ch6", "ch7", "island", "killhouse", "sandbox", "arena"]
 
 
 ## A level's definition (the island is generated, the rest are written out).
@@ -28,6 +28,7 @@ const DEFS := {
 		"blurb": "Fight out of the Sector 7 labs to the evac lift.",
 		"objective": "OBJECTIVE: REACH THE EVAC LIFT",
 		"start_yaw": -PI * 0.5,
+		"sky": [Color(0.36, 0.52, 0.74), Color(0.7, 0.76, 0.82), 0.5],
 		"sandbox": false,
 		# floor levels: raised terraces and sunken pits, joined by stairs
 		"heights": [[31, 1, 40, 11, 1.5, "concrete"], [41, 5, 46, 11, 1.5], [24, 17, 33, 26, -1.2]],
@@ -106,6 +107,7 @@ const DEFS := {
 		"blurb": "Catwalks, container stacks and a two-storey office block. Reach the freight lift.",
 		"objective": "OBJECTIVE: REACH THE FREIGHT LIFT",
 		"start_yaw": 0.0,
+		"sky": [Color(0.5, 0.48, 0.45), Color(0.68, 0.62, 0.54), 0.72],
 		"sandbox": false,
 		# floor levels: raised terraces and sunken pits, joined by stairs
 		"heights": [[38, 15, 46, 22, 2.0, "concrete"]],
@@ -210,6 +212,7 @@ const DEFS := {
 		"blurb": "Sniper galleries, a squad killhouse, crawler tunnels, a scrap pit and the feeding hall.",
 		"objective": "OBJECTIVE: REACH THE SPECIMEN LIFT",
 		"start_yaw": 0.0,
+		"sky": [Color(0.34, 0.5, 0.72), Color(0.68, 0.74, 0.8), 0.55],
 		"sandbox": false,
 		# floor levels: raised terraces and sunken pits, joined by stairs
 		"heights": [[7, 24, 16, 32, -1.0]],
@@ -346,6 +349,7 @@ const DEFS := {
 		"blurb": "Soldiers vs monsters, you watch in ghost mode (fly, unseen). Spawn menu for more fighters.",
 		"objective": "SPECTATING  -  F2 / PAUSE: GHOST OFF TO JOIN IN",
 		"start_yaw": PI,
+		"sky": [Color(0.32, 0.5, 0.76), Color(0.7, 0.77, 0.85), 0.45],
 		"sandbox": true,
 		"spectator": true,
 		"map": [
@@ -424,6 +428,7 @@ const DEFS := {
 		"blurb": "A survivor camp, a flooded office block, a Husk nest, an overgrown park and a lift to the surface.",
 		"objective": "FIND THE SURVIVORS",
 		"start_yaw": -PI * 0.5,
+		"sky": [Color(0.4, 0.52, 0.66), Color(0.68, 0.72, 0.76), 0.62],
 		"sandbox": false,
 		# floor levels: raised terraces and sunken pits, joined by stairs
 		"heights": [[22, 36, 28, 41, 1.2], [74, 2, 94, 11, 3.0, "smooth"]],
@@ -767,6 +772,7 @@ const DEFS := {
 		"blurb": "The ferry is stranded below a Warden bridge post. Follow the river on foot to the resistance at Kestrel Mill. Bring a towel.",
 		"objective": "REACH KESTREL MILL",
 		"start_yaw": PI * 0.5,
+		"sky": [Color(0.3, 0.5, 0.78), Color(0.7, 0.78, 0.86), 0.45],
 		"sandbox": false,
 		# floor levels: raised terraces and sunken pits, joined by stairs
 		"heights": [[74, 23, 98, 43, 2.4, "concrete"]],
@@ -1090,6 +1096,70 @@ const DEFS := {
 		"free_helix": false,
 		"story": StorySpire.DATA,
 	},
+	"killhouse": {
+		"title": "KILL HOUSE",
+		"subtitle": "CHALLENGE  -  CLEAR EVERY ROOM",
+		"menu_name": "CHALLENGE:  KILL HOUSE",
+		"blurb": "A training house of open-roofed concrete rooms. Every hostile down, as fast as you can.",
+		"objective": "CLEAR THE HOUSE  -  EVERY HOSTILE DOWN",
+		"start_yaw": 0.0,
+		"sky": [Color(0.24, 0.5, 0.86), Color(0.74, 0.82, 0.92), 0.32],
+		"fog": [Color(0.74, 0.8, 0.88), 0.002, 0.0, 0.0],
+		"sandbox": false,
+		"clear_all": true,
+		"h_out": 3.2,
+		"map": [
+			"##################################",
+			"#,,,,,,,#,,,,,,,,,,,,,,,#,,,,,,,,#",
+			"#,,,,,,,#,,,,,,,,#,,,,,,#,,,,,,,,#",
+			"#,,,,,,,#,,,,,,,,#,,,,,,#,,,,,,,,#",
+			"#,,,,,,,,,,,,,,,,#,,,,,,,,,,,,,,,#",
+			"#,,,,,,,#,,,,,,,,#,,,,,,#,,,,,,,,#",
+			"######,##,#############,####,,####",
+			"#,,,,,,,#,,,,,,,,#,,,,,,#,,,,,,,,#",
+			"#,,,,,,,#,,,,,,,,#,,,,,,#,,,,,,,,#",
+			"#,,,,,,,,,,,,,,,,#,,,,,,#,,,,,,,,#",
+			"#,,,,,,,#,,,,,,,,#,,,,,,#,,,,,,,,#",
+			"#,,,,,,,#,,,,,,,,,,,,,,,#,,,,,,,,#",
+			"#,,,,,,,#,,,,,,,,#,,,,,,#,,,,,,,,#",
+			"#############,,#####,#######,,####",
+			"#,,,,,,,#,,,,,,,,#,,,,,,#,,,,,,,,#",
+			"#,,,,,,,#,,,,,,,,#,,,,,,,,,,,,,,,#",
+			"#,,,,,,,#,,,,,,,,#,,,,,,,,,,,,,,,#",
+			"#,,,,,,,#,,,,,,,,#,,,,,,#,,,,,,,,#",
+			"#,,,,,,,#,,,,,,,,#,,,,,,#,,,,,,,,#",
+			"####,######,#########,##########,#",
+			"#,,,,,,,#,,,,,,,,#,,,,,,#,,,,,,,,#",
+			"#,,,,,,,#,,,,,,,,#,,,,,,,,,,,,,,,#",
+			"#,,,,,,,#,,,,,,,,#,,,,,,#,,,,,,,,#",
+			"#,,,,,,,,,,,,,,,,#,,,,,,#,,,,,,,,#",
+			"#,P,,,,,#,,,,,,,,,,,,,,,#,,,,,,,,#",
+			"##################################",
+		],
+		"floors": [[1, 1, 32, 24, "sand"]],
+		"roofs": true,
+		"structures": [
+			{"t": "block", "r": [26, 3, 28, 3], "h": 1.1, "tex": "concrete"},
+			{"t": "block", "r": [3, 11, 5, 11], "h": 1.1, "tex": "concrete"},
+			{"t": "block", "r": [28, 10, 30, 10], "h": 1.1, "tex": "concrete"},
+			{"t": "block", "r": [11, 17, 13, 17], "h": 1.1, "tex": "concrete"},
+			{"t": "block", "r": [13, 21, 15, 21], "h": 1.1, "tex": "concrete"},
+			{"t": "block", "r": [26, 23, 28, 23], "h": 1.1, "tex": "concrete"},
+			{"t": "platform", "r": [9, 7, 14, 7], "h": 2.6, "tex": "planks", "square": true},
+			{"t": "ramp", "r": [15, 7, 16, 7], "up": "w", "h0": 0.0, "h1": 2.6, "tex": "planks", "square": true},
+			{"t": "platform", "r": [25, 14, 30, 14], "h": 2.6, "tex": "planks", "square": true},
+			{"t": "ramp", "r": [31, 14, 32, 14], "up": "w", "h0": 0.0, "h1": 2.6, "tex": "planks", "square": true},
+		],
+		"units": [["warden", 2, 1, 0.0], ["warden", 11, 1, 0.0], ["warden", 20, 4, 0.0], ["shield", 25, 2, 0.0], ["warden", 1, 12, 0.0], ["warden", 12, 11, 0.0], ["warden", 12, 10, 0.0], ["warden", 23, 10, 0.0], ["warden", 31, 12, 0.0], ["shield", 26, 7, 0.0], ["warden", 3, 14, 0.0], ["warden", 13, 14, 0.0], ["warden", 20, 18, 0.0], ["warden", 11, 20, 0.0], ["warden", 23, 22, 0.0], ["shield", 32, 22, 0.0], ["marksman", 10, 7, 2.6], ["marksman", 26, 14, 2.6], ["smg", 3, 23, 0.0], ["ammo", 4, 23, 0.0], ["armor", 5, 23, 0.0], ["shotgun", 3, 22, 0.0], ["grenade", 4, 22, 0.0]],
+		"clutter": [],
+		"extra": [["crate", Vector2i(2, 4)], ["crate", Vector2i(6, 2)], ["barrel", Vector2i(10, 4)], ["block", Vector2i(13, 2)], ["block", Vector2i(19, 1)], ["cabinet", Vector2i(19, 4)], ["block", Vector2i(29, 1)], ["crate", Vector2i(30, 3)], ["crate", Vector2i(3, 10)], ["block", Vector2i(1, 10)], ["block", Vector2i(11, 7)], ["crate", Vector2i(10, 10)], ["barrel", Vector2i(21, 12)], ["crate", Vector2i(18, 12)], ["cabinet", Vector2i(28, 7)], ["crate", Vector2i(26, 10)], ["crate", Vector2i(7, 15)], ["crate", Vector2i(6, 16)], ["barrel", Vector2i(14, 17)], ["barrel", Vector2i(15, 14)], ["crate", Vector2i(23, 17)], ["crate", Vector2i(23, 14)], ["block", Vector2i(32, 18)], ["crate", Vector2i(26, 16)], ["crate", Vector2i(15, 20)], ["crate", Vector2i(16, 23)], ["crate", Vector2i(23, 21)], ["crate", Vector2i(20, 20)], ["barrel", Vector2i(25, 21)], ["cabinet", Vector2i(29, 22)]],
+		"checkpoints": [],
+		"spawners": [],
+		"stations": [],
+		"light_zones": [],
+		"genes": [],
+		"free_helix": false,
+	},
 	"sandbox": {
 		"title": "SANDBOX",
 		"subtitle": "TEST CHAMBER  -  SHOOT A CONSOLE BUTTON TO SPAWN",
@@ -1097,6 +1167,7 @@ const DEFS := {
 		"blurb": "Every weapon, spawner consoles and a spawn menu. No objective.",
 		"objective": "TAP SPAWN FOR THE SPAWN MENU",
 		"start_yaw": PI,
+		"sky": [Color(0.26, 0.5, 0.84), Color(0.72, 0.8, 0.9), 0.35],
 		"sandbox": true,
 		"map": [
 			"##########################",

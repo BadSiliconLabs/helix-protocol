@@ -528,7 +528,8 @@ class _Gen:
 			"water": [[1, 1, N - 2, N - 2, SEA_Y, -7.5]],
 			"water_sky": Color(0.56, 0.7, 0.8),
 			# sea haze: the far side of the island fades into the sky
-			"fog": [Color(0.6, 0.66, 0.72), 0.0032, 0.0, 0.012],
+			"fog": [Color(0.66, 0.76, 0.86), 0.0032, 0.0, 0.012],
+			"sky": [Color(0.24, 0.47, 0.82), Color(0.68, 0.79, 0.9), 0.38],
 			"woods": [[2, 2, N - 3, N - 3, 0.3]],
 			"rocks": [[2, 2, N - 3, N - 3, 40]],
 			"paths": paths,

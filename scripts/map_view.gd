@@ -15,11 +15,11 @@ func setup(level: Level) -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	tex = ImageTexture.create_from_image(_render())
+	tex = ImageTexture.create_from_image(MapView.render(lv))
 
 
-## One pixel per cell.
-func _render() -> Image:
+## One pixel per cell (also the HUD's minimap).
+static func render(lv: Level) -> Image:
 	var img := Image.create(lv.w, lv.h, false, Image.FORMAT_RGBA8)
 	var sea_y: float = lv.def.water[0][4] if lv.def.has("water") and lv.def.get("open_world", false) else -INF
 	var lo := INF

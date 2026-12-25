@@ -1497,9 +1497,54 @@ func _select(k: String) -> void:
 
 # ------------------------------------------------------------ feedback ----
 
+## Laser sight: a red dot where the gun points (firearms, not while
+## sprinting or reloading).
+var _laser: MeshInstance3D
+
+
+func _laser_tick() -> void:
+	var on: bool = alive and cur in ["pistol", "smg", "shotgun"] and sprint_k < 0.3 and G.settings.get("laser", true) and not G.ghost
+	if _laser == null:
+		if not on:
+			return
+		_laser = MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.022
+		sm.height = 0.044
+		sm.radial_segments = 6
+		sm.rings = 3
+		_laser.mesh = sm
+		var lm := StandardMaterial3D.new()
+		lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		lm.albedo_color = Color(1.0, 0.08, 0.05)
+		lm.emission_enabled = true
+		lm.emission = Color(1.0, 0.1, 0.05) * 2.0
+		_laser.material_override = lm
+		_laser.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_laser.top_level = true
+		add_child(_laser)
+	if not on:
+		_laser.visible = false
+		return
+	var o := cam.global_position
+	var fwd := -cam.global_transform.basis.z
+	var q := PhysicsRayQueryParameters3D.create(o, o + fwd * 60.0, G.L_WORLD | G.L_ENEMY | G.L_PROP | G.L_OOZE)
+	q.exclude = [get_rid()]
+	var r := get_world_3d().direct_space_state.intersect_ray(q)
+	if r.is_empty():
+		_laser.visible = false
+		return
+	_laser.visible = true
+	var hp: Vector3 = r.position
+	_laser.global_position = hp + (r.normal as Vector3) * 0.01
+	# (the dot stays about the same size on screen, a little bigger far off)
+	_laser.scale = Vector3.ONE * clampf(o.distance_to(hp) * 0.06, 0.6, 2.5)
+
+
 func _process(dt: float) -> void:
 	if cam == null:
 		return
+	_laser_tick()
 	punch = move_toward(punch, 0.0, dt * (0.3 + absf(punch) * 8.0))
 	head.rotation.x = pitch + punch
 	kick = move_toward(kick, 0.0, dt * 8.0)

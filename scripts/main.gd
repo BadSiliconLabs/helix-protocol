@@ -165,6 +165,64 @@ func _level_fog() -> void:
 	world_env.fog_height_density = fog_hdens
 
 
+## The sky: a gradient from the horizon up, clouds drifting over it (two
+## layers of noise projected on a plane overhead), a glow round the sun.
+## Level def "sky": [zenith colour, horizon colour, cloud cover 0..1].
+const SKY_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, fog_disabled, shadows_disabled;
+uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform vec4 zenith : source_color = vec4(0.28, 0.5, 0.82, 1.0);
+uniform vec4 horizon : source_color = vec4(0.72, 0.8, 0.88, 1.0);
+uniform vec4 cloud : source_color = vec4(0.96, 0.97, 1.0, 1.0);
+uniform float cover = 0.4;
+uniform vec3 sun_dir = vec3(0.45, 0.8, 0.35);
+varying vec3 dir;
+void vertex() {
+	dir = VERTEX;
+}
+void fragment() {
+	vec3 d = normalize(dir);
+	float h = clamp(d.y, 0.0, 1.0);
+	vec3 c = mix(horizon.rgb, zenith.rgb, pow(h, 0.55));
+	if (d.y < 0.0) {
+		c = horizon.rgb * 0.92;
+	}
+	// clouds on a plane overhead, thinning out towards the horizon
+	if (d.y > 0.02) {
+		vec2 p = d.xz / (d.y + 0.08) * 0.22;
+		float n = texture(noise, p * 0.5 + vec2(TIME * 0.004, TIME * 0.0015)).r;
+		n += 0.5 * texture(noise, p * 1.7 - vec2(TIME * 0.006, 0.0)).r;
+		n /= 1.5;
+		float k = smoothstep(1.0 - cover, 1.0 - cover + 0.22, n) * smoothstep(0.02, 0.25, d.y);
+		// lit tops, greyer undersides
+		vec3 cc = mix(cloud.rgb * 0.78, cloud.rgb, smoothstep(0.4, 0.9, n));
+		c = mix(c, cc, k * 0.95);
+	}
+	vec3 s = normalize(sun_dir);
+	float sd = max(dot(d, s), 0.0);
+	c += vec3(1.0, 0.92, 0.75) * (pow(sd, 400.0) * 3.0 + pow(sd, 12.0) * 0.18);
+	ALBEDO = c;
+}
+"""
+var sky_mat: ShaderMaterial
+
+
+func _sky_mat() -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = SKY_SHADER
+	sky_mat = ShaderMaterial.new()
+	sky_mat.shader = sh
+	sky_mat.set_shader_parameter("noise", TexGen.macro_noise())
+	sky_mat.set_shader_parameter("sun_dir", Level.SUN)
+	var sk: Array = level_def.get("sky", [Color(0.42, 0.45, 0.5), Color(0.56, 0.58, 0.61), 0.85])
+	sky_mat.set_shader_parameter("zenith", sk[0])
+	sky_mat.set_shader_parameter("horizon", sk[1])
+	sky_mat.set_shader_parameter("cover", float(sk[2]))
+	sky_mat.set_shader_parameter("cloud", Color(0.96, 0.97, 1.0) if float(sk[2]) < 0.7 else Color(0.66, 0.68, 0.71))
+	return sky_mat
+
+
 func _setup_env() -> void:
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
@@ -262,6 +320,7 @@ func _load_world(actors: bool, level_id := "ch1") -> void:
 	G.level = lvl
 	lvl.build(level_def)
 	_level_fog()
+	_clear_t = 0.0
 	var fx := Fx.new()
 	world.add_child(fx)
 	G.fx = fx
@@ -277,12 +336,7 @@ func _load_world(actors: bool, level_id := "ch1") -> void:
 	sm.radial_segments = 24
 	sm.rings = 12
 	sky.mesh = sm
-	var skm := StandardMaterial3D.new()
-	skm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	skm.albedo_texture = TexGen.tex("sky")
-	skm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	skm.set("disable_fog", true)
-	sky.material_override = skm
+	sky.material_override = _sky_mat()
 	sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(sky)
 
@@ -717,8 +771,27 @@ func _auto_res(dt: float) -> void:
 		vp.scaling_3d_scale = cur
 
 
+## Challenge levels ("clear_all"): done when the last hostile is down.
+var _clear_t := 0.0
+
+
+func _check_cleared(dt: float) -> void:
+	if state != "play" or not level_def.get("clear_all", false):
+		return
+	_clear_t += dt
+	if _clear_t < 2.0 or int(_clear_t * 2.0) == int((_clear_t - dt) * 2.0):
+		return
+	for e in G.enemies:
+		if is_instance_valid(e) and e.alive:
+			return
+	if hud:
+		hud.message("HOUSE CLEAR")
+	level_complete()
+
+
 func _process(dt: float) -> void:
 	_auto_res(dt)
+	_check_cleared(dt)
 	var cam := get_viewport().get_camera_3d()
 	if sky and cam:
 		sky.global_position = cam.global_position
@@ -841,7 +914,7 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.19", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.20", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()
@@ -1017,6 +1090,7 @@ func _build_options() -> void:
 	_toggle("SHOW FPS", "fps")
 	_toggle("FLUID OOZE (SDF)", "ooze_sdf")
 	_toggle("AUTO RESOLUTION", "autores")
+	_toggle("LASER SIGHT", "laser")
 	# lighting quality: cycles classic -> dynamic -> high
 	var lname := {"classic": "CLASSIC (BAKED)", "dynamic": "DYNAMIC", "high": "DYNAMIC HIGH"}
 	var lb := Ui.make_button("LIGHTING: " + str(lname.get(G.settings.light, "DYNAMIC")), Ui.AMBER, Ui.XS, 400)

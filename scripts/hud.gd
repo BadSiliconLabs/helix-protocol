@@ -177,6 +177,8 @@ func close_overlay() -> void:
 
 func _process(dt: float) -> void:
 	var rdt := dt / maxf(Engine.time_scale, 0.01)
+	if G.main and G.main.state == "play":
+		play_t += dt
 	hm_t = maxf(0.0, hm_t - rdt)
 	msg_t = maxf(0.0, msg_t - rdt)
 	msg_age += rdt
@@ -464,6 +466,8 @@ func _paint(c: CanvasItem) -> void:
 		sy -= 32.0
 	subs = subs.filter(func(x): return float(x[3]) > 0.0)
 	_paint_story(c, vs, vit, touch_mode, screens_open)
+	if G.story == null and not screens_open:
+		_paint_minimap(c, vs, vit, touch_mode)
 	if not screens_open:
 		_paint_boss(c, vs, p)
 	if not screens_open:
@@ -515,6 +519,70 @@ func _paint_boss(c: CanvasItem, vs: Vector2, p: Player) -> void:
 		if e.plates > 0:
 			_txt(c, r.position + Vector2(130, 20), "ARMOURED - TEAR THE PLATES OFF (GRAB)", 13, Color(Ui.BONE, 0.75))
 		return
+
+
+## Levels without a story: a minimap (north up, you in the middle, the
+## exit / evac and live markers on it), the time on the clock and how many
+## enemies are left.
+var _mini_tex: ImageTexture
+var _mini_lv: Level = null
+var play_t := 0.0
+var _mini_exit := Vector3.INF
+
+
+func _paint_minimap(c: CanvasItem, vs: Vector2, vit: Rect2, touch_mode: bool) -> void:
+	var lv: Level = G.level
+	var p: Player = G.player
+	if lv == null or p == null or not is_instance_valid(lv):
+		return
+	if _mini_lv != lv:
+		_mini_lv = lv
+		_mini_tex = ImageTexture.create_from_image(MapView.render(lv))
+		play_t = 0.0
+		var ex := Vector2.ZERO
+		var n := 0
+		for z in lv.h:
+			for x in lv.w:
+				if lv.ch(x, z) == "X":
+					ex += Vector2(x + 0.5, z + 0.5)
+					n += 1
+		_mini_exit = Vector3(ex.x / n * Level.CELL, 0, ex.y / n * Level.CELL) if n > 0 else Vector3.INF
+	var size := 176.0
+	var pos := Vector2(16, (vit.end.y + 14.0) if touch_mode else 16.0)
+	var r := Rect2(pos, Vector2(size, size))
+	c.draw_style_box(Ui.panel(0.42), r.grow(4.0))
+	var cells := 22.0
+	var pc := Vector2(p.global_position.x, p.global_position.z) / Level.CELL
+	var src := Rect2(pc - Vector2(cells, cells) * 0.5, Vector2(cells, cells))
+	c.draw_texture_rect_region(_mini_tex, r, src, Color(1, 1, 1, 0.82))
+	var k := size / cells
+	var to_r := func(w: Vector3) -> Vector2:
+		return r.position + (Vector2(w.x, w.z) / Level.CELL - src.position) * k
+	# live markers and the exit, kept on the edge when out of range
+	var pts: Array = []
+	for mk in lv.markers:
+		pts.append([mk[1], mk[2]])
+	if _mini_exit != Vector3.INF:
+		pts.append([_mini_exit, Color(0.95, 0.3, 0.2)])
+	for pt in pts:
+		var q: Vector2 = to_r.call(pt[0])
+		var ctr := r.get_center()
+		if not r.grow(-6.0).has_point(q):
+			q = ctr + (q - ctr).limit_length(size * 0.5 - 6.0)
+		c.draw_circle(q, 4.5, pt[1])
+	# you
+	var ctr2 := r.get_center()
+	var f := Vector2(-sin(p.yaw), -cos(p.yaw))
+	var sd := Vector2(-f.y, f.x)
+	c.draw_colored_polygon(PackedVector2Array([ctr2 + f * 9.0, ctr2 - f * 6.0 + sd * 6.0, ctr2 - f * 3.0, ctr2 - f * 6.0 - sd * 6.0]), Ui.TEAL)
+	# the clock and who's left
+	var left := 0
+	for e in G.enemies:
+		if is_instance_valid(e) and e.alive:
+			left += 1
+	var t := int(play_t)
+	_txt(c, pos + Vector2(2, size + 30), "%02d:%02d" % [t / 60, t % 60], Ui.SM, Ui.TEAL)
+	_txt(c, pos + Vector2(size - 122, size + 30), "%d LEFT" % left, Ui.SM, Ui.TEAL, HORIZONTAL_ALIGNMENT_RIGHT, 120)
 
 
 ## Story levels: quest log (top left) and the countdown (top centre).
@@ -619,7 +687,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 3.19", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 3.20", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)

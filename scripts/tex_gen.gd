@@ -591,7 +591,13 @@ static var _hd_shaders := {}
 static var _hd_tex := {}
 
 
+## materials made from another's photo textures, tinted
+const HD_ALIAS := {"sand": ["dirt", Color(1.18, 1.06, 0.88)]}
+
+
 static func hd_ok(tname: String) -> bool:
+	if HD_ALIAS.has(tname):
+		return hd_ok(str(HD_ALIAS[tname][0]))
 	return HD.has(tname) and str(G.settings.get("tex", "hd")) == "hd" and ResourceLoader.exists("res://textures/hd/%s_c.jpg" % tname)
 
 
@@ -604,6 +610,10 @@ static func _hd_t(tname: String, kind: String) -> Texture2D:
 
 
 static func _hd_mat(tname: String, cull := "cull_back") -> ShaderMaterial:
+	if HD_ALIAS.has(tname):
+		var am := _hd_mat(str(HD_ALIAS[tname][0]), cull)
+		am.set_shader_parameter("tint", HD_ALIAS[tname][1])
+		return am
 	if not _hd_shaders.has(cull):
 		var sh := Shader.new()
 		sh.code = HD_SHADER % cull
