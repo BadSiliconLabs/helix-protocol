@@ -85,6 +85,14 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.24: buildings, not boxes.** The levels felt like a maze of rooms with no way out of
+  them. Now, everywhere: **windows** wherever a room backs onto the open air (a sill, a deep reveal
+  through the wall, a steel frame and glass; daylight falls into the room), and **skylights** in
+  the big rooms (a light well up through the roof, glass, a soft shaft of light, daylight on the
+  floor). **Chapter 1 is redrawn** as a building you move through: a lab wing on its own corridor,
+  an office wing along a spine corridor with offices either side, a tall lobby under skylights
+  joining them, a passage out to the courtyard, a loading bay into the warehouse, and a long
+  service corridor past the security office to the evac lift.
 - **v3.23: a design language for the levels.** Every indoor space now follows the same
   architectural vocabulary, generated from the maps: **two-tone walls** (a darker lower band with a
   steel trim rail at waist height), **light strips** in each area's own colour along the top of

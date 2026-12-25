@@ -65,7 +65,7 @@ func _ready() -> void:
 		e.queue_free()
 	var lv: Level = G.level
 	var p: Player = G.player
-	p.global_position = lv.cell_center(27, 5) + Vector3(0, 0.1, 0)
+	p.global_position = lv.cell_center(31, 6) + Vector3(0, 0.1, 0)
 	p.yaw = -PI * 0.5
 	p.rotation.y = p.yaw
 	p.velocity = Vector3.ZERO
@@ -74,9 +74,9 @@ func _ready() -> void:
 	await wait(2.6)
 	p.touch_move = Vector2.ZERO
 	var c := lv.world_to_cell(p.global_position)
-	ok(c.x >= 31 and p.global_position.y > 1.3, "the player climbs onto the terrace (cell %s, y %.2f)" % [c, p.global_position.y])
+	ok(c.x >= 35 and p.global_position.y > 1.3, "the player climbs onto the terrace (cell %s, y %.2f)" % [c, p.global_position.y])
 	# ...and walks off the ledge back down (no invisible wall)
-	p.global_position = lv.cell_center(33, 10) + Vector3(0, 0.1, 0)
+	p.global_position = lv.cell_center(37, 11) + Vector3(0, 0.1, 0)
 	p.yaw = PI * 0.5
 	p.rotation.y = p.yaw
 	await wait(0.3)
@@ -85,23 +85,23 @@ func _ready() -> void:
 	p.touch_move = Vector2.ZERO
 	await wait(0.5)
 	c = lv.world_to_cell(p.global_position)
-	ok(c.x <= 30 and p.global_position.y < 0.3, "...and drops off its edge (cell %s, y %.2f)" % [c, p.global_position.y])
+	ok(c.x <= 34 and p.global_position.y < 0.3, "...and drops off its edge (cell %s, y %.2f)" % [c, p.global_position.y])
 	# into the warehouse pit and out by the stairs
-	p.global_position = lv.cell_center(28, 22) + Vector3(0, 0.2, 0)
+	p.global_position = lv.cell_center(25, 30) + Vector3(0, 0.2, 0)
 	await wait(0.5)
 	ok(absf(p.global_position.y + 1.2) < 0.15, "the warehouse pit floor is at -1.2 (%.2f)" % p.global_position.y)
 	# an enemy follows the player up the stairs
 	G.ai_off = false
 	var h := Enemy.new()
 	G.main.world.add_child(h)
-	h.setup("husk", lv.cell_center(26, 3))
-	p.global_position = lv.cell_center(36, 6) + Vector3(0, 0.1, 0)
+	h.setup("husk", lv.cell_center(30, 4))
+	p.global_position = lv.cell_center(38, 6) + Vector3(0, 0.1, 0)
 	h.alert()
 	h.threat = p
 	var up := false
 	for i in 120:
 		await wait(0.1)
-		if lv.world_to_cell(h.global_position).x >= 32 and h.global_position.y > 1.3:
+		if lv.world_to_cell(h.global_position).x >= 35 and h.global_position.y > 1.3:
 			up = true
 			break
 	ok(up, "a husk follows up the stairs (at %s, y %.2f)" % [lv.world_to_cell(h.global_position), h.global_position.y])

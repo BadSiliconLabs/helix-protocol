@@ -29,6 +29,13 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.24)
+- [x] Windows (1- and 2-cell walls) and skylights with light shafts + baked daylight
+- [x] Chapter 1 redrawn with corridors, lobby, wings (pilot for the other chapters)
+
+## Next (levels)
+- [ ] Redraw chapters 2-7 the same way (corridors, varied rooms), keeping story triggers
+
 ## Done (v3.23)
 - [x] Level design language: two-tone walls + trim, accent light strips, door frames + chevrons, floor walkway paint, ceiling grid, room-code signs, hall columns
 

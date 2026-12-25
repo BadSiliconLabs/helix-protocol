@@ -699,6 +699,7 @@ func build(d: Dictionary = Levels.DEFS["ch1"]) -> void:
 	var _t42 := Time.get_ticks_msec()
 	_build_doors()
 	_build_signs()
+	_build_shafts()
 	if profile: print("_build_doors() %d ms" % (Time.get_ticks_msec() - _t42))
 	var _t45 := Time.get_ticks_msec()
 	_build_nav()
@@ -869,6 +870,10 @@ func light_at(p: Vector3, n: Vector3, kind := -1) -> Color:
 			if is_out(c.x + d.x, c.y + d.y):
 				col += Color(0.16, 0.17, 0.19)
 				break
+		# daylight through windows and skylights
+		var dl: float = _daylight.get(c, 0.0)
+		if dl > 0.0:
+			col += Color(0.5, 0.53, 0.58) * dl * (0.75 if dynamic else 1.0)
 	for L in _lights_near(c):
 		var lp: Vector3 = L.pos
 		var dv := lp - q
@@ -1068,7 +1073,7 @@ func _dress() -> void:
 				var idx := (x * along.x + z * along.y)
 				var run_ok := is_solid(wx - along.x, wz - along.y) and is_solid(wx + along.x, wz + along.y) \
 					and not is_solid(x - along.x, z - along.y) and not is_solid(x + along.x, z + along.y)
-				if run_ok and idx % 3 == 1 and hgt <= 6.0:
+				if run_ok and idx % 3 == 1 and hgt <= 6.0 and not _windows.has(Vector2i(wx, wz)):
 					var mid := o + ua * 0.5
 					var side := ua.normalized()
 					var pw := 0.22
@@ -1344,6 +1349,7 @@ func _wall_key(c: String) -> String:
 
 
 func _build_mesh() -> void:
+	_find_openings()
 	for z in h:
 		for x in w:
 			if is_solid(x, z):
@@ -1361,6 +1367,10 @@ func _build_mesh() -> void:
 					var fo: Vector3 = f[0]
 					fo.y = nb
 					_ao_base = nb
+					if _windows.has(Vector2i(x, z)) and hgt > WIN_TOP + 0.2:
+						_window_face(key, fo, f[1], f[2], hgt, not is_out(nx, nz), int(_windows[Vector2i(x, z)]))
+						_ao_base = 0.0
+						continue
 					if _sunk and is_terrain(nx, nz):
 						# (walls along carved ground reach down past the river bed)
 						fo.y -= 5.0
@@ -1413,7 +1423,9 @@ func _build_mesh() -> void:
 				_terrain_cell(x, z, fk)
 				continue
 			_quad(fk, o, Vector3(CELL, 0, 0), Vector3(0, 0, CELL), Vector3.UP, 2, 2, Vector2.ZERO, Vector2.ONE, 1)
-			if not is_out(x, z):
+			if not is_out(x, z) and _skylights.has(Vector2i(x, z)):
+				_skylight(x, z, o, ceil_h(x, z))
+			elif not is_out(x, z):
 				_quad("ceiling", Vector3(o.x, ceil_h(x, z), o.z), Vector3(CELL, 0, 0), Vector3(0, 0, CELL), Vector3.DOWN, 2, 2, Vector2.ZERO, Vector2.ONE, 2)
 			_ao_base = 0.0
 			# lintel above doors that open onto the courtyard
@@ -1447,7 +1459,7 @@ func _build_mesh() -> void:
 		# walls must block lamp light (shadows), or it bleeds into the next room
 		# only walls can block light; floors and ceilings never need to cast
 		# (open ground doesn't either: it only shades itself, badly, under the sun)
-		var caster := dynamic and parts[0] not in ["floor", "ground", "exit", "ceiling", "grass", "dirt", "forest", "accent", "paint", "hazard", "sand"]
+		var caster := dynamic and parts[0] not in ["floor", "ground", "exit", "ceiling", "grass", "dirt", "forest", "accent", "paint", "hazard", "sand", "glass"]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if caster else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 	_sts.clear()
@@ -1533,6 +1545,15 @@ func _special_mat(key: String) -> Material:
 			_accent_mat.vertex_color_use_as_albedo = true
 			_accent_mat.albedo_color = Color(1.7, 1.7, 1.7)
 		return _accent_mat
+	if key == "glass":
+		var gm := StandardMaterial3D.new()
+		gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		gm.albedo_color = Color(0.62, 0.74, 0.8, 0.14)
+		gm.roughness = 0.05
+		gm.metallic_specular = 0.9
+		gm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		return gm
 	if key == "paint":
 		if _paint_mat == null:
 			_paint_mat = TexGen.mat("concrete").duplicate()
@@ -1540,6 +1561,191 @@ func _special_mat(key: String) -> Material:
 			_paint_mat.set_shader_parameter("macro", 0.0)
 		return _paint_mat
 	return TexGen.mat(key)
+
+
+# ------------------------------------------------------------- openness ----
+## Windows where one wall stands between a room and the open air, and
+## skylights in big rooms: views out, daylight in (baked), light shafts.
+const WIN_SILL := 1.0
+const WIN_TOP := 2.3
+const WIN_MARGIN := 0.35
+var _windows := {}     # wall cell -> reveal depth in cells (0: the far cell of a thick wall)
+var _skylights := {}   # floor cell -> true
+var _daylight := {}    # cell -> extra daylight 0..1
+var _shafts: Array = []
+
+
+func _find_openings() -> void:
+	_windows.clear()
+	_skylights.clear()
+	_daylight.clear()
+	if def.get("no_openings", false):
+		return
+	for z in range(1, h - 1):
+		for x in range(1, w - 1):
+			var c := ch(x, z)
+			if not "#MTBR".contains(c) or (x + z) % 2 != 0:
+				continue
+			for ax in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
+				var a: Vector2i = Vector2i(x, z) + ax
+				var b: Vector2i = Vector2i(x, z) - ax
+				var thick := 1
+				# (walls two cells thick: look through both)
+				if not is_solid(a.x, a.y) and is_solid(b.x, b.y) and "#MTBR".contains(ch(b.x, b.y)) and not _windows.has(b):
+					var b2: Vector2i = b - ax
+					if not is_solid(b2.x, b2.y) and is_out(b2.x, b2.y) and not is_out(a.x, a.y):
+						var pp2 := Vector2i(ax.y, ax.x)
+						if is_solid(b.x + pp2.x, b.y + pp2.y) and is_solid(b.x - pp2.x, b.y - pp2.y):
+							b = b2
+							thick = 2
+				if is_solid(a.x, a.y) or is_solid(b.x, b.y):
+					continue
+				var a_in := not is_out(a.x, a.y) and ch(a.x, a.y) != "D"
+				var b_in := not is_out(b.x, b.y) and ch(b.x, b.y) != "D"
+				if a_in == b_in:
+					continue
+				var inside: Vector2i = a if a_in else b
+				# a straight wall, no doors next to it, room enough under the ceiling
+				var pp := Vector2i(ax.y, ax.x)
+				if not is_solid(x + pp.x, z + pp.y) or not is_solid(x - pp.x, z - pp.y):
+					continue
+				if ch(inside.x + pp.x, inside.y + pp.y) == "D" or ch(inside.x - pp.x, inside.y - pp.y) == "D":
+					continue
+				if ceil_h(inside.x, inside.y) - base_at(inside.x, inside.y) < WIN_TOP + 0.4 or absf(base_at(a.x, a.y) - base_at(b.x, b.y)) > 0.05:
+					continue
+				if thick == 2:
+					if inside != a:
+						continue
+					_windows[Vector2i(x, z)] = 2
+					_windows[Vector2i(x, z) - ax] = 0
+				else:
+					_windows[Vector2i(x, z)] = 1
+				# daylight spills in: strongest by the window, fading into the room
+				var into: Vector2i = inside - Vector2i(x, z)
+				for k in 4:
+					for l in range(-1, 2):
+						var dc: Vector2i = inside + into * k + pp * l
+						var v := (1.0 - k * 0.24) * (1.0 if l == 0 else 0.55) * 0.55
+						_daylight[dc] = maxf(_daylight.get(dc, 0.0), v)
+				break
+	# skylights: in big rooms, between the beams, not where a lamp hangs
+	var sizes := {}
+	for i in room.size():
+		if room[i] >= 0:
+			sizes[room[i]] = sizes.get(room[i], 0) + 1
+	for z in range(1, h - 1):
+		for x in range(1, w - 1):
+			if x % 3 != 1 or z % 3 != 1 or is_out(x, z) or ch(x, z) != ".":
+				continue
+			if sizes.get(room[z * w + x], 0) < 40 or ceil_h(x, z) - base_at(x, z) > 6.5:
+				continue
+			var ok := true
+			for d in DIRS8:
+				var nc: Vector2i = Vector2i(x, z) + d
+				if is_solid(nc.x, nc.y) or is_out(nc.x, nc.y) or ch(nc.x, nc.y) in ["D", "L"]:
+					ok = false
+			if not ok or decks.has(Vector2i(x, z)):
+				continue
+			_skylights[Vector2i(x, z)] = true
+			for dz in range(-2, 3):
+				for dx in range(-2, 3):
+					var dc := Vector2i(x + dx, z + dz)
+					var v := 0.85 * (1.0 - Vector2(dx, dz).length() / 3.2)
+					if v > 0.0:
+						_daylight[dc] = maxf(_daylight.get(dc, 0.0), v)
+
+
+## A window wall face: solid below the sill and above the lintel, posts
+## either side of the opening, and (once per window, from the room side)
+## the deep reveal through the wall with a pane of glass.
+func _window_face(key: String, fo: Vector3, ua: Vector3, nn: Vector3, hgt: float, inside: bool, cells := 1) -> void:
+	var side := ua.normalized()
+	var wdt := ua.length()
+	if inside:
+		_tint = Color(0.6, 0.61, 0.66)
+	_quad(key, fo, ua, Vector3(0, WIN_SILL, 0), nn, 2, 1, Vector2(0, hgt / H_IN), Vector2(1, -WIN_SILL / H_IN), 0)
+	_tint = Color.WHITE
+	_quad(key, fo + Vector3(0, WIN_TOP, 0), ua, Vector3(0, hgt - WIN_TOP, 0), nn, 2, 1, Vector2(0, (hgt - WIN_TOP) / H_IN), Vector2(1, -(hgt - WIN_TOP) / H_IN), 0)
+	for e in [0.0, wdt - WIN_MARGIN]:
+		_quad(key, fo + side * e + Vector3(0, WIN_SILL, 0), side * WIN_MARGIN, Vector3(0, WIN_TOP - WIN_SILL, 0), nn, 1, 1, Vector2.ZERO, Vector2(WIN_MARGIN / CELL, -(WIN_TOP - WIN_SILL) / H_IN), 0)
+	if not inside or cells == 0:
+		return
+	# the reveal: from this face back through the wall
+	var a := fo + side * WIN_MARGIN
+	var ow := wdt - WIN_MARGIN * 2.0
+	var depth := -nn * CELL * cells
+	_quad("concrete", a + Vector3(0, WIN_SILL, 0), side * ow, depth, Vector3.UP, 1, 1, Vector2.ZERO, Vector2(1, 1), 0)
+	_quad("concrete", a + Vector3(0, WIN_TOP, 0), side * ow, depth, Vector3.DOWN, 1, 1, Vector2.ZERO, Vector2(1, 1), 0)
+	_quad("concrete", a + Vector3(0, WIN_SILL, 0), depth, Vector3(0, WIN_TOP - WIN_SILL, 0), side, 1, 1, Vector2.ZERO, Vector2(1, 0.5), 0)
+	_quad("concrete", a + side * ow + Vector3(0, WIN_SILL, 0), depth, Vector3(0, WIN_TOP - WIN_SILL, 0), -side, 1, 1, Vector2.ZERO, Vector2(1, 0.5), 0)
+	# steel frame and the glass, set in the middle of the wall
+	var mid := a + depth * 0.5
+	_quad("gunmetal", mid + Vector3(0, WIN_SILL, 0), side * ow, Vector3(0, 0.06, 0), nn, 1, 1, Vector2.ZERO, Vector2(1, 0.05), 0)
+	_quad("gunmetal", mid + Vector3(0, WIN_TOP - 0.06, 0), side * ow, Vector3(0, 0.06, 0), nn, 1, 1, Vector2.ZERO, Vector2(1, 0.05), 0)
+	_quad("gunmetal", mid + side * (ow * 0.5 - 0.03) + Vector3(0, WIN_SILL, 0), side * 0.06, Vector3(0, WIN_TOP - WIN_SILL, 0), nn, 1, 1, Vector2.ZERO, Vector2(0.05, 1), 0)
+	_quad("glass", mid + Vector3(0, WIN_SILL, 0), side * ow, Vector3(0, WIN_TOP - WIN_SILL, 0), nn, 1, 1, Vector2.ZERO, Vector2.ONE, 0)
+
+
+## A skylight: the ceiling as a frame round an opening, a light well up
+## through the roof, glass on top, a shaft of light below.
+func _skylight(x: int, z: int, o: Vector3, cy: float) -> void:
+	var m := 0.35
+	var inner := CELL - m * 2.0
+	var top := cy + 0.9
+	o.y = cy
+	_quad("ceiling", o, Vector3(CELL, 0, 0), Vector3(0, 0, m), Vector3.DOWN, 1, 1, Vector2.ZERO, Vector2(1, 0.14), 2)
+	_quad("ceiling", o + Vector3(0, 0, CELL - m), Vector3(CELL, 0, 0), Vector3(0, 0, m), Vector3.DOWN, 1, 1, Vector2.ZERO, Vector2(1, 0.14), 2)
+	_quad("ceiling", o + Vector3(0, 0, m), Vector3(m, 0, 0), Vector3(0, 0, inner), Vector3.DOWN, 1, 1, Vector2.ZERO, Vector2(0.14, 0.72), 2)
+	_quad("ceiling", o + Vector3(CELL - m, 0, m), Vector3(m, 0, 0), Vector3(0, 0, inner), Vector3.DOWN, 1, 1, Vector2.ZERO, Vector2(0.14, 0.72), 2)
+	var a := o + Vector3(m, 0, m)
+	_quad("concrete", a, Vector3(inner, 0, 0), Vector3(0, top - cy, 0), Vector3(0, 0, 1), 1, 1, Vector2.ZERO, Vector2(1, 0.4), 0)
+	_quad("concrete", a + Vector3(0, 0, inner), Vector3(inner, 0, 0), Vector3(0, top - cy, 0), Vector3(0, 0, -1), 1, 1, Vector2.ZERO, Vector2(1, 0.4), 0)
+	_quad("concrete", a, Vector3(0, 0, inner), Vector3(0, top - cy, 0), Vector3(1, 0, 0), 1, 1, Vector2.ZERO, Vector2(1, 0.4), 0)
+	_quad("concrete", a + Vector3(inner, 0, 0), Vector3(0, 0, inner), Vector3(0, top - cy, 0), Vector3(-1, 0, 0), 1, 1, Vector2.ZERO, Vector2(1, 0.4), 0)
+	_quad("gunmetal", a + Vector3(inner * 0.5 - 0.03, top - 0.02, 0), Vector3(0.06, 0, 0), Vector3(0, 0, inner), Vector3.DOWN, 1, 1, Vector2.ZERO, Vector2(0.05, 1), 0)
+	_quad("glass", a + Vector3(0, top, 0), Vector3(inner, 0, 0), Vector3(0, 0, inner), Vector3.DOWN, 1, 1, Vector2.ZERO, Vector2.ONE, 2)
+	_shafts.append([Vector3((x + 0.5) * CELL, top, (z + 0.5) * CELL), top - base_at(x, z), inner, layer_of_cell(x, z)])
+
+
+## The light shafts under the skylights: two crossed soft, additive planes.
+func _build_shafts() -> void:
+	if _shafts.is_empty():
+		return
+	var gt := GradientTexture2D.new()
+	gt.fill_from = Vector2(0.5, 0.0)
+	gt.fill_to = Vector2(0.5, 1.0)
+	var gr := Gradient.new()
+	gr.set_color(0, Color(1.0, 0.96, 0.85, 0.16))
+	gr.set_color(1, Color(1.0, 0.96, 0.85, 0.0))
+	gt.gradient = gr
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	sm.albedo_texture = gt
+	sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	sm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	# (gone when you're right in it: a shaft of light, not a pane)
+	sm.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	sm.distance_fade_min_distance = 2.0
+	sm.distance_fade_max_distance = 7.0
+	for sh in _shafts:
+		var top: Vector3 = sh[0]
+		var hh: float = sh[1]
+		var wd: float = sh[2]
+		for rot in [0.0, PI * 0.5]:
+			var mi := MeshInstance3D.new()
+			var q := QuadMesh.new()
+			q.size = Vector2(wd, hh)
+			mi.mesh = q
+			mi.material_override = sm
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.layers = int(sh[3])
+			mi.visibility_range_end = 45.0
+			# leaning a little with the sun
+			mi.transform = Transform3D(Basis(Vector3.UP, rot) * Basis(Vector3(1, 0, 0), 0.12), top - Vector3(0, hh * 0.5, 0))
+			add_child(mi)
+	_shafts.clear()
 
 
 func _box_shape(body: StaticBody3D, center: Vector3, size: Vector3) -> void:
