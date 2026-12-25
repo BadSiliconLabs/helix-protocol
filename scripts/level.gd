@@ -17,6 +17,8 @@ const CELL := 2.5
 const H_IN := 3.0
 const H_OUT := 6.0
 const SUN := Vector3(0.45, 0.8, 0.35)
+## height of the darker lower band on indoor walls
+const WAINSCOT := 1.1
 ## level meshes are split into CHUNK x CHUNK cell blocks so frustum culling
 ## works and no block is touched by more lights than a mobile GPU allows
 const CHUNK := 4
@@ -696,6 +698,7 @@ func build(d: Dictionary = Levels.DEFS["ch1"]) -> void:
 	if profile: print("_build_lamps() %d ms" % (Time.get_ticks_msec() - _t39))
 	var _t42 := Time.get_ticks_msec()
 	_build_doors()
+	_build_signs()
 	if profile: print("_build_doors() %d ms" % (Time.get_ticks_msec() - _t42))
 	var _t45 := Time.get_ticks_msec()
 	_build_nav()
@@ -1049,6 +1052,17 @@ func _dress() -> void:
 				_quad("gunmetal", o + nn * 0.035 + Vector3(0, 0.14, 0), ua, -nn * 0.035, Vector3.UP, 1, 1, Vector2.ZERO, Vector2(1, 0.05), 0)
 				_quad("concrete", o + nn * 0.09 + Vector3(0, hgt - 0.16, 0), ua, Vector3(0, 0.16, 0), nn, 1, 1, Vector2.ZERO, Vector2(1, 0.1), 0)
 				_quad("concrete", o + Vector3(0, hgt - 0.16, 0), ua, nn * 0.09, Vector3.DOWN, 1, 1, Vector2.ZERO, Vector2(1, 0.05), 0)
+				if hgt > 2.0 and hgt <= 6.5:
+					# the trim rail on the two-tone line
+					_quad("gunmetal", o + nn * 0.045 + Vector3(0, WAINSCOT - 0.035, 0), ua, Vector3(0, 0.07, 0), nn, 1, 1, Vector2.ZERO, Vector2(1, 0.06), 0)
+					_quad("gunmetal", o + Vector3(0, WAINSCOT + 0.035, 0) + nn * 0.045, ua, -nn * 0.045, Vector3.UP, 1, 1, Vector2.ZERO, Vector2(1, 0.03), 0)
+					# a strip of light in the area's colour, just under the cornice
+					_flat_col = _accent(x, z)
+					_quad("accent", o + nn * 0.093 + Vector3(0, hgt - 0.24, 0), ua, Vector3(0, 0.07, 0), nn, 1, 1, Vector2.ZERO, Vector2.ONE, 0)
+					_flat_col = Color(0, 0, 0, 0)
+				# a painted walkway line on the floor along the wall
+				if c != "D" and not decks.has(Vector2i(x, z)):
+					_quad("paint", o + nn * 0.42 + Vector3(0, 0.006, 0), ua, nn * 0.07, Vector3.UP, 1, 1, Vector2.ZERO, Vector2(1, 0.05), 1)
 				# along a straight wall: pilasters every third cell
 				var along := Vector2i(absi(d.y), absi(d.x))
 				var idx := (x * along.x + z * along.y)
@@ -1062,6 +1076,10 @@ func _dress() -> void:
 					_quad(wk, mid - side * pw + nn * pd, side * pw * 2.0, Vector3(0, hgt, 0), nn, 1, maxi(2, int(hgt / 1.5)), Vector2.ZERO, Vector2(0.2, -hgt / H_IN), 0)
 					_quad(wk, mid - side * pw, nn * pd, Vector3(0, hgt, 0), -side, 1, maxi(2, int(hgt / 1.5)), Vector2.ZERO, Vector2(0.07, -hgt / H_IN), 0)
 					_quad(wk, mid + side * pw + nn * pd, -nn * pd, Vector3(0, hgt, 0), side, 1, maxi(2, int(hgt / 1.5)), Vector2.ZERO, Vector2(0.07, -hgt / H_IN), 0)
+					# a vertical light strip up the face of each pilaster
+					_flat_col = _accent(x, z)
+					_quad("accent", mid - side * 0.035 + nn * (pd + 0.006) + Vector3(0, WAINSCOT + 0.2, 0), side * 0.07, Vector3(0, hgt - WAINSCOT - 0.55, 0), nn, 1, 1, Vector2.ZERO, Vector2.ONE, 0)
+					_flat_col = Color(0, 0, 0, 0)
 					var pc := CollisionShape3D.new()
 					var pb := BoxShape3D.new()
 					pb.size = Vector3(absf(side.x) * pw * 2.0 + absf(nn.x) * pd, hgt, absf(side.z) * pw * 2.0 + absf(nn.z) * pd)
@@ -1073,6 +1091,8 @@ func _dress() -> void:
 					pipes.append([o + ua * 0.5 + nn * 0.16 + Vector3(0, hgt - 0.42, 0), ua.normalized(), CELL * 3.0, layer_of_cell(x, z)])
 	_ao_base = 0.0
 	_beams()
+	_beams_z()
+	_door_frames()
 	if not pipes.is_empty():
 
 		_build_pipes(pipes)
@@ -1101,6 +1121,102 @@ func _beams() -> void:
 			_quad("concrete", o, ua, Vector3(0, 0, 0.32), Vector3.DOWN, segs, 1, Vector2.ZERO, Vector2(segs, 0.12), 0)
 			_quad("concrete", o, ua, Vector3(0, 0.32, 0), Vector3(0, 0, -1), segs, 1, Vector2.ZERO, Vector2(segs, 0.12), 0)
 			_quad("concrete", o + Vector3(0, 0, 0.32), ua, Vector3(0, 0.32, 0), Vector3(0, 0, 1), segs, 1, Vector2.ZERO, Vector2(segs, 0.12), 0)
+
+
+## The accent colour for an area: its lamp colour, a little saturated.
+func _accent(x: int, z: int) -> Color:
+	var c := _zone_color(x, z)
+	return Color(c.r, c.g, c.b).lerp(Color(c.r * c.r, c.g * c.g, c.b * c.b), 0.35) * 0.95 + Color(0.03, 0.03, 0.03, 1.0)
+
+
+## The other way across: beams along Z every third column, so big ceilings
+## read as a grid (a hair lower where they cross the X beams).
+func _beams_z() -> void:
+	for x in range(1, w - 1):
+		if x % 3 != 0:
+			continue
+		var z := 0
+		while z < h:
+			if is_solid(x, z) or is_out(x, z) or ch(x, z) == "D" or ceil_h(x, z) > 6.0:
+				z += 1
+				continue
+			var z0 := z
+			var hh := ceil_h(x, z)
+			while z < h and not is_solid(x, z) and not is_out(x, z) and ch(x, z) != "D" and absf(ceil_h(x, z) - hh) < 0.01:
+				z += 1
+			if z - z0 < 5 or not is_solid(x, z0 - 1) or not is_solid(x, z):
+				continue
+			var o := Vector3((x + 0.5) * CELL - 0.14, hh - 0.3, z0 * CELL)
+			var va := Vector3(0, 0, (z - z0) * CELL)
+			var segs := z - z0
+			_quad("concrete", o, Vector3(0.28, 0, 0), va, Vector3.DOWN, 1, segs, Vector2.ZERO, Vector2(0.12, segs), 0)
+			_quad("concrete", o, va, Vector3(0, 0.3, 0), Vector3(-1, 0, 0), segs, 1, Vector2.ZERO, Vector2(segs, 0.12), 0)
+			_quad("concrete", o + Vector3(0.28, 0, 0), va, Vector3(0, 0.3, 0), Vector3(1, 0, 0), segs, 1, Vector2.ZERO, Vector2(segs, 0.12), 0)
+
+
+## Doorways: steel jambs with a hazard band on both faces, chevrons on the
+## floor either side, and a lit room code on the wall beside the door.
+var _signs: Array = []
+
+
+func _door_frames() -> void:
+	var rid := {}
+	for z in h:
+		for x in w:
+			if ch(x, z) != "D":
+				continue
+			var fb := base_at(x, z)
+			var top := minf(ceil_h(x, z) - fb, 3.0)
+			# the doorway runs along `pass_d`; the jambs sit at its two sides
+			var span_x := is_solid(x - 1, z) or is_solid(x + 1, z) or ch(x - 1, z) == "D" or ch(x + 1, z) == "D"
+			var pass_d := Vector2i(0, 1) if span_x else Vector2i(1, 0)
+			var side := Vector3(1, 0, 0) if span_x else Vector3(0, 0, 1)
+			var ctr := cell_center(x, z) * Vector3(1, 0, 1) + Vector3(0, fb, 0)
+			for sg: int in [-1, 1]:
+				var face := ctr + Vector3(pass_d.x, 0, pass_d.y) * (CELL * 0.5 * sg)
+				var nn := Vector3(pass_d.x, 0, pass_d.y) * sg
+				var rc := Vector2i(x, z) + pass_d * sg
+				if not in_bounds(rc.x, rc.y) or is_solid(rc.x, rc.y):
+					continue
+				_ao_base = fb
+				for js: float in [-1.0, 1.0]:
+					# (only where a wall actually flanks the doorway)
+					var wc := Vector2i(x, z) + Vector2i(int(side.x * js), int(side.z * js))
+					if not is_solid(wc.x, wc.y):
+						continue
+					var jc := face + side * (CELL * 0.5 * js)
+					var a := jc - side * (0.2 * js)
+					_quad("gunmetal", a + nn * 0.14 - side * 0.0, side * (0.2 * js), Vector3(0, top, 0), nn, 1, 2, Vector2.ZERO, Vector2(0.2, 1.0), 0)
+					_quad("gunmetal", a, nn * 0.14, Vector3(0, top, 0), -side * js, 1, 2, Vector2.ZERO, Vector2(0.1, 1.0), 0)
+					_quad("hazard", a + nn * 0.145 + Vector3(0, 1.0, 0), side * (0.2 * js), Vector3(0, 0.35, 0), nn, 1, 1, Vector2.ZERO, Vector2(0.3, 0.5), 0)
+				# chevrons on the floor at the threshold
+				_quad("hazard", face - side * (CELL * 0.5) + Vector3(0, 0.007, 0), side * CELL, nn * 0.35, Vector3.UP, 2, 1, Vector2.ZERO, Vector2(2.0, 0.3), 1)
+				# a lit room code by the door, on the room's side
+				if not is_out(rc.x, rc.y) and _signs.size() < 48:
+					var r := room[rc.y * w + rc.x] if room.size() == w * h else -1
+					if r >= 0:
+						if not rid.has(r):
+							rid[r] = rid.size() + 1
+						_signs.append([face + nn * 0.02 + side * (CELL * 0.5 + 0.55) + Vector3(0, 2.05, 0), nn, "%s-%02d" % [char(65 + int(rid[r]) % 6), int(rid[r])], _accent(x, z)])
+	_ao_base = 0.0
+
+
+func _build_signs() -> void:
+	for sgn in _signs:
+		var l := Label3D.new()
+		l.text = sgn[2]
+		l.font = Ui.font()
+		l.font_size = 64
+		l.pixel_size = 0.0035
+		l.modulate = (sgn[3] as Color) * 1.4
+		l.outline_size = 0
+		l.shaded = false
+		l.double_sided = false
+		l.visibility_range_end = 28.0
+		add_child(l)
+		var nn: Vector3 = sgn[1]
+		l.look_at_from_position(sgn[0], sgn[0] - nn, Vector3.UP)
+	_signs.clear()
 
 
 func _build_pipes(runs: Array) -> void:
@@ -1145,6 +1261,12 @@ func _tri(key: String, a: Vector3, b: Vector3, c: Vector3, n: Vector3, kind: int
 		st.add_vertex(p)
 
 
+## (design language: a tint on the baked light, or a flat colour for the
+## glowing accent strips)
+var _tint := Color.WHITE
+var _flat_col := Color(0, 0, 0, 0)
+
+
 func _quad(key: String, o: Vector3, ua: Vector3, va: Vector3, n: Vector3, nu: int, nv: int, uv0: Vector2, uvd: Vector2, kind: int) -> void:
 	var cc := world_to_cell(o + ua * 0.5 + va * 0.5 + n * 0.2)
 	var st := _st("%s|%d|%d|%d" % [key, cc.x / _chunk, cc.y / _chunk, layer_of_cell(cc.x, cc.y)])
@@ -1156,7 +1278,7 @@ func _quad(key: String, o: Vector3, ua: Vector3, va: Vector3, n: Vector3, nu: in
 			var fu := float(i) / nu
 			var fv := float(j) / nv
 			var p := o + ua * fu + va * fv
-			cols.append(light_at(p, n, kind) * _ao(p, kind))
+			cols.append(_flat_col if _flat_col.a > 0.0 else light_at(p, n, kind) * _ao(p, kind) * _tint)
 			if _rocky:
 				p += _rock_off(p)
 			pts.append(p)
@@ -1249,6 +1371,16 @@ func _build_mesh() -> void:
 						_quad(key, fo, f[1], Vector3(0, hgt, 0), f[2], 5, maxi(3, int(ceilf(hgt / 0.7))),
 							Vector2(0, hgt / H_IN), Vector2(1, -hgt / H_IN), 0)
 						_rocky = false
+					elif not is_out(nx, nz) and hgt > 2.0 and hgt <= 6.5:
+						# indoors, two-tone: a darker lower band (the trim rail on
+						# top of it is dressing)
+						_tint = Color(0.6, 0.61, 0.66)
+						_quad(key, fo, f[1], Vector3(0, WAINSCOT, 0), f[2], 2, 1,
+							Vector2(0, hgt / H_IN), Vector2(1, -WAINSCOT / H_IN), 0)
+						_tint = Color.WHITE
+						var uh := hgt - WAINSCOT
+						_quad(key, fo + Vector3(0, WAINSCOT, 0), f[1], Vector3(0, uh, 0), f[2], 2, maxi(1, int(ceilf(uh / 1.5))),
+							Vector2(0, uh / H_IN), Vector2(1, -uh / H_IN), 0)
 					else:
 						_quad(key, fo, f[1], Vector3(0, hgt, 0), f[2], 2, maxi(2, int(ceilf(hgt / 1.5))),
 							Vector2(0, hgt / H_IN), Vector2(1, -hgt / H_IN), 0)
@@ -1310,12 +1442,12 @@ func _build_mesh() -> void:
 		var mi := MeshInstance3D.new()
 		st.generate_tangents()
 		mi.mesh = st.commit()
-		mi.material_override = TexGen.mat(parts[0])
+		mi.material_override = _special_mat(parts[0])
 		mi.layers = int(parts[3])
 		# walls must block lamp light (shadows), or it bleeds into the next room
 		# only walls can block light; floors and ceilings never need to cast
 		# (open ground doesn't either: it only shades itself, badly, under the sun)
-		var caster := dynamic and parts[0] not in ["floor", "ground", "exit", "ceiling", "grass", "dirt", "forest"]
+		var caster := dynamic and parts[0] not in ["floor", "ground", "exit", "ceiling", "grass", "dirt", "forest", "accent", "paint", "hazard", "sand"]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if caster else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 	_sts.clear()
@@ -1385,6 +1517,29 @@ func _roof_y(x: int, z: int) -> float:
 ## Two open-terrain cells either side of a smooth hill's edge (no ledge).
 func _smooth_edge(x: int, z: int, nx: int, nz: int) -> bool:
 	return (is_smooth(x, z) or is_smooth(nx, nz)) and is_terrain(x, z) and is_terrain(nx, nz)
+
+
+## Level surfaces with their own look: the glowing accent strips (flat
+## vertex colour, bright enough to bloom) and floor paint (yellow, lit).
+static var _accent_mat: StandardMaterial3D
+static var _paint_mat: ShaderMaterial
+
+
+func _special_mat(key: String) -> Material:
+	if key == "accent":
+		if _accent_mat == null:
+			_accent_mat = StandardMaterial3D.new()
+			_accent_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_accent_mat.vertex_color_use_as_albedo = true
+			_accent_mat.albedo_color = Color(1.7, 1.7, 1.7)
+		return _accent_mat
+	if key == "paint":
+		if _paint_mat == null:
+			_paint_mat = TexGen.mat("concrete").duplicate()
+			_paint_mat.set_shader_parameter("tint", Color(1.05, 0.78, 0.18))
+			_paint_mat.set_shader_parameter("macro", 0.0)
+		return _paint_mat
+	return TexGen.mat(key)
 
 
 func _box_shape(body: StaticBody3D, center: Vector3, size: Vector3) -> void:
@@ -2034,7 +2189,7 @@ func _parse_structures() -> void:
 	ground_blocked.clear()
 	decks.clear()
 	house_cells.clear()
-	for sd in def.get("structures", []):
+	for sd in def.get("structures", []) + _pillars():
 		var st: Dictionary = (sd as Dictionary).duplicate()
 		var r: Array = st.r
 		# heights are given from the floor the structure stands on
@@ -2048,6 +2203,9 @@ func _parse_structures() -> void:
 			for x in range(r[0], r[2] + 1):
 				st.cells.append(Vector2i(x, z))
 		match st.t:
+			"pillar":
+				for c in st.cells:
+					ground_blocked[c] = true
 			"house":
 				# the turned footprint, and a cell round it
 				var c0 := Vector2(float(r[0] + r[2] + 1) * 0.5, float(r[1] + r[3] + 1) * 0.5)
@@ -2074,7 +2232,7 @@ func _parse_structures() -> void:
 				if float(st.h) < 2.3:
 					for c in st.cells:
 						ground_blocked[c] = true
-		if st.t != "ramp" and st.t != "house":
+		if st.t != "ramp" and st.t != "house" and st.t != "pillar":
 			for c in st.cells:
 				if not decks.has(c):
 					decks[c] = []
@@ -2104,6 +2262,52 @@ func _parse_structures() -> void:
 			spawns.enemies.append([u[0], p, str(u[4]) if u.size() > 4 else ""])
 		else:
 			spawns.pickups.append([u[0], p])
+
+
+## Big empty halls get columns: on a 4-cell grid, only where a 5x5 block
+## round the spot is plain open floor indoors (no doors, lamps, spawns,
+## structures or anything placed), and only on levels without a story.
+func _pillars() -> Array:
+	var out: Array = []
+	if def.has("story") or def.get("open_world", false) or def.get("no_pillars", false):
+		return out
+	var taken := {}
+	for sd in def.get("structures", []):
+		var r: Array = sd.r
+		for z in range(int(r[1]) - 1, int(r[3]) + 2):
+			for x in range(int(r[0]) - 1, int(r[2]) + 2):
+				taken[Vector2i(x, z)] = true
+	for u in def.get("units", []):
+		taken[Vector2i(int(u[1]), int(u[2]))] = true
+	for key in ["stations", "genes"]:
+		for c in def.get(key, []):
+			taken[c] = true
+	for ep in def.get("extra", []):
+		if ep[1] is Vector2i:
+			taken[ep[1]] = true
+	for cp in def.get("checkpoints", []):
+		for c in cp[1]:
+			taken[c] = true
+		taken[cp[2]] = true
+	for z in range(3, h - 3):
+		for x in range(3, w - 3):
+			if x % 4 != 2 or z % 4 != 2:
+				continue
+			var ok := ch(x, z) == "." and not is_out(x, z)
+			for dz in range(-2, 3):
+				for dx in range(-2, 3):
+					var c := Vector2i(x + dx, z + dz)
+					var cc := ch(c.x, c.y)
+					# clear of walls, doors and the exit by two cells...
+					if is_solid(c.x, c.y) or cc == "D" or cc == "X" or is_out(c.x, c.y):
+						ok = false
+					# ...and nothing placed right next to it
+					if absi(dx) <= 1 and absi(dz) <= 1 and (taken.has(c) or (cc != "." and cc != "L")):
+						ok = false
+			if not ok:
+				continue
+			out.append({"t": "pillar", "r": [x, z, x, z], "h": ceil_h(x, z) - base_at(x, z), "tex": "concrete", "square": true})
+	return out
 
 
 func _struct_height_at(st: Dictionary, c: Vector2i) -> float:
@@ -2238,6 +2442,15 @@ func _build_structures() -> void:
 		var amb := ambient_at(ctr + Vector3(0, float(st.get("h", st.get("h1", 1.0))), 0))
 		var lay := layer_at(ctr)
 		match st.t:
+			"pillar":
+				# a column: darker base, a steel band, the rest of it up to the ceiling
+				var ph := float(st.h)
+				var b0 := float(st.fb)
+				var pc2 := ctr + Vector3(0, b0, 0)
+				_struct_box(body, pc2 + Vector3(0, WAINSCOT * 0.5, 0), Vector3(0.82, WAINSCOT, 0.82), st.tex, amb * 0.62, lay, true)
+				_struct_box(null, pc2 + Vector3(0, WAINSCOT, 0), Vector3(0.86, 0.08, 0.86), "gunmetal", amb, lay, false)
+				_struct_box(body, pc2 + Vector3(0, WAINSCOT + (ph - b0 - WAINSCOT) * 0.5, 0), Vector3(0.78, ph - b0 - WAINSCOT, 0.78), st.tex, amb, lay, true)
+				_struct_box(null, pc2 + Vector3(0, ph - b0 - 0.1, 0), Vector3(0.9, 0.2, 0.9), "concrete", amb, lay, false)
 			"house":
 				_build_house(body, st, ctr, size, amb, lay)
 			"block":

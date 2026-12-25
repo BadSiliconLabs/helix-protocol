@@ -85,6 +85,13 @@ evac lift.
   *Crawler* (fast pack hunters that pounce), *Shield trooper* (blocks shots and pipes from the
   front; rip the shield off with the tether), *Marksman* (red laser warning, heavy shots,
   relocates to high ground).
+- **v3.23: a design language for the levels.** Every indoor space now follows the same
+  architectural vocabulary, generated from the maps: **two-tone walls** (a darker lower band with a
+  steel trim rail at waist height), **light strips** in each area's own colour along the top of
+  the walls and up every pilaster (the labs cool white, the warehouse sodium orange, the exit red),
+  **door frames** (steel jambs with hazard bands, chevrons on the floor at each threshold),
+  **painted walkway lines** along the walls, a **ceiling grid** of beams both ways, **room codes**
+  lit beside the doors (C-02, D-03...) and **columns** in the big halls of the non-story levels.
 - **v3.22: sharper picture.** Full resolution by default on desktop (80% on phones, auto
   resolution still steps in), **anti-aliasing** (MSAA: 4x on desktop, 2x on phones; Options >
   ANTI-ALIASING), 16x anisotropic texture filtering on desktop (4x on phones: floors and walls stay

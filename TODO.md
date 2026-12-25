@@ -29,6 +29,9 @@ Working list, newest requests first. `[x]` done (in the next release unless note
 - [ ] Wardens' other gear (shields, Hunter plates on the body) as modelled meshes
 - [ ] Device play-test
 
+## Done (v3.23)
+- [x] Level design language: two-tone walls + trim, accent light strips, door frames + chevrons, floor walkway paint, ceiling grid, room-code signs, hall columns
+
 ## Done (v3.22)
 - [x] Picture quality: full-res default, MSAA option, anisotropic 16x/4x, smooth vignette, lamp pools, exposure
 
