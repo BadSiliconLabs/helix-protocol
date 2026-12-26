@@ -686,6 +686,7 @@ func build(d: Dictionary = Levels.DEFS["ch1"]) -> void:
 	if profile: print("_bake_dyn() %d ms" % (Time.get_ticks_msec() - _t27))
 	var _t30 := Time.get_ticks_msec()
 	_build_structures()
+	_build_detail()
 	if profile: print("_build_structures() %d ms" % (Time.get_ticks_msec() - _t30))
 	var _t33 := Time.get_ticks_msec()
 	_build_woods()
@@ -1212,7 +1213,7 @@ func _build_signs() -> void:
 		l.text = sgn[2]
 		l.font = Ui.font()
 		l.font_size = 64
-		l.pixel_size = 0.0035
+		l.pixel_size = float(sgn[4]) if sgn.size() > 4 and float(sgn[4]) > 0.0 else 0.0035
 		l.modulate = (sgn[3] as Color) * 1.4
 		l.outline_size = 0
 		l.shaded = false
@@ -1538,6 +1539,13 @@ static var _paint_mat: ShaderMaterial
 
 
 func _special_mat(key: String) -> Material:
+	if key.begins_with("glow"):
+		# light panels, screens, indicator strips: their colour is the vertex colour
+		var gm2 := StandardMaterial3D.new()
+		gm2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		gm2.vertex_color_use_as_albedo = true
+		gm2.albedo_color = Color(1.6, 1.6, 1.6)
+		return gm2
 	if key == "accent":
 		if _accent_mat == null:
 			_accent_mat = StandardMaterial3D.new()
@@ -2057,7 +2065,7 @@ func update_flow(target: Vector3) -> void:
 		for d in DIRS:
 			var nx: int = cur.x + d.x
 			var nz: int = cur.y + d.y
-			if not in_bounds(nx, nz) or is_solid(nx, nz):
+			if not in_bounds(nx, nz) or is_solid(nx, nz) or nav_block.has(Vector2i(nx, nz)):
 				continue
 			# (a ledge: only where a ramp or stairs climb it)
 			if _has_base and absf(base_at(nx, nz) - base_at(cur.x, cur.y)) > 0.6 \
@@ -2102,7 +2110,7 @@ func _build_nav() -> void:
 	for z in h:
 		for x in w:
 			var c := Vector2i(x, z)
-			if not is_solid(x, z) and not ground_blocked.has(c) and not deep_water(c):
+			if not is_solid(x, z) and not ground_blocked.has(c) and not deep_water(c) and not nav_block.has(c):
 				surf[0][c] = terrain_h((x + 0.5) * CELL, (z + 0.5) * CELL)
 	for k in structures.size():
 		var st: Dictionary = structures[k]
@@ -2324,6 +2332,9 @@ var hmap := PackedFloat32Array()
 var structures: Array = []
 ## Vector2i -> true: the ground there is covered (block, ramp, low platform)
 var ground_blocked := {}
+## Vector2i -> true: kept off the nav grid (level "nav_block": [[x0, z0, x1, z1], ...])
+## where detail brushes stand in the way (railings, booths, machinery)
+var nav_block := {}
 ## Vector2i -> Array of platform / block-top heights over that cell
 var decks := {}
 ## things shown on the map while they last: [label, world position, colour]
@@ -2393,6 +2404,11 @@ func _floor_tex(x: int, z: int, fallback: String) -> String:
 func _parse_structures() -> void:
 	structures.clear()
 	ground_blocked.clear()
+	nav_block.clear()
+	for r in def.get("nav_block", []):
+		for z in range(int(r[1]), int(r[3]) + 1):
+			for x in range(int(r[0]), int(r[2]) + 1):
+				nav_block[Vector2i(x, z)] = true
 	decks.clear()
 	house_cells.clear()
 	for sd in def.get("structures", []) + _pillars():
@@ -2454,6 +2470,9 @@ func _parse_structures() -> void:
 			if dh < y + 0.3:
 				y = minf(y, dh - 0.45)
 		L.pos.y = y
+	# hand-placed lights (metres): [x, y, z, colour, range]
+	for hl in def.get("lights", []):
+		lights.append({"pos": Vector3(float(hl[0]), float(hl[1]), float(hl[2])), "col": hl[3], "r": float(hl[4]) if hl.size() > 4 else 11.0})
 	for lp in def.get("lamps", []):
 		var p := cell_center(lp[0], lp[1])
 		lights.append({"pos": Vector3(p.x, p.y + float(lp[2]) - 0.3, p.z), "col": _zone_color(lp[0], lp[1]), "r": 13.5})
@@ -2899,6 +2918,93 @@ func _gable_mesh(wid: float, rise: float, th: float) -> Mesh:
 	return st.commit()
 
 
+## Detail brushes (level def "detail"): free geometry over the grid, at any
+## position, size and angle, for the architecture the grid can't draw: ducts,
+## pipes, consoles, railings, frames, angled walls, light panels, glass.
+##   {"t": "box" | "wedge" | "cyl", "p": [x, y, z] (metres, the centre),
+##    "s": [sx, sy, sz] (cyl: diameter, length, -), "r": [rx, ry, rz] (degrees),
+##    "m": material | "glow:#rrggbb" | "glass", "solid": true}
+## A wedge rises from its +Z edge (height 0) to its -Z edge (full height).
+func _build_detail() -> void:
+	# hand-placed signs: [position, facing normal, text, colour(, pixel size)]
+	for sg in def.get("signs", []):
+		_signs.append(sg)
+	var dl: Array = def.get("detail", [])
+	if dl.is_empty():
+		return
+	var body := StaticBody3D.new()
+	body.collision_layer = G.L_WORLD
+	body.collision_mask = 0
+	add_child(body)
+	_sparent = self
+	for d in dl:
+		var pa: Array = d.p
+		var sa: Array = d.s
+		var pos := Vector3(float(pa[0]), float(pa[1]), float(pa[2]))
+		var sz := Vector3(float(sa[0]), float(sa[1]), float(sa[2]))
+		var ra: Array = d.get("r", [0, 0, 0])
+		var bas := Basis.from_euler(Vector3(deg_to_rad(float(ra[0])), deg_to_rad(float(ra[1])), deg_to_rad(float(ra[2]))))
+		var t: String = d.get("t", "box")
+		var m: String = d.get("m", "concrete")
+		var mesh: Mesh
+		match t:
+			"cyl":
+				mesh = TexGen.cylinder(sz.x * 0.5, sz.y, 14)
+			"wedge":
+				mesh = _wedge_mesh(sz)
+			_:
+				mesh = TexGen.bevel_box(sz, minf(0.02, minf(sz.x, minf(sz.y, sz.z)) * 0.2), 0.4)
+		var amb: Color
+		if m.begins_with("glow:"):
+			amb = Color(m.substr(5))
+		else:
+			amb = ambient_at(pos) * 1.15
+		_batch_add(mesh, Transform3D(bas, pos), m, amb, layer_at(pos))
+		if d.get("solid", true):
+			var cs := CollisionShape3D.new()
+			match t:
+				"cyl":
+					var cy := CylinderShape3D.new()
+					cy.radius = sz.x * 0.5
+					cy.height = sz.y
+					cs.shape = cy
+				"wedge":
+					var cv := ConvexPolygonShape3D.new()
+					cv.points = (mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+					cs.shape = cv
+				_:
+					var bx := BoxShape3D.new()
+					bx.size = sz
+					cs.shape = bx
+			cs.transform = Transform3D(bas, pos)
+			body.add_child(cs)
+	_flush_batches()
+	_sparent = null
+
+
+func _wedge_mesh(sz: Vector3) -> ArrayMesh:
+	var hx := sz.x * 0.5
+	var hy := sz.y * 0.5
+	var hz := sz.z * 0.5
+	# bottom corners, and the top edge at the back (-Z)
+	var a := Vector3(-hx, -hy, hz)
+	var b := Vector3(hx, -hy, hz)
+	var c := Vector3(hx, -hy, -hz)
+	var dd := Vector3(-hx, -hy, -hz)
+	var e := Vector3(-hx, hy, -hz)
+	var f := Vector3(hx, hy, -hz)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for tri in [[a, f, b], [a, e, f], [dd, c, f], [dd, f, e], [a, b, c], [a, c, dd], [a, dd, e], [b, f, c]]:
+		for v in tri:
+			st.set_color(Color.WHITE)
+			st.set_uv(Vector2(v.x + v.z, v.y + v.z) / CELL)
+			st.add_vertex(v)
+	st.generate_normals()
+	st.generate_tangents()
+	return st.commit()
+
+
 ## Structure meshes are batched: one merged mesh per (parent, texture,
 ## layer), lit by vertex colour like the level walls, instead of a mesh and a
 ## material per box (thousands of draw calls).
@@ -2918,7 +3024,9 @@ func _flush_batches() -> void:
 		var b: Array = _sbatch[key]
 		var mi := MeshInstance3D.new()
 		mi.mesh = TexGen.merge(b[3])
-		mi.material_override = TexGen.mat(b[1])
+		mi.material_override = _special_mat(b[1])
+		if str(b[1]).begins_with("glow") or b[1] == "glass":
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.layers = b[2]
 		(b[0] as Node3D).add_child(mi)
 	_sbatch.clear()
