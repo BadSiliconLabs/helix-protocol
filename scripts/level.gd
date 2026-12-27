@@ -2972,6 +2972,8 @@ func _build_detail() -> void:
 		else:
 			amb = ambient_at(pos) * 1.15
 		_bchunk = Vector2i(int(floorf(pos.x / (CHUNK * CELL * 1.5))), int(floorf(pos.z / (CHUNK * CELL * 1.5))))
+		if d.get("far", false):
+			_bchunk = FAR_CHUNK   # (landmarks: seen from anywhere)
 		_batch_add(mesh, Transform3D(bas, pos), m, amb, layer_at(pos))
 		if d.get("solid", true):
 			var cs := CollisionShape3D.new()
@@ -3027,6 +3029,7 @@ func _wedge_mesh(sz: Vector3) -> ArrayMesh:
 var _sbatch := {}
 ## detail brushes batch per chunk (so they're culled) and fade out with distance
 var _bchunk := Vector2i(-1, -1)
+const FAR_CHUNK := Vector2i(-999, -999)
 var _detail_vis := 0.0
 
 
@@ -3047,7 +3050,7 @@ func _flush_batches() -> void:
 		if str(b[1]).begins_with("glow") or b[1] == "glass":
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.layers = b[2]
-		if _detail_vis > 0.0:
+		if _detail_vis > 0.0 and not str(key).ends_with("|-999,-999"):
 			mi.visibility_range_end = _detail_vis
 			mi.visibility_range_end_margin = 6.0
 			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
@@ -3078,7 +3081,8 @@ func _rails(body: StaticBody3D, st: Dictionary, amb: Color, lay: int) -> void:
 			var n: Vector2i = c + d
 			if mine.has(n) or is_solid(n.x, n.y):
 				continue
-			var joined := false
+			# (a floor level with the deck: a walkway onto it, no rail)
+			var joined := absf(base_at(n.x, n.y) - (base_at(c.x, c.y) + hh)) < 0.3 and not decks.has(n)
 			for o in structures:
 				if o == st:
 					continue

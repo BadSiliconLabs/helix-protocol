@@ -31,6 +31,7 @@ func _ready() -> void:
 	for e in G.enemies:
 		if lv.find_path(p.global_position, e.global_position).size() < 2:
 			bad += 1
+			print("unreachable: %s at cell %s" % [e.name, lv.world_to_cell(e.global_position)])
 	ok(bad == 0, "every hostile is reachable (%d of %d not)" % [bad, G.enemies.size()])
 	# walk it: steer along the path, re-planning from wherever we are
 	G.god = true
@@ -47,11 +48,12 @@ func _ready() -> void:
 		var d := goal - p.global_position
 		d.y = 0
 		furthest = minf(furthest, d.length())
-		if d.length() < 1.6:
+		if d.length() < 1.6 or G.main.state == "done":
 			reached = true
 			break
 		var tgt := goal
-		for q in pp:
+		for qi in range(1 if pp.size() > 1 else 0, pp.size()):
+			var q: Vector3 = pp[qi]
 			var dq: Vector3 = q - p.global_position
 			dq.y = 0
 			if dq.length() > 0.9:

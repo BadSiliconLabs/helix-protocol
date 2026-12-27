@@ -10,7 +10,7 @@ extends RefCounted
 ##   stations:    [cell, ...]  Helix Sequencers ("free_helix" makes them free + offer everything)
 ##   genes:       [cell, ...]  gene samples lying around
 
-const ORDER := ["sector7", "ch1", "ch2", "ch3", "ch4", "ch5", "ch6", "ch7", "island", "killhouse", "sandbox", "arena"]
+const ORDER := ["sector7", "reactor", "yard7", "ch1", "ch2", "ch3", "ch4", "ch5", "ch6", "ch7", "island", "killhouse", "sandbox", "arena"]
 
 
 ## A level's definition (the island is generated, the rest are written out).
@@ -19,6 +19,10 @@ static func get_def(id: String) -> Dictionary:
 		return Island.def()
 	if id == "sector7":
 		return Sector7.def()
+	if id == "reactor":
+		return Reactor.def()
+	if id == "yard7":
+		return Yard7.def()
 	return DEFS[id]
 
 

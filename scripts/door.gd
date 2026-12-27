@@ -8,10 +8,13 @@ var mesh: MeshInstance3D
 var locked := false
 var lamp: MeshInstance3D
 var span := true
+## the floor the door stands on (it slides up from there)
+var base_y := 0.0
 
 
 func setup(center: Vector3, span_x: bool, light: Color) -> void:
 	position = center
+	base_y = center.y
 	collision_layer = G.L_WORLD
 	collision_mask = 0
 	var sz := Vector3(Level.CELL, Level.H_IN, 0.3) if span_x else Vector3(0.3, Level.H_IN, Level.CELL)
@@ -57,7 +60,7 @@ func _physics_process(dt: float) -> void:
 	var near := false
 	if locked:
 		open = move_toward(open, 0.0, dt * 3.0)
-		position.y = open * (Level.H_IN - 0.15)
+		position.y = base_y + open * (Level.H_IN - 0.15)
 		return
 	for n in get_tree().get_nodes_in_group("npcs"):
 		if _flat_dist(n.global_position, c) < 3.0:
@@ -73,7 +76,7 @@ func _physics_process(dt: float) -> void:
 	open = move_toward(open, 1.0 if near else 0.0, dt * 1.8)
 	if prev != open and (prev == 0.0 or prev == 1.0):
 		G.sfx.play("door", c + Vector3(0, 1.5, 0), -4.0)
-	position.y = open * (Level.H_IN - 0.15)
+	position.y = base_y + open * (Level.H_IN - 0.15)
 
 
 func take_damage(_dmg: float, pos: Vector3, dir: Vector3) -> void:

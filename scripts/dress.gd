@@ -9,11 +9,13 @@ const C := 2.5
 static var D: Array = []
 static var LT: Array = []
 static var SG: Array = []
+## while true, pieces are landmarks: never faded out with distance
+static var FAR := false
 
 
 # -------------------------------------------------------------- helpers ----
 static func box(p: Vector3, s: Vector3, m := "metal", solid := false, r := Vector3.ZERO) -> void:
-	D.append({"t": "box", "p": [p.x, p.y, p.z], "s": [s.x, s.y, s.z], "r": [r.x, r.y, r.z], "m": m, "solid": solid})
+	D.append({"t": "box", "p": [p.x, p.y, p.z], "s": [s.x, s.y, s.z], "r": [r.x, r.y, r.z], "m": m, "solid": solid, "far": FAR})
 
 
 static func wedge(p: Vector3, s: Vector3, m := "metal", solid := false, r := Vector3.ZERO) -> void:
@@ -26,7 +28,7 @@ static func cyl(p: Vector3, d: float, ln: float, m := "metal", axis := "y", soli
 		r = Vector3(0, 0, 90)
 	elif axis == "z":
 		r = Vector3(90, 0, 0)
-	D.append({"t": "cyl", "p": [p.x, p.y, p.z], "s": [d, ln, d], "r": [r.x, r.y, r.z], "m": m, "solid": solid})
+	D.append({"t": "cyl", "p": [p.x, p.y, p.z], "s": [d, ln, d], "r": [r.x, r.y, r.z], "m": m, "solid": solid, "far": FAR})
 
 
 static func light(p: Vector3, col: Color, r := 9.0) -> void:
