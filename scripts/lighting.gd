@@ -67,7 +67,24 @@ func setup(lvl: Level) -> void:
 		var e := {"panel": L.get("panel"), "col": col, "seed": rng.randf() * 100.0,
 			"flicker": false, "pulse": false, "light": null, "energy": 0.0}
 		var red := col.r > 0.9 and col.g < 0.4
-		if p.y > 2.0 and not L.get("glow", false):
+		if L.get("hand", false):
+			# hand-placed: a plain omni of the given reach (baked in classic mode)
+			if not level.dynamic:
+				lamps.append(e)
+				continue
+			var hl := OmniLight3D.new()
+			hl.position = p
+			hl.light_color = col
+			hl.omni_range = float(L.get("r", 10.0))
+			hl.omni_attenuation = 1.2
+			hl.light_energy = 1.8
+			hl.light_specular = 0.3
+			hl.light_cull_mask = room_mask(level.layer_at(p))
+			_fade(hl, 30.0)
+			add_child(hl)
+			e.light = hl
+			e.energy = hl.light_energy
+		elif p.y > 2.0 and not L.get("glow", false):
 			e.flicker = not red and rng.randf() < 0.14
 			e.pulse = red
 			if level.dynamic:

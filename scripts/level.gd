@@ -1847,6 +1847,8 @@ func _build_lamps() -> void:
 	var frame := TexGen.lit_mat("metal", Color(0.3, 0.31, 0.33), Color(0.9, 0.9, 0.9))
 	for L in lights:
 		var p: Vector3 = L.pos
+		if L.get("hand", false):
+			continue   # (hand-placed lights bring their own fixtures)
 		if p.y > 2.0:
 			var lc: Color = L.col
 			var f := MeshInstance3D.new()
@@ -2472,7 +2474,7 @@ func _parse_structures() -> void:
 		L.pos.y = y
 	# hand-placed lights (metres): [x, y, z, colour, range]
 	for hl in def.get("lights", []):
-		lights.append({"pos": Vector3(float(hl[0]), float(hl[1]), float(hl[2])), "col": hl[3], "r": float(hl[4]) if hl.size() > 4 else 11.0})
+		lights.append({"pos": Vector3(float(hl[0]), float(hl[1]), float(hl[2])), "col": hl[3], "r": float(hl[4]) if hl.size() > 4 else 11.0, "hand": true})
 	for lp in def.get("lamps", []):
 		var p := cell_center(lp[0], lp[1])
 		lights.append({"pos": Vector3(p.x, p.y + float(lp[2]) - 0.3, p.z), "col": _zone_color(lp[0], lp[1]), "r": 13.5})
@@ -2930,6 +2932,12 @@ func _build_detail() -> void:
 	for sg in def.get("signs", []):
 		_signs.append(sg)
 	var dl: Array = def.get("detail", [])
+	# chapters are fitted with the kit automatically (see Dress.auto)
+	if def.get("dress", str(def.get("menu_name", "")).begins_with("CHAPTER")):
+		Dress.D = []
+		Dress.auto(self)
+		dl = dl + Dress.D
+		Dress.D = []
 	if dl.is_empty():
 		return
 	var body := StaticBody3D.new()
@@ -2953,12 +2961,17 @@ func _build_detail() -> void:
 			"wedge":
 				mesh = _wedge_mesh(sz)
 			_:
-				mesh = TexGen.bevel_box(sz, minf(0.02, minf(sz.x, minf(sz.y, sz.z)) * 0.2), 0.4)
+				# (small pieces: a plain box; the bevel only shows on big ones)
+				if minf(sz.x, minf(sz.y, sz.z)) < 0.15:
+					mesh = TexGen.box(sz)
+				else:
+					mesh = TexGen.bevel_box(sz, minf(0.02, minf(sz.x, minf(sz.y, sz.z)) * 0.2), 0.4)
 		var amb: Color
 		if m.begins_with("glow:"):
 			amb = Color(m.substr(5))
 		else:
 			amb = ambient_at(pos) * 1.15
+		_bchunk = Vector2i(int(floorf(pos.x / (CHUNK * CELL * 1.5))), int(floorf(pos.z / (CHUNK * CELL * 1.5))))
 		_batch_add(mesh, Transform3D(bas, pos), m, amb, layer_at(pos))
 		if d.get("solid", true):
 			var cs := CollisionShape3D.new()
@@ -2978,7 +2991,10 @@ func _build_detail() -> void:
 					cs.shape = bx
 			cs.transform = Transform3D(bas, pos)
 			body.add_child(cs)
+	_detail_vis = 45.0 if OS.has_feature("mobile") else 70.0
 	_flush_batches()
+	_detail_vis = 0.0
+	_bchunk = Vector2i(-1, -1)
 	_sparent = null
 
 
@@ -3009,11 +3025,14 @@ func _wedge_mesh(sz: Vector3) -> ArrayMesh:
 ## layer), lit by vertex colour like the level walls, instead of a mesh and a
 ## material per box (thousands of draw calls).
 var _sbatch := {}
+## detail brushes batch per chunk (so they're culled) and fade out with distance
+var _bchunk := Vector2i(-1, -1)
+var _detail_vis := 0.0
 
 
 func _batch_add(mesh: Mesh, xf: Transform3D, tex: String, amb: Color, lay: int) -> void:
 	var par: Node3D = _sparent if _sparent else self
-	var key := "%d|%s|%d" % [par.get_instance_id(), tex, lay]
+	var key := "%d|%s|%d|%d,%d" % [par.get_instance_id(), tex, lay, _bchunk.x, _bchunk.y]
 	if not _sbatch.has(key):
 		_sbatch[key] = [par, tex, lay, []]
 	_sbatch[key][3].append([mesh, xf, amb, false])
@@ -3028,6 +3047,10 @@ func _flush_batches() -> void:
 		if str(b[1]).begins_with("glow") or b[1] == "glass":
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.layers = b[2]
+		if _detail_vis > 0.0:
+			mi.visibility_range_end = _detail_vis
+			mi.visibility_range_end_margin = 6.0
+			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		(b[0] as Node3D).add_child(mi)
 	_sbatch.clear()
 

@@ -1,5 +1,5 @@
 class_name Sector7
-extends RefCounted
+extends Dress
 ## "Sector 7 Intake": a hand-built slice at human scale. The grid only gives
 ## the rooms their floor, walls and ceiling; everything that makes them read
 ## as real places (ducts, pipe runs, the guard booth, consoles, the
@@ -11,10 +11,6 @@ extends RefCounted
 ## over the test chamber -> cramped maintenance passage down to the chamber
 ## floor (the fight) -> exit lift.
 
-const C := 2.5
-static var D: Array = []
-static var LT: Array = []
-static var SG: Array = []
 
 const W := 37
 const H := 25
@@ -143,137 +139,6 @@ static func _map() -> Array:
 	for row in g:
 		out.append("".join(PackedStringArray(row)))
 	return out
-
-
-# -------------------------------------------------------------- helpers ----
-static func box(p: Vector3, s: Vector3, m := "metal", solid := false, r := Vector3.ZERO) -> void:
-	D.append({"t": "box", "p": [p.x, p.y, p.z], "s": [s.x, s.y, s.z], "r": [r.x, r.y, r.z], "m": m, "solid": solid})
-
-
-static func wedge(p: Vector3, s: Vector3, m := "metal", solid := false, r := Vector3.ZERO) -> void:
-	D.append({"t": "wedge", "p": [p.x, p.y, p.z], "s": [s.x, s.y, s.z], "r": [r.x, r.y, r.z], "m": m, "solid": solid})
-
-
-static func cyl(p: Vector3, d: float, ln: float, m := "metal", axis := "y", solid := false) -> void:
-	var r := Vector3.ZERO
-	if axis == "x":
-		r = Vector3(0, 0, 90)
-	elif axis == "z":
-		r = Vector3(90, 0, 0)
-	D.append({"t": "cyl", "p": [p.x, p.y, p.z], "s": [d, ln, d], "r": [r.x, r.y, r.z], "m": m, "solid": solid})
-
-
-static func light(p: Vector3, col: Color, r := 9.0) -> void:
-	LT.append([p.x, p.y, p.z, col, r])
-
-
-static func label(p: Vector3, yaw_deg: float, text: String, col: Color, px := 0.0035) -> void:
-	SG.append([p, Vector3(sin(deg_to_rad(yaw_deg)), 0, cos(deg_to_rad(yaw_deg))), text, col, px])
-
-
-## A pipe from a to b (axis-aligned), brackets every 2 m back to the wall.
-static func pipe(a: Vector3, b: Vector3, d: float, m := "metal", wall := Vector3.ZERO) -> void:
-	var v := b - a
-	var ln := v.length()
-	var axis := "x" if absf(v.x) > 0.01 else ("z" if absf(v.z) > 0.01 else "y")
-	cyl((a + b) * 0.5, d, ln, m, axis)
-	var n := int(ln / 2.0)
-	for k in range(1, n + 1):
-		var q := a + v * (float(k) / (n + 1))
-		# a collar, and a strap back to the wall
-		cyl(q, d + 0.05, 0.06, "gunmetal", axis)
-		if wall != Vector3.ZERO:
-			var wp := Vector3(wall.x if wall.x != 0.0 else q.x, wall.y if wall.y != 0.0 else q.y, wall.z if wall.z != 0.0 else q.z)
-			var dv := wp - q
-			box(q + dv * 0.5, Vector3(maxf(absf(dv.x), 0.04), maxf(absf(dv.y), 0.04), maxf(absf(dv.z), 0.04)), "gunmetal")
-
-
-## A rectangular duct along x or z, flanges every 1.5 m, hangers to y_top.
-static func duct(a: Vector3, b: Vector3, wd: float, ht: float, y_top: float) -> void:
-	var v := b - a
-	var ln := v.length()
-	var along_x := absf(v.x) > 0.01
-	var s := Vector3(ln, ht, wd) if along_x else Vector3(wd, ht, ln)
-	box((a + b) * 0.5, s, "metal")
-	var n := int(ln / 1.5)
-	for k in range(n + 1):
-		var q := a + v * (float(k) / maxf(1, n))
-		var fs := Vector3(0.07, ht + 0.08, wd + 0.08) if along_x else Vector3(wd + 0.08, ht + 0.08, 0.07)
-		box(q, fs, "gunmetal")
-		if k % 2 == 1:
-			var hl := y_top - (q.y + ht * 0.5)
-			if hl > 0.02:
-				for sd in [-1.0, 1.0]:
-					var off := Vector3(0, 0, sd * (wd * 0.5 + 0.03)) if along_x else Vector3(sd * (wd * 0.5 + 0.03), 0, 0)
-					box(q + off + Vector3(0, ht * 0.5 + hl * 0.5 - 0.05, 0), Vector3(0.03, hl + 0.1, 0.03), "gunmetal")
-
-
-## A ceiling light: housing + glowing lens, and (optionally) a real light.
-static func fixture(p: Vector3, sx: float, sz: float, col: Color, real := true, r := 9.0) -> void:
-	box(p + Vector3(0, 0.06, 0), Vector3(sx + 0.1, 0.1, sz + 0.1), "gunmetal")
-	box(p, Vector3(sx, 0.03, sz), "glow:" + col.to_html(false))
-	if real:
-		light(p - Vector3(0, 0.25, 0), col, r)
-
-
-## A caged bulkhead lamp on a wall (n: the wall's outward normal).
-static func bulkhead(p: Vector3, n: Vector3, col: Color, real := true, r := 7.0) -> void:
-	var side := Vector3(n.z, 0, n.x).abs()
-	box(p - n * 0.04, Vector3(0.34, 0.24, 0.34) * (side + Vector3(0, 1, 0)) + n.abs() * 0.08, "gunmetal")
-	box(p + n * 0.06, Vector3(0.22, 0.12, 0.22) * (side + Vector3(0, 1, 0)) + n.abs() * 0.1, "glow:" + col.to_html(false))
-	for k in [-1.0, 1.0]:
-		box(p + n * 0.1 + side * k * 0.09, Vector3(0.02, 0.16, 0.02) + n.abs() * 0.02, "gunmetal")
-	if real:
-		light(p + n * 0.5, col, r)
-
-
-## A console: base cabinet, sloped desk, glowing screens. Faces -z unless yaw.
-static func console(p: Vector3, wd: float, yaw: float, scr := Color(0.3, 0.85, 1.0)) -> void:
-	var b := Basis(Vector3.UP, deg_to_rad(yaw))
-	box(p + b * Vector3(0, 0.42, 0), Vector3(wd, 0.84, 0.62), "gunmetal", true, Vector3(0, yaw, 0))
-	box(p + b * Vector3(0, 0.87, -0.05), Vector3(wd + 0.06, 0.06, 0.78), "desk", false, Vector3(0, yaw, 0))
-	# the angled instrument panel behind the desk
-	box(p + b * Vector3(0, 1.15, 0.22), Vector3(wd, 0.5, 0.08), "gunmetal", false, Vector3(-28, yaw, 0))
-	var n := maxi(1, int(wd / 0.7))
-	for k in n:
-		var x := (float(k) + 0.5) / n * wd - wd * 0.5
-		box(p + b * Vector3(x, 1.16, 0.17), Vector3(wd / n - 0.12, 0.34, 0.02), "glow:" + scr.to_html(false), false, Vector3(-28, yaw, 0))
-		# buttons on the desk
-		box(p + b * Vector3(x - 0.12, 0.91, -0.2), Vector3(0.06, 0.02, 0.04), "glow:ffb040", false, Vector3(0, yaw, 0))
-		box(p + b * Vector3(x + 0.05, 0.91, -0.2), Vector3(0.06, 0.02, 0.04), "glow:40ff70", false, Vector3(0, yaw, 0))
-
-
-## A railing from a to b at floor height a.y.
-static func railing(a: Vector3, b: Vector3, ht := 1.0) -> void:
-	var v := b - a
-	var ln := v.length()
-	var axis := "x" if absf(v.x) > absf(v.z) else "z"
-	var n := maxi(1, int(ln / 1.2))
-	for k in range(n + 1):
-		var q := a + v * (float(k) / n)
-		box(q + Vector3(0, ht * 0.5, 0), Vector3(0.06, ht, 0.06), "gunmetal", true)
-	cyl((a + b) * 0.5 + Vector3(0, ht, 0), 0.06, ln, "metal", axis, true)
-	cyl((a + b) * 0.5 + Vector3(0, ht * 0.5, 0), 0.04, ln, "metal", axis)
-
-
-## Yellow floor paint line from a to b (on the floor at a.y).
-static func paint(a: Vector3, b: Vector3, wd := 0.1) -> void:
-	var v := b - a
-	var s := Vector3(absf(v.x) + wd, 0.012, absf(v.z) + wd)
-	box((a + b) * 0.5 + Vector3(0, 0.007, 0), s, "paint")
-
-
-## Hazard stripes (alternating paint and dark) along x or z.
-static func hazard(a: Vector3, b: Vector3, wd := 0.3) -> void:
-	var v := b - a
-	var ln := v.length()
-	var n := int(ln / 0.3)
-	var dirv := v / ln
-	for k in n:
-		if k % 2 == 0:
-			var q := a + dirv * (float(k) + 0.5) * (ln / n)
-			var s := Vector3(ln / n, 0.012, wd) if absf(v.x) > 0.01 else Vector3(wd, 0.012, ln / n)
-			box(q + Vector3(0, 0.008, 0), s, "paint")
 
 
 # ---------------------------------------------------------------- rooms ----
