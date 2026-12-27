@@ -685,6 +685,24 @@ static func mat(tname: String) -> ShaderMaterial:
 	return m
 
 
+## A cheaper material for small detail pieces: the plain lit shader on the
+## same texture (no normal map, macro noise or caustics); pipes, brackets and
+## panels are too small for the HD shader's work to show.
+static var _lite: Dictionary = {}
+
+
+static func mat_lite(tname: String) -> ShaderMaterial:
+	if _lite.has(tname):
+		return _lite[tname]
+	var m := ShaderMaterial.new()
+	m.shader = _lit_shader("cull_back")
+	m.set_shader_parameter("tex", tex(tname))
+	m.set_shader_parameter("amb", Color.WHITE)
+	m.set_shader_parameter("vshade", 0.0)
+	_lite[tname] = m
+	return m
+
+
 ## First-person weapon material: normal depth testing within the viewmodel,
 ## but depth is squeezed right up against the near plane so the gun never
 ## pokes through walls. Lit like everything else.
@@ -862,29 +880,107 @@ static func lit_mat(tname: String, col := Color.WHITE, ambient := Color(0.5, 0.5
 ## Merge [mesh, transform, colour, flat] items into one mesh. Vertex colours
 ## are multiplied by the item colour (flat = replace them), so differently
 ## tinted parts can share one material.
-static func merge(items: Array) -> ArrayMesh:
+## Source arrays per mesh for merge(), unindexed, with a note of whether all
+## its vertex colours are the same (then a merge can fill, not loop).
+## Cleared at each level build (it holds the meshes).
+static var _merge_src: Dictionary = {}
+
+
+static func clear_merge_cache() -> void:
+	_merge_src.clear()
+
+
+static func _src_arrays(mesh: ArrayMesh) -> Array:
+	if _merge_src.has(mesh):
+		return _merge_src[mesh]
+	var arr := mesh.surface_get_arrays(0)
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var c: PackedColorArray = arr[Mesh.ARRAY_COLOR] if arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+	var u: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV] if arr[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
+	var idx = arr[Mesh.ARRAY_INDEX]
+	if idx != null:
+		var ii: PackedInt32Array = idx
+		var v2 := PackedVector3Array()
+		var n2 := PackedVector3Array()
+		var c2 := PackedColorArray()
+		var u2 := PackedVector2Array()
+		v2.resize(ii.size())
+		n2.resize(ii.size())
+		if c.size() > 0:
+			c2.resize(ii.size())
+		if u.size() > 0:
+			u2.resize(ii.size())
+		for k in ii.size():
+			var i := ii[k]
+			v2[k] = v[i]
+			n2[k] = n[i]
+			if c.size() > 0:
+				c2[k] = c[i]
+			if u.size() > 0:
+				u2[k] = u[i]
+		v = v2
+		n = n2
+		c = c2
+		u = u2
+	if u.size() == 0:
+		u.resize(v.size())
+	# one colour throughout? (most boxes are white)
+	var one = null
+	if c.size() == 0:
+		one = Color.WHITE
+	else:
+		var c0 := c[0]
+		one = c0
+		for k in c.size():
+			if c[k] != c0:
+				one = null
+				break
+	var res := [v, n, c, u, one]
+	_merge_src[mesh] = res
+	return res
+
+
+## Bake many meshes into one: each item is [mesh, transform, tint, flat]
+## (flat: every vertex gets the tint as is). Whole arrays are transformed and
+## appended at once; only vertex colours that vary get a per-vertex loop.
+## `tangents` is for materials with a normal map (it's the slow part).
+static func merge(items: Array, tangents := true) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()
 	var uvs := PackedVector2Array()
 	for it in items:
-		var mesh: ArrayMesh = it[0]
+		var src := _src_arrays(it[0])
 		var tr: Transform3D = it[1]
 		var tint: Color = it[2]
 		var flat: bool = it[3]
-		var arr := mesh.surface_get_arrays(0)
-		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-		var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
-		var c: PackedColorArray = arr[Mesh.ARRAY_COLOR] if arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
-		var u: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV] if arr[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
-		var idx = arr[Mesh.ARRAY_INDEX]
-		var order: PackedInt32Array = idx if idx != null else PackedInt32Array(range(v.size()))
-		for i in order:
-			verts.append(tr * v[i])
-			norms.append((tr.basis * n[i]).normalized())
-			var k: Color = c[i] if c.size() > 0 else Color.WHITE
-			cols.append(tint if flat else Color(k.r * tint.r, k.g * tint.g, k.b * tint.b))
-			uvs.append(u[i] if u.size() > 0 else Vector2.ZERO)
+		var v: PackedVector3Array = src[0]
+		var n: PackedVector3Array = src[1]
+		var c: PackedColorArray = src[2]
+		var cnt := v.size()
+		verts.append_array(tr * v)
+		var sc := tr.basis.get_scale()
+		if absf(sc.x - sc.y) < 0.001 and absf(sc.y - sc.z) < 0.001:
+			norms.append_array(Transform3D(tr.basis.orthonormalized(), Vector3.ZERO) * n)
+		else:
+			var nn := Transform3D(tr.basis, Vector3.ZERO) * n
+			for k in nn.size():
+				nn[k] = nn[k].normalized()
+			norms.append_array(nn)
+		var cc := PackedColorArray()
+		cc.resize(cnt)
+		if flat:
+			cc.fill(tint)
+		elif src[4] != null:
+			var k0: Color = src[4]
+			cc.fill(Color(k0.r * tint.r, k0.g * tint.g, k0.b * tint.b))
+		else:
+			for k in cnt:
+				var kc := c[k]
+				cc[k] = Color(kc.r * tint.r, kc.g * tint.g, kc.b * tint.b)
+		cols.append_array(cc)
+		uvs.append_array(src[3])
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
 	a[Mesh.ARRAY_VERTEX] = verts
@@ -893,7 +989,7 @@ static func merge(items: Array) -> ArrayMesh:
 	a[Mesh.ARRAY_TEX_UV] = uvs
 	var out := ArrayMesh.new()
 	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-	return with_tangents(out)
+	return with_tangents(out) if tangents else out
 
 
 ## Rounded model pieces for characters and weapons, built at their real

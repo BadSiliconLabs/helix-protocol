@@ -427,20 +427,24 @@ func _build_woods() -> void:
 	for key in fb:
 		var parts: PackedStringArray = (key as String).split("|")
 		var mi := MeshInstance3D.new()
-		mi.mesh = Flora.build(fb[key])
 		var m: String = parts[0]
 		var far := m.ends_with("_far")
 		var near_set := m in ["bark", "leaves", "needles"]
 		m = m.trim_suffix("_far")
+		mi.mesh = Flora.build(fb[key], m not in ["leaves", "needles", "fern", "grass"])
 		mi.material_override = TexGen.leaf_mat({"fern": "needles", "grass": "grassblades"}.get(m, m)) if m in ["leaves", "needles", "fern", "grass"] else TexGen.mat(m)
 		mi.layers = int(parts[3])
-		mi.visibility_range_end = {"grass": 42.0, "fern": 60.0}.get(m, 115.0)
+		mi.visibility_range_end = {"grass": 32.0, "fern": 45.0}.get(m, 115.0)
 		if near_set:
-			# (switches over at ~50 m from the chunk's centre)
-			mi.visibility_range_end = 52.0
+			# (switches to the quarter-geometry version at ~34 m from the
+			# chunk's centre: past that the difference doesn't show)
+			mi.visibility_range_end = TREE_LOD
 		elif far:
-			mi.visibility_range_begin = 52.0
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if m in ["grass", "fern"] or (OS.has_feature("mobile") and not near_set) else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			mi.visibility_range_begin = TREE_LOD
+		# shadows: trunks near you always; foliage only on "high" lighting
+		# (alpha-tested leaves in the shadow pass cost ~10% of a forest frame)
+		var shade := near_set and (m == "bark" or str(G.settings.get("light", "dynamic")) == "high")
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shade else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 	for rd in def.get("rocks", []):
 		for i in int(rd[4]):
@@ -653,6 +657,9 @@ var _chunk := CHUNK
 
 
 func build(d: Dictionary = Levels.DEFS["ch1"]) -> void:
+	TexGen.clear_merge_cache()
+	_los_cache.clear()
+	_los_caching = true
 	def = d
 	dynamic = G.settings.get("light", "dynamic") != "classic"
 	var _t3 := Time.get_ticks_msec()
@@ -686,12 +693,16 @@ func build(d: Dictionary = Levels.DEFS["ch1"]) -> void:
 	if profile: print("_bake_dyn() %d ms" % (Time.get_ticks_msec() - _t27))
 	var _t30 := Time.get_ticks_msec()
 	_build_structures()
-	_build_detail()
 	if profile: print("_build_structures() %d ms" % (Time.get_ticks_msec() - _t30))
+	var _t31 := Time.get_ticks_msec()
+	_build_detail()
+	if profile: print("_build_detail() %d ms" % (Time.get_ticks_msec() - _t31))
 	var _t33 := Time.get_ticks_msec()
 	_build_woods()
 	if profile: print("_build_woods() %d ms" % (Time.get_ticks_msec() - _t33))
 	var _t36 := Time.get_ticks_msec()
+	_los_caching = false
+	_los_cache.clear()
 	_build_water()
 	if profile: print("_build_water() %d ms" % (Time.get_ticks_msec() - _t36))
 	var _t39 := Time.get_ticks_msec()
@@ -832,7 +843,25 @@ func _zone_color(x: int, z: int) -> Color:
 
 
 # Visibility test in the XZ plane against solid cells.
+## (light_at asks the same question for every vertex up a wall: the test is
+## 2D, so it's cached by the two ground positions while the level builds)
+var _los_cache := {}
+var _los_caching := false
+
+
 func _los2d(a: Vector3, b: Vector3) -> bool:
+	if not _los_caching:
+		return _los2d_raw(a, b)
+	var key := Vector4(a.x, a.z, b.x, b.z)
+	var hit = _los_cache.get(key)
+	if hit != null:
+		return hit
+	var r := _los2d_raw(a, b)
+	_los_cache[key] = r
+	return r
+
+
+func _los2d_raw(a: Vector3, b: Vector3) -> bool:
 	var dx := b.x - a.x
 	var dz := b.z - a.z
 	var dist := sqrt(dx * dx + dz * dz)
@@ -855,7 +884,7 @@ func light_at(p: Vector3, n: Vector3, kind := -1) -> Color:
 		# ceilings get no direct light from the downward lamps: more bounce
 		# walls sit outside the downward lamp cones, so they keep more baked
 		# light; floors keep little, so lamp pools and shadows read clearly
-		direct = {0: 0.4, 1: 0.22, 2: 0.45}.get(kind, 0.3)
+		direct = 0.4 if kind == 0 else (0.22 if kind == 1 else (0.45 if kind == 2 else 0.3))
 		sun_k = 0.25
 	var q := p + n * 0.15
 	var c := world_to_cell(q)
@@ -1449,6 +1478,7 @@ func _build_mesh() -> void:
 	if def.get("roofs", false):
 		_roofs()
 	_dress()
+	var _tc := Time.get_ticks_msec()
 	for key in _sts.keys():
 		var st: SurfaceTool = _sts[key]
 		var parts: PackedStringArray = (key as String).split("|")
@@ -1464,6 +1494,7 @@ func _build_mesh() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if caster else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 	_sts.clear()
+	if profile: print("  mesh commit+tangents %d ms" % (Time.get_ticks_msec() - _tc))
 
 
 ## Where this cell's floor stands above a neighbour's: the ledge face down to
@@ -1536,16 +1567,20 @@ func _smooth_edge(x: int, z: int, nx: int, nz: int) -> bool:
 ## vertex colour, bright enough to bloom) and floor paint (yellow, lit).
 static var _accent_mat: StandardMaterial3D
 static var _paint_mat: ShaderMaterial
+static var _glow_mat: StandardMaterial3D
+static var _glass_mat: StandardMaterial3D
 
 
 func _special_mat(key: String) -> Material:
 	if key.begins_with("glow"):
-		# light panels, screens, indicator strips: their colour is the vertex colour
-		var gm2 := StandardMaterial3D.new()
-		gm2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		gm2.vertex_color_use_as_albedo = true
-		gm2.albedo_color = Color(1.6, 1.6, 1.6)
-		return gm2
+		# light panels, screens, indicator strips: their colour is the vertex
+		# colour, so every one shares this material (and a batch)
+		if _glow_mat == null:
+			_glow_mat = StandardMaterial3D.new()
+			_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_glow_mat.vertex_color_use_as_albedo = true
+			_glow_mat.albedo_color = Color(1.6, 1.6, 1.6)
+		return _glow_mat
 	if key == "accent":
 		if _accent_mat == null:
 			_accent_mat = StandardMaterial3D.new()
@@ -1554,7 +1589,10 @@ func _special_mat(key: String) -> Material:
 			_accent_mat.albedo_color = Color(1.7, 1.7, 1.7)
 		return _accent_mat
 	if key == "glass":
+		if _glass_mat:
+			return _glass_mat
 		var gm := StandardMaterial3D.new()
+		_glass_mat = gm
 		gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		gm.albedo_color = Color(0.62, 0.74, 0.8, 0.14)
 		gm.roughness = 0.05
@@ -2945,6 +2983,7 @@ func _build_detail() -> void:
 	body.collision_mask = 0
 	add_child(body)
 	_sparent = self
+	var shapes := {}
 	for d in dl:
 		var pa: Array = d.p
 		var sa: Array = d.s
@@ -2954,27 +2993,32 @@ func _build_detail() -> void:
 		var bas := Basis.from_euler(Vector3(deg_to_rad(float(ra[0])), deg_to_rad(float(ra[1])), deg_to_rad(float(ra[2]))))
 		var t: String = d.get("t", "box")
 		var m: String = d.get("m", "concrete")
-		var mesh: Mesh
-		match t:
-			"cyl":
-				mesh = TexGen.cylinder(sz.x * 0.5, sz.y, 14)
-			"wedge":
-				mesh = _wedge_mesh(sz)
-			_:
-				# (small pieces: a plain box; the bevel only shows on big ones)
-				if minf(sz.x, minf(sz.y, sz.z)) < 0.15:
-					mesh = TexGen.box(sz)
-				else:
-					mesh = TexGen.bevel_box(sz, minf(0.02, minf(sz.x, minf(sz.y, sz.z)) * 0.2), 0.4)
+		# (the same shape at the same size recurs hundreds of times: collars,
+		# posts, brackets, lamps; build each once)
+		var skey := "%s|%.3f|%.3f|%.3f" % [t, sz.x, sz.y, sz.z]
+		var mesh: Mesh = shapes.get(skey)
+		if mesh == null:
+			match t:
+				"cyl":
+					mesh = TexGen.cylinder(sz.x * 0.5, sz.y, 14)
+				"wedge":
+					mesh = _wedge_mesh(sz)
+				_:
+					# (small pieces: a plain box; the bevel only shows on big ones)
+					if minf(sz.x, minf(sz.y, sz.z)) < 0.15:
+						mesh = TexGen.box(sz)
+					else:
+						mesh = TexGen.bevel_box(sz, minf(0.02, minf(sz.x, minf(sz.y, sz.z)) * 0.2), 0.4)
+			shapes[skey] = mesh
 		var amb: Color
 		if m.begins_with("glow:"):
 			amb = Color(m.substr(5))
 		else:
 			amb = ambient_at(pos) * 1.15
-		_bchunk = Vector2i(int(floorf(pos.x / (CHUNK * CELL * 1.5))), int(floorf(pos.z / (CHUNK * CELL * 1.5))))
+		_bchunk = Vector2i(int(floorf(pos.x / DETAIL_CHUNK)), int(floorf(pos.z / DETAIL_CHUNK)))
 		if d.get("far", false):
 			_bchunk = FAR_CHUNK   # (landmarks: seen from anywhere)
-		_batch_add(mesh, Transform3D(bas, pos), m, amb, layer_at(pos))
+		_batch_add(mesh, Transform3D(bas, pos), "glow" if m.begins_with("glow:") else m, amb, layer_at(pos))
 		if d.get("solid", true):
 			var cs := CollisionShape3D.new()
 			match t:
@@ -3030,6 +3074,14 @@ var _sbatch := {}
 ## detail brushes batch per chunk (so they're culled) and fade out with distance
 var _bchunk := Vector2i(-1, -1)
 const FAR_CHUNK := Vector2i(-999, -999)
+## detail batches cover this many metres a side: big enough to keep the draw
+## count down, small enough to still cull what's behind you
+const DETAIL_CHUNK := 25.0
+## trees: full geometry nearer than this, the light version beyond
+const TREE_LOD := 34.0
+## detail pieces can use the plain lit shader instead of the HD one (off: it
+## measured no faster and the plain textures read worse on big pieces)
+static var DETAIL_LITE := false
 var _detail_vis := 0.0
 
 
@@ -3045,9 +3097,15 @@ func _flush_batches() -> void:
 	for key in _sbatch:
 		var b: Array = _sbatch[key]
 		var mi := MeshInstance3D.new()
-		mi.mesh = TexGen.merge(b[3])
-		mi.material_override = _special_mat(b[1])
-		if str(b[1]).begins_with("glow") or b[1] == "glass":
+		var tk: String = str(b[1])
+		var lite := _detail_vis > 0.0 and DETAIL_LITE and tk not in ["glow", "glass", "accent", "paint"]
+		# (tangents only for the HD shader's normal map)
+		mi.mesh = TexGen.merge(b[3], not lite and tk not in ["glow", "glass", "accent"])
+		if lite:
+			mi.material_override = TexGen.mat_lite(tk)
+		else:
+			mi.material_override = _special_mat(tk)
+		if str(b[1]) == "glow" or b[1] == "glass":
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.layers = b[2]
 		if _detail_vis > 0.0 and not str(key).ends_with("|-999,-999"):

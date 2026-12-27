@@ -415,7 +415,9 @@ static func stamp(buf: Buf, src: Buf, tf: Transform3D, tint: Color) -> void:
 	buf.u.append_array(src.u)
 
 
-static func build(buf: Buf) -> ArrayMesh:
+## (tangents only when the material has a normal map: the leaf shader
+## doesn't, and generating them was half the forest's build time)
+static func build(buf: Buf, tangents := true) -> ArrayMesh:
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
 	a[Mesh.ARRAY_VERTEX] = buf.v
@@ -424,4 +426,4 @@ static func build(buf: Buf) -> ArrayMesh:
 	a[Mesh.ARRAY_TEX_UV] = buf.u
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-	return TexGen.with_tangents(m)
+	return TexGen.with_tangents(m) if tangents else m

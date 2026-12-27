@@ -45,12 +45,17 @@ static func get_model(kind: String) -> Array:
 	var by_mat := {}   # material -> SurfaceTool
 	var mats := {}
 	_collect(root, Transform3D(), by_mat, mats, kind)
-	var out := ArrayMesh.new()
+	# merged per material, then simplified copies for distance (LODs): the
+	# importer's LODs don't survive the merge, and these models are ~5k
+	# triangles each, far more than a prop across the room needs
+	var im := ImporterMesh.new()
 	for mk in by_mat:
 		var st: SurfaceTool = by_mat[mk]
 		st.generate_tangents()
-		st.commit(out)
-		out.surface_set_material(out.get_surface_count() - 1, _convert(mats[mk]))
+		var arr := st.commit_to_arrays()
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, _convert(mats[mk]))
+	im.generate_lods(25.0, 60.0, [])
+	var out: ArrayMesh = im.get_mesh()
 	root.free()
 	var res := [out, out.get_aabb()]
 	_cache[kind] = res
