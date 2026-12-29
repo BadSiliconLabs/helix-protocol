@@ -41,6 +41,8 @@ func _layout() -> void:
 		"fire": [Vector2(s.x - 160 * k, s.y - 170 * k), 80.0 * k, "FIRE"],
 		"fire_l": [Vector2(120 * k, s.y - 360 * k), 62.0 * k, "FIRE"],
 		"jump": [Vector2(s.x - 310 * k, s.y - 85 * k), 50.0 * k, "JUMP"],
+		"crouch": [Vector2(s.x - 430 * k, s.y - 70 * k), 42.0 * k, "CROUCH"],
+		"kick": [Vector2(265 * k, s.y - 345 * k), 42.0 * k, "KICK"],
 		"nade": [Vector2(s.x - 335 * k, s.y - 232 * k), 42.0 * k, "NADE %d" % shown_nades],
 		"reload": [Vector2(s.x - 85 * k, s.y - 340 * k), 44.0 * k, _reload_label(pl)],
 		"switch": [Vector2(s.x - 210 * k, s.y - 345 * k), 44.0 * k, "SWAP"],
@@ -131,6 +133,12 @@ func _down(i: int, p: Vector2) -> void:
 				"jump":
 					if pl:
 						pl.want_jump = true
+				"crouch":
+					if pl:
+						pl.touch_crouch = true
+				"kick":
+					if pl:
+						pl.want_kick = true
 				"reload":
 					if pl:
 						pl.want_reload = true
@@ -209,6 +217,8 @@ func _up(i: int) -> void:
 		if pl:
 			pl.touch_fire = not fire_ids.is_empty()
 	look_ids.erase(i)
+	if btn_ids.get(i, "") == "crouch" and pl:
+		pl.touch_crouch = false
 	btn_ids.erase(i)
 
 
@@ -222,6 +232,7 @@ func release_all() -> void:
 	if pl:
 		pl.touch_move = Vector2.ZERO
 		pl.touch_fire = false
+		pl.touch_crouch = false
 	queue_redraw()
 
 

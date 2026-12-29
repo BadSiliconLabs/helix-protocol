@@ -46,6 +46,8 @@ var saw_spin := 0.0
 ## fastest a dropped (not launched) object keeps moving
 const DROP_MAX_SPEED := 9.0
 var pump_t := 0.0
+## how far the camera is into its slide lean
+var slid_k := 0.0
 var flash: MeshInstance3D
 var flashlight: SpotLight3D
 var muzzle_light: OmniLight3D
@@ -102,6 +104,27 @@ var air := 15.0
 const AIR_MAX := 15.0
 var drown_t := 0.0
 var in_water := false
+# sliding (crouch while sprinting) and kicking
+const SLIDE_SPEED := 10.5
+const SLIDE_T := 0.85
+const SLIDE_CD := 0.45
+const KICK_CD := 0.7
+const KICK_REACH := 2.3
+var slide_t := 0.0
+var slide_cd := 0.0
+var slide_dir := Vector3.ZERO
+var slide_hits: Array = []
+var crouch_was := false
+var want_kick := false
+var kick_cd := 0.0
+var kick_t := 0.0
+var boot: Node3D
+# jump forgiveness: a press just before landing, or just after a ledge, counts
+const JUMP_BUFFER := 0.12
+const COYOTE := 0.1
+var jump_buf := 0.0
+var coyote_t := 0.0
+var climb_t := 0.0
 const EYE_STAND := 1.62
 const EYE_CROUCH := 0.95
 var body_shape: CollisionShape3D
@@ -404,7 +427,23 @@ func _vmesh(parent: Node3D, mesh: ArrayMesh) -> void:
 			glow_mats.append([mats[i], Color.WHITE])
 
 
+## The kicking leg, sole first.
+func _build_boot() -> void:
+	boot = Node3D.new()
+	vm.add_child(boot)
+	var leather := Color(0.3, 0.24, 0.18)
+	# shin and knee running back towards you, the boot's upper, sole and toe
+	_vr(boot, "cap", Vector3(0.12, 0.46, 0.12), Vector3(0, -0.12, 0.2), SLEEVE, Vector3(1.05, 0, 0), false, "fabric")
+	_vr(boot, "cyl", Vector3(0.118, 0.15, 0.118), Vector3(0, -0.03, 0.05), leather, Vector3(1.05, 0, 0), false, "fabric")
+	_vr(boot, "cap", Vector3(0.112, 0.27, 0.1), Vector3(0, 0.05, -0.015), leather, Vector3(-0.3, 0, 0), false, "fabric")
+	_vr(boot, "cap", Vector3(0.122, 0.285, 0.05), Vector3(0, 0.05, -0.06), Color(0.16, 0.15, 0.14), Vector3(-0.3, 0, 0), false, "fabric")
+	for k in 3:
+		_vp(boot, Vector3(0.07, 0.012, 0.012), Vector3(0, 0.03 + k * 0.035, 0.035 - k * 0.011), Color(0.55, 0.5, 0.42), Vector3(-0.3, 0, 0), false, "fabric")
+	boot.visible = false
+
+
 func _build_vm() -> void:
+	_build_boot()
 	# Guns are modelled meshes (GunModels); hands are still built here.
 	var g: Node3D
 	if PolyModels.has("pistol"):
@@ -601,21 +640,35 @@ func _physics_process(dt: float) -> void:
 	var jump_v := 7.6 if has_mut("high_jump") else 5.2
 	var wish_dir := wish.normalized() if wish.length() > 0.01 else Vector3.ZERO
 	var hv := Vector3(velocity.x, 0, velocity.z)
-	var jump := want_jump or Input.is_action_just_pressed("jump")
+	var pressed := want_jump or Input.is_action_just_pressed("jump")
 	want_jump = false
+	var rdt := dt * tc
+	jump_buf = JUMP_BUFFER if pressed else maxf(0.0, jump_buf - rdt)
+	# (a tap on the touch JUMP button still reaches for the ledge)
+	climb_t = 0.7 if pressed else maxf(0.0, climb_t - rdt)
+	coyote_t = COYOTE if is_on_floor() else maxf(0.0, coyote_t - rdt)
+	var jump := jump_buf > 0.0 and coyote_t > 0.0
+	if jump:
+		jump_buf = 0.0
+		coyote_t = 0.0
+		pressed = false
 	if is_on_floor():
 		if was_air:
 			was_air = false
 			_land(-air_vy)
 			air_vy = 0.0
-		var sp := hv.length()
-		if sp > 0.0:
-			var drop := maxf(sp, 2.0) * 7.0 * dt
-			hv *= maxf(sp - drop, 0.0) / sp
-		hv = _accel(hv, wish_dir, wish_speed, 11.0, dt)
+		if slide_t > 0.0:
+			hv = _slide_tick(wish_dir, tc, rdt)
+		else:
+			var sp := hv.length()
+			if sp > 0.0:
+				var drop := maxf(sp, 2.0) * 7.0 * dt
+				hv *= maxf(sp - drop, 0.0) / sp
+			hv = _accel(hv, wish_dir, wish_speed, 11.0, dt)
 		air_jumps = 1 if has_mut("double_jump") else 0
 		if jump:
 			velocity.y = jump_v
+			slide_t = 0.0   # (a jump out of a slide keeps its speed)
 			G.sfx.play("step", null, -4.0, 0.2)
 		var spd := hv.length()
 		if spd > 1.0 and not crouching:
@@ -629,9 +682,16 @@ func _physics_process(dt: float) -> void:
 					G.sfx.play("step", null, -9.0, 0.15)
 	else:
 		was_air = true
+		slide_t = 0.0
 		air_vy = minf(air_vy, velocity.y)
 		hv = _accel(hv, wish_dir, minf(wish_speed, 1.4 * tc), 30.0, dt)
-		if jump and air_jumps > 0:
+		if jump:
+			# just walked off the edge: the jump still counts
+			velocity.y = jump_v
+			air_vy = 0.0
+			G.sfx.play("step", null, -4.0, 0.2)
+		elif pressed and air_jumps > 0:
+			jump_buf = 0.0
 			air_jumps -= 1
 			velocity.y = jump_v * 0.9
 			G.sfx.play("tether_grab", null, -10.0, 0.1)
@@ -645,8 +705,211 @@ func _physics_process(dt: float) -> void:
 		var o := c.get_collider()
 		if o is RigidBody3D:
 			(o as RigidBody3D).apply_central_impulse(-c.get_normal() * 1.6)
-
+	# in the air, pushing at a ledge with JUMP: pull yourself up
+	if not is_on_floor() and inp.y < -0.3 and velocity.y < 3.5 \
+			and (climb_t > 0.0 or Input.is_action_pressed("jump")):
+		_try_climb()
 	_after_move(dt, true)
+
+
+# --------------------------------------------------------- slide + kick ----
+
+func _start_slide() -> void:
+	var tc := 1.0 / Engine.time_scale
+	var hv := Vector3(velocity.x, 0, velocity.z)
+	slide_t = SLIDE_T
+	slide_dir = hv.normalized()
+	slide_hits = []
+	hv = slide_dir * maxf(hv.length(), SLIDE_SPEED * tc)
+	velocity.x = hv.x
+	velocity.z = hv.z
+	sprinting = false
+	G.sfx.play("whoosh", null, -8.0, 0.1)
+	G.vibrate(20)
+	G.main.noise(global_position, 6.0 if has_mut("pheromone") else 10.0)
+
+
+## One step of a slide: loses speed steadily, steers a little, and bowls over
+## whoever is in the way. Returns the horizontal velocity.
+func _slide_tick(wish_dir: Vector3, tc: float, rdt: float) -> Vector3:
+	slide_t -= rdt
+	var hv := Vector3(velocity.x, 0, velocity.z)
+	var sp := hv.length() / tc
+	if sp > 0.1:
+		slide_dir = hv.normalized()
+	if wish_dir != Vector3.ZERO and wish_dir.dot(slide_dir) > -0.2:
+		slide_dir = slide_dir.lerp(wish_dir, minf(1.0, rdt * 1.6)).normalized()
+	sp = maxf(0.0, sp - 5.0 * rdt)
+	if randf() < 0.5:
+		G.fx.spawn("dust", global_position + Vector3(randf_range(-0.2, 0.2), 0.06, randf_range(-0.2, 0.2)), -slide_dir * 0.6 + Vector3(0, 0.3, 0), 0.5, 0.16, 0.0, 1.6)
+	for e in G.enemies:
+		if not is_instance_valid(e) or not e.alive or slide_hits.has(e):
+			continue
+		var to: Vector3 = e.global_position - global_position
+		if absf(to.y) > 1.2:
+			continue
+		to.y = 0.0
+		if to.length() < 1.35 and to.normalized().dot(slide_dir) > 0.25:
+			slide_hits.append(e)
+			e.shove(slide_dir, 6.5, 14.0)
+			shake = minf(1.0, shake + 0.2)
+			G.sfx.play("thud_flesh", e.global_position + Vector3(0, 0.5, 0), 0.0, 0.1)
+			if G.hud:
+				G.hud.hitmarker(not e.alive, false)
+	if sp < 3.5 or slide_t <= 0.0:
+		slide_t = 0.0
+	if slide_t <= 0.0:
+		slide_cd = SLIDE_CD
+	return slide_dir * sp * tc
+
+
+func _kick_tick(dt: float) -> void:
+	var rdt := dt / Engine.time_scale
+	kick_cd = maxf(0.0, kick_cd - rdt)
+	kick_t = maxf(0.0, kick_t - rdt)
+	slide_cd = maxf(0.0, slide_cd - rdt)
+	if Input.is_action_just_pressed("kick"):
+		want_kick = true
+	if not want_kick:
+		return
+	want_kick = false
+	if kick_cd > 0.0 or swimming or G.ghost:
+		return
+	_kick()
+
+
+## A boot: little damage, a lot of shove. Off ledges, into walls, into each
+## other; it knocks a riot shield aside, and sends props flying.
+func _kick() -> void:
+	kick_cd = KICK_CD
+	kick_t = 0.32
+	var o := cam.global_position
+	var fwd := -cam.global_transform.basis.z
+	var flat := Vector3(fwd.x, 0, fwd.z).normalized()
+	G.sfx.play("swipe", null, -3.0, 0.1)
+	punch -= 0.02
+	var space := get_world_3d().direct_space_state
+	var best: Enemy = null
+	var bd := KICK_REACH
+	for e in G.enemies:
+		if not is_instance_valid(e) or not e.alive:
+			continue
+		var to: Vector3 = e.global_position - global_position
+		if absf(to.y) > 1.5:
+			continue
+		to.y = 0.0
+		var d := to.length()
+		if d > bd or (d > 0.6 and to.normalized().dot(flat) < 0.7):
+			continue
+		var q := PhysicsRayQueryParameters3D.create(o, e.global_position + Vector3(0, 1.0, 0), G.L_WORLD)
+		if not space.intersect_ray(q).is_empty():
+			continue
+		best = e
+		bd = d
+	if best:
+		# running into it, or from the air, kicks harder
+		var run := clampf(Vector2(velocity.x, velocity.z).length() / 7.0 * Engine.time_scale, 0.0, 1.0)
+		best.shove(flat, 8.0 + 2.5 * run + (1.0 if not is_on_floor() else 0.0), 18.0)
+		_kick_landed(best.global_position + Vector3(0, 1.0, 0), "thud_flesh")
+		if G.hud:
+			G.hud.hitmarker(not best.alive, false)
+		return
+	var bp: RigidBody3D = null
+	bd = KICK_REACH
+	for n in get_tree().get_nodes_in_group("physics"):
+		var rb := n as RigidBody3D
+		if rb == null or rb == held_body or orbit.has(rb) or rb.freeze:
+			continue
+		var to := rb.global_position - global_position
+		if to.y < -0.6 or to.y > 1.8:
+			continue
+		to.y = 0.0
+		if to.length() < bd and (to.length() < 0.5 or to.normalized().dot(flat) > 0.75):
+			var q := PhysicsRayQueryParameters3D.create(o, rb.global_position, G.L_WORLD)
+			if space.intersect_ray(q).is_empty():
+				bp = rb
+				bd = to.length()
+	if bp:
+		bp.sleeping = false
+		bp.apply_central_impulse((flat + Vector3(0, 0.25, 0)).normalized() * minf(bp.mass, 60.0) * 11.0)
+		if bp is Prop:
+			(bp as Prop).trail_t = 0.5
+		_kick_landed(bp.global_position, "thud_wood")
+		return
+	var r := space.intersect_ray(PhysicsRayQueryParameters3D.create(o, o + fwd * 1.7, G.L_WORLD))
+	if not r.is_empty():
+		G.fx.impact(r.position, r.normal, G.level.surface_mat(r.position, r.normal))
+		_kick_landed(r.position, "thud_concrete")
+
+
+func _kick_landed(at: Vector3, snd: String) -> void:
+	G.sfx.play(snd, at, 0.0, 0.1)
+	shake = minf(1.0, shake + 0.25)
+	G.vibrate(35)
+	G.main.noise(global_position, 8.0)
+
+
+# --------------------------------------------------------------- ledges ----
+
+## How far above your feet a ledge can be and still be reached: with the jump
+## that's about 2.3 m, so crates, rails and low walls, but not containers.
+const CLIMB_REACH := 1.45
+
+func _try_climb() -> void:
+	var fwd := -global_transform.basis.z
+	var space := get_world_3d().direct_space_state
+	var feet := global_position
+	var mask := G.L_WORLD | G.L_PROP
+	var ex: Array[RID] = [get_rid()]
+	if held_body and is_instance_valid(held_body):
+		ex.append(held_body.get_rid())
+	for b in orbit:
+		if is_instance_valid(b):
+			ex.append((b as RigidBody3D).get_rid())
+	var ray := func(a: Vector3, b: Vector3) -> Dictionary:
+		return space.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, mask, ex))
+	# something to climb, right in front
+	var face := {}
+	for hh in [0.35, 0.8, 1.25]:
+		face = ray.call(feet + Vector3(0, hh, 0), feet + Vector3(0, hh, 0) + fwd * 0.8)
+		if not face.is_empty():
+			break
+	if face.is_empty() or absf((face.normal as Vector3).y) > 0.4:
+		return
+	var hit: Vector3 = face.position
+	var over := Vector3(hit.x, feet.y + CLIMB_REACH + 0.25, hit.z) + fwd * 0.35
+	# clear above you, and clear from there across the edge (else that's a
+	# wall, and the "ledge" is a floor on its far side)
+	var up := Vector3(feet.x, over.y, feet.z)
+	if not (ray.call(feet + Vector3(0, 0.5, 0), up) as Dictionary).is_empty():
+		return
+	if not (ray.call(up, over) as Dictionary).is_empty():
+		return
+	var down: Dictionary = ray.call(over, over - Vector3(0, CLIMB_REACH, 0))
+	if down.is_empty() or (down.normal as Vector3).y < 0.7:
+		return
+	var top: Vector3 = down.position
+	if top.y - feet.y < 0.35:
+		return
+	# room to stand up there
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.3
+	cap.height = STAND_H - 0.05
+	var sq := PhysicsShapeQueryParameters3D.new()
+	sq.shape = cap
+	sq.transform = Transform3D(Basis(), top + Vector3(0, STAND_H * 0.5 + 0.06, 0))
+	sq.collision_mask = mask
+	sq.exclude = ex
+	if not space.intersect_shape(sq, 1).is_empty():
+		return
+	mantle_len = 0.3 + 0.12 * (top.y - feet.y)
+	mantle = [feet, Vector3(feet.x, top.y + 0.1, feet.z), top + Vector3(0, 0.05, 0), mantle_len]
+	mantle_exit = fwd * 3.0
+	climb_t = 0.0
+	was_air = false
+	air_vy = 0.0
+	G.sfx.play("step", null, -2.0, 0.1)
+	G.sfx.play("swipe", null, -14.0, 0.1)
 
 
 ## Water bookkeeping: depth, splashes on the way in, air while under.
@@ -718,6 +981,8 @@ var swim_snd := 0.0
 ## climbing out of the water onto a ledge: [from, over-the-edge point, to, time left]
 var mantle: Array = []
 const MANTLE_T := 0.55
+var mantle_len := MANTLE_T
+var mantle_exit := Vector3.ZERO
 
 
 ## Is there a ledge in front, low enough above the water to pull up onto?
@@ -752,6 +1017,8 @@ func _try_mantle(wt: Water) -> void:
 	if not space.intersect_ray(q3).is_empty():
 		return
 	var lift := Vector3(global_position.x, top.y + 0.15, global_position.z)
+	mantle_len = MANTLE_T
+	mantle_exit = Vector3.ZERO
 	mantle = [global_position, lift, top + fwd * 0.25 + Vector3(0, 0.05, 0), MANTLE_T]
 	G.sfx.play("splash", global_position + Vector3(0, 1.0, 0), -8.0, 0.1)
 	G.fx.splash(Vector3(global_position.x, wt.y, global_position.z), 0.6)
@@ -760,7 +1027,7 @@ func _try_mantle(wt: Water) -> void:
 ## The climb itself: up the face, then over onto the top.
 func _mantle_tick(dt: float) -> void:
 	mantle[3] = float(mantle[3]) - dt
-	var k := 1.0 - clampf(float(mantle[3]) / MANTLE_T, 0.0, 1.0)
+	var k := 1.0 - clampf(float(mantle[3]) / mantle_len, 0.0, 1.0)
 	var a: Vector3 = mantle[0]
 	var b: Vector3 = mantle[1]
 	var c: Vector3 = mantle[2]
@@ -770,6 +1037,7 @@ func _mantle_tick(dt: float) -> void:
 	land_k = maxf(land_k, 0.3 * sin(k * PI))
 	if float(mantle[3]) <= 0.0:
 		global_position = c
+		velocity = mantle_exit
 		mantle = []
 		swimming = false
 
@@ -803,6 +1071,7 @@ func _after_move(dt: float, can_finish: bool) -> void:
 	_update_assist(dt)
 	_context()
 	_abilities(dt)
+	_kick_tick(dt)
 	_weapons(dt)
 	_update_held(dt)
 
@@ -1610,17 +1879,18 @@ func _process(dt: float) -> void:
 	# lean into strafes a touch
 	var side_v := global_transform.basis.x.dot(velocity) if is_on_floor() else 0.0
 	lean = lerpf(lean, clampf(-side_v * 0.004, -0.02, 0.02), minf(1.0, dt * 6.0))
-	cam.rotation.z = (sin(tt * 23.0) * 0.6 + sin(tt * 37.0) * 0.4) * tr * 0.035 + lean
+	slid_k = move_toward(slid_k, 1.0 if slide_t > 0.0 else 0.0, dt * 6.0)
+	cam.rotation.z = (sin(tt * 23.0) * 0.6 + sin(tt * 37.0) * 0.4) * tr * 0.035 + lean - slid_k * 0.05
 	var spd := Vector2(velocity.x, velocity.z).length()
 	fov_kick = move_toward(fov_kick, 0.0, dt * 30.0)
-	var fov_target := float(G.settings.fov) + (7.0 if sprinting and spd > 5.0 else 0.0) + fov_kick - 4.0 * charge
+	var fov_target := float(G.settings.fov) + (7.0 if sprinting and spd > 5.0 else 0.0) + 9.0 * slid_k + fov_kick - 4.0 * charge
 	# the rifle's scope: zoom right in (the HUD draws the scope)
 	scope_k = move_toward(scope_k, 1.0 if scoped else 0.0, dt * 6.0)
 	fov_target = lerpf(fov_target, SCOPE_FOV, scope_k)
 	cam.fov = lerpf(cam.fov, fov_target, minf(1.0, dt * (14.0 if scoped else 6.0)))
 	if cur == "rifle" and vm_guns.has("rifle"):
 		(vm_guns["rifle"] as Node3D).visible = scope_k < 0.6
-	if is_on_floor():
+	if is_on_floor() and slide_t <= 0.0:
 		bob_t += dt * spd * 1.7
 	var bob := clampf(spd / 6.0, 0.0, 1.0)
 	sway = sway.lerp(Vector2.ZERO, minf(1.0, dt * 8.0))
@@ -1641,8 +1911,15 @@ func _process(dt: float) -> void:
 		var r := sin(k * PI)
 		rx -= r * 0.6
 		pos.y -= r * 0.12
+	# the boot: out fast, back slower; the gun swings aside to make room
+	var bk := sin(clampf(kick_t / 0.32, 0.0, 1.0) * PI)
+	boot.visible = kick_t > 0.0
+	if boot.visible:
+		boot.position = Vector3(-0.15, -0.42 + 0.37 * bk, 0.12 - 0.5 * bk)
+		boot.rotation.x = -0.5 + 0.75 * bk
+	pos += Vector3(0.05, -0.05, 0.03) * bk + Vector3(0.01, 0.015, 0.0) * slid_k
 	vm.position = pos
-	vm.rotation = Vector3(rx, se * 0.45, se * 0.18 - lean * 2.0)
+	vm.rotation = Vector3(rx, se * 0.45, se * 0.18 - lean * 2.0 + slid_k * 0.16)
 	# pistol slide snaps back and returns; shotgun pump racks after each shot
 	slide_k = move_toward(slide_k, 0.0, dt * 9.0)
 	if vm_parts.has("slide"):
@@ -2287,6 +2564,20 @@ func capture_state() -> Dictionary:
 		"mutations": mutations.duplicate()}
 
 
+## What you take into the next level: guns, gear, genes and mutations. The
+## job tools (cutter, detonator) and whatever the tether holds stay behind.
+func carry_state() -> Dictionary:
+	var s := capture_state()
+	s.orbit = []
+	s.cur = "tether"
+	for k in TOOLS:
+		s.weapons[k].owned = false
+	if not GUNS.has(s.secondary):
+		s.secondary = "pistol"
+		s.weapons["pistol"] = {"owned": true, "mag": 15, "reserve": 45}
+	return s
+
+
 func restore_state(s: Dictionary) -> void:
 	weapons = (s.weapons as Dictionary).duplicate(true)
 	secondary = str(s.get("secondary", "pistol"))
@@ -2483,6 +2774,15 @@ func toggle_flashlight() -> void:
 ## Hold crouch to duck; you only stand back up when there's headroom.
 func _update_crouch(dt: float) -> void:
 	var want := Input.is_action_pressed("crouch") or touch_crouch
+	# crouch while running: slide
+	if want and not crouch_was and sprinting and is_on_floor() and slide_cd <= 0.0 \
+			and Vector2(velocity.x, velocity.z).length() * Engine.time_scale > 5.0:
+		_start_slide()
+	crouch_was = want
+	if slide_t > 0.0 and slide_t > SLIDE_T - 0.4:
+		want = true   # (a tap still gives a short slide)
+	elif not want:
+		slide_t = 0.0
 	if want and not crouching:
 		crouching = true
 		_set_height(CROUCH_H)

@@ -477,6 +477,9 @@ another one is mostly drawing a new map.
 | WASD, mouse | Move, look (click the window to capture the mouse) |
 | Left click | Fire |
 | Space / Shift / Ctrl | Jump / sprint / crouch (hold) |
+| Ctrl while sprinting | Slide (bowls enemies over; jump out of it to keep the speed) |
+| Hold Space at a ledge | Climb onto it (up to about 2.3 m) |
+| H or middle click | Kick (shoves enemies off ledges and into walls, opens a riot shield, launches props) |
 | R | Reload |
 | Mouse wheel | Cycle the tether's orbit (or weapons when there's nothing to cycle) |
 | Q / 1 / 2 | Switch weapon / Kinetic Tether / your gun |

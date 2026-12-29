@@ -13,6 +13,16 @@ extends RefCounted
 const ORDER := ["sector7", "reactor", "yard7", "ch1", "ch2", "ch3", "ch4", "ch5", "ch6", "ch7", "island", "killhouse", "sandbox", "arena"]
 
 
+## The levels that follow on from each other (loadout carried along).
+const CAMPAIGN := ["sector7", "reactor", "yard7", "ch1", "ch2", "ch3", "ch4", "ch5", "ch6", "ch7"]
+
+
+## The campaign level after this one ("" = none).
+static func next_of(id: String) -> String:
+	var i := CAMPAIGN.find(id)
+	return CAMPAIGN[i + 1] if i >= 0 and i + 1 < CAMPAIGN.size() else ""
+
+
 ## A level's definition (the island is generated, the rest are written out).
 static func get_def(id: String) -> Dictionary:
 	if id == "island":

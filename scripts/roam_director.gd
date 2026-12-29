@@ -124,10 +124,18 @@ func supply_drop() -> bool:
 		away.y = 0.0
 		away = away.normalized()
 		for mix in [["warden", "warden", "shield"], ["husk", "crawler", "crawler"]]:
-			var side := Vector3(-away.z, 0, away.x) * (randf_range(-14.0, 14.0))
-			var from := at + away * randf_range(22.0, 30.0) + side
-			var fc := lv.world_to_cell(from)
-			if not lv.walkable(fc) or lv.deep_water(fc):
+			# (the far side may be sea or a wall: fan out until there's ground to
+			# come from, but never from where you're standing)
+			var fc := Vector2i(-1, -1)
+			for ft in 40:
+				var spread := minf(PI * 0.75, 0.3 + ft * 0.06)
+				var from := at + away.rotated(Vector3.UP, randf_range(-spread, spread)) * randf_range(20.0, 30.0)
+				var c2 := lv.world_to_cell(from)
+				if lv.walkable(c2) and not lv.deep_water(c2) and not lv.ground_blocked.has(c2) and from.distance_to(pp) > 25.0 \
+						and lv.find_path(lv.cell_center(c2.x, c2.y), at).size() > 1:
+					fc = c2
+					break
+			if fc.x < 0:
 				continue
 			var fp := lv.cell_center(fc.x, fc.y)
 			for k in mix:

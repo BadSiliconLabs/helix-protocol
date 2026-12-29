@@ -87,6 +87,7 @@ func _setup_input() -> void:
 	_add_action("ghost", [KEY_F2])
 	_add_action("fire", [], MOUSE_BUTTON_LEFT)
 	_add_action("crouch", [KEY_CTRL])
+	_add_action("kick", [KEY_H], MOUSE_BUTTON_MIDDLE)
 	_add_action("next_weapon", [KEY_Q])
 	# the wheel cycles the tether's orbit (or weapons when there's nothing to cycle)
 	_add_action("wheel_up", [], MOUSE_BUTTON_WHEEL_UP)
@@ -414,6 +415,16 @@ func spawn_pickup(kind: String, pos: Vector3) -> Pickup:
 	return pk
 
 
+## Something falls out of `pos` (a kill, a broken crate): it lands on the
+## floor under it, whatever height that is.
+func drop_pickup(kind: String, pos: Vector3) -> Pickup:
+	if world == null:
+		return null
+	var q := PhysicsRayQueryParameters3D.create(pos + Vector3(0, 0.8, 0), pos - Vector3(0, 25.0, 0), G.L_WORLD)
+	var r := world.get_world_3d().direct_space_state.intersect_ray(q)
+	return spawn_pickup(kind, r.position if not r.is_empty() else pos)
+
+
 ## Reflex Overclock: slow the world (sound too) for `secs` of real time.
 var slow_real_t := 0.0
 
@@ -487,7 +498,7 @@ func noise(pos: Vector3, radius: float) -> void:
 		if is_instance_valid(e) and e.alive and e.global_position.distance_to(pos) < radius:
 			# they know roughly where it came from: worth a look
 			if e.threat == null:
-				e.disturbance = Vector3(pos.x, 0.0, pos.z)
+				e.disturbance = pos
 			if not e.alerted:
 				e.alert()
 
@@ -544,14 +555,52 @@ func explode(pos: Vector3, radius: float, dmg: float) -> void:
 
 # ----------------------------------------------------------- game flow ----
 
-func start_game(level_id := "") -> void:
+## The loadout this level was entered with ({}: the standard one). Restarting
+## the level starts from it again.
+var entry_state := {}
+var progress_path := "user://progress.cfg"
+
+
+## On to the next level of the campaign, with what you're carrying.
+func next_level() -> void:
+	var nx := Levels.next_of(current_level)
+	if nx != "":
+		start_game(nx, entry_next)
+
+
+## The campaign's saved position: [level id, loadout], or [] when there's none.
+func load_progress() -> Array:
+	var cf := ConfigFile.new()
+	if cf.load(progress_path) != OK:
+		return []
+	var id := str(cf.get_value("p", "level", ""))
+	var st = cf.get_value("p", "state", {})
+	if not Levels.CAMPAIGN.has(id) or not st is Dictionary or not (st as Dictionary).has("weapons"):
+		return []
+	return [id, st]
+
+
+var entry_next := {}
+
+
+func _save_progress(id: String, st: Dictionary) -> void:
+	var cf := ConfigFile.new()
+	cf.set_value("p", "level", id)
+	cf.set_value("p", "state", st)
+	cf.save(progress_path)
+
+
+func start_game(level_id := "", carry := {}) -> void:
 	set_underwater(false)
 	if level_id != "":
 		current_level = level_id
+		entry_state = carry
 	G.god = false
 	G.inf_ammo = false
 	G.ai_off = false
 	_load_world(true, current_level)
+	if not entry_state.is_empty():
+		G.player.restore_state(entry_state)
 	state = "play"
 	play_time = 0.0
 	deaths = 0
@@ -567,6 +616,11 @@ func start_game(level_id := "") -> void:
 	get_tree().create_timer(6.5, false).timeout.connect(func():
 		if hud and state == "play":
 			hud.message(objective))
+	var tip := str(level_def.get("tip_touch" if G.touch_mode else "tip", ""))
+	if tip != "":
+		get_tree().create_timer(12.0, false).timeout.connect(func():
+			if hud and state == "play":
+				hud.message(tip))
 
 
 func to_menu() -> void:
@@ -577,6 +631,11 @@ func to_menu() -> void:
 
 func _show_menu() -> void:
 	state = "menu"
+	if continue_btn:
+		var pg := load_progress()
+		continue_btn.visible = not pg.is_empty()
+		if not pg.is_empty():
+			continue_btn.text = "CONTINUE:  " + str(Levels.get_def(pg[0]).title)
 	if level_box:
 		level_box.visible = false
 		menu_box.visible = true
@@ -664,6 +723,10 @@ func level_complete() -> void:
 	if G.alive_player():
 		G.player.frozen = true
 		G.player.touch_fire = false
+	var nx := Levels.next_of(current_level)
+	if nx != "" and G.alive_player():
+		entry_next = G.player.carry_state()
+		_save_progress(nx, entry_next)
 	hud.show_complete(G.kills, total_enemies, play_time, deaths, G.player.mutation_count() if G.player else 0)
 
 
@@ -904,6 +967,9 @@ func _button(box: VBoxContainer, text: String, cb: Callable, accent := Ui.TEAL) 
 	return b
 
 
+var continue_btn: Button
+
+
 func _build_menu() -> void:
 	menu_layer = CanvasLayer.new()
 	menu_layer.layer = 10
@@ -920,12 +986,16 @@ func _build_menu() -> void:
 	logo.name = "logo"
 	logo.size = Vector2(270, 90)
 	menu_layer.add_child(logo)
-	var ver := _menu_label("HELIX OS 3.28", Ui.XS, Color(Ui.MUTED, 0.6))
+	var ver := _menu_label("HELIX OS 3.29", Ui.XS, Color(Ui.MUTED, 0.6))
 	ver.name = "ver"
 	menu_layer.add_child(ver)
 	menu_box = VBoxContainer.new()
 	menu_box.add_theme_constant_override("separation", 8)
 	menu_layer.add_child(menu_box)
+	continue_btn = _button(menu_box, "CONTINUE", func():
+		var pg := load_progress()
+		if not pg.is_empty():
+			start_game(pg[0], pg[1]))
 	_button(menu_box, "PLAY", _show_levels)
 	_button(menu_box, "OPTIONS", func(): _open_options("menu"))
 	if not OS.has_feature("ios") and not OS.has_feature("web"):

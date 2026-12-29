@@ -715,7 +715,7 @@ func _paint_abilities(c: CanvasItem, p: Player, wr: Rect2) -> void:
 
 
 func _paint_boot(c: CanvasItem, vs: Vector2, p: Player) -> void:
-	var lines := ["HELIX OS 3.28", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
+	var lines := ["HELIX OS 3.29", "> CORTEX LINK ........ OK", "> VITALS ............ OK",
 		"> GENOME ............ " + ("UNMODIFIED" if p.mutations.is_empty() else "%d EDITS" % p.mutation_count()),
 		"> OVERLAY ONLINE"]
 	var a := clampf(3.0 - boot_t, 0.0, 1.0)
@@ -857,11 +857,15 @@ func show_death() -> void:
 func show_complete(kills: int, total: int, secs: float, deaths: int, muts := 0) -> void:
 	var mins := int(secs) / 60
 	var s := int(secs) % 60
-	var body := "HOSTILES NEUTRALISED  %d / %d\nTIME  %d:%02d\nDEATHS  %d\nMUTATIONS  %d\n\nEVAC LIFT ENGAGED. TO BE CONTINUED..." % [kills, total, mins, s, deaths, muts]
-	_screen("SECTOR CLEARED", body, Color(0.0, 0.08, 0.08, 0.75), Ui.TEAL, [
-		["PLAY AGAIN", func(): G.main.start_game()],
-		["MAIN MENU", func(): G.main.to_menu()],
-	])
+	var nx := Levels.next_of(G.main.current_level)
+	var body := "HOSTILES NEUTRALISED  %d / %d\nTIME  %d:%02d\nDEATHS  %d\nMUTATIONS  %d" % [kills, total, mins, s, deaths, muts]
+	var btns := []
+	if nx != "":
+		body += "\n\nNEXT  -  %s\nYOUR WEAPON, GEAR, GENES AND MUTATIONS COME WITH YOU" % str(Levels.get_def(nx).title)
+		btns.append(["NEXT LEVEL", func(): G.main.next_level()])
+	btns.append(["PLAY AGAIN", func(): G.main.start_game()])
+	btns.append(["MAIN MENU", func(): G.main.to_menu()])
+	_screen("SECTOR CLEARED", body, Color(0.0, 0.08, 0.08, 0.75), Ui.TEAL, btns)
 
 
 ## Full-screen page: returns [page root, content vbox].

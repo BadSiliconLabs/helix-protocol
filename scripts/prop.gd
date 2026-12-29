@@ -678,7 +678,7 @@ func _destroy() -> void:
 	G.sfx.play("break", p)
 	G.fx.debris(p, 14 if kind == "crate" else 6)
 	if kind == "crate" and randf() < 0.35:
-		G.main.spawn_pickup("ammo" if randf() < 0.6 else "health", Vector3(p.x, 0.0, p.z))
+		G.main.drop_pickup("ammo" if randf() < 0.6 else "health", p)
 	queue_free()
 
 

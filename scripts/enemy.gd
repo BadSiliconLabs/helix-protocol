@@ -134,6 +134,12 @@ var stagger_t := 0.0
 ## electrocuted (seconds left): rooted, convulsing, can't shoot
 var shock_t := 0.0
 var stagger_dir := Vector3.ZERO
+## how hard he's being pushed while he staggers (a kick pushes harder)
+const STAGGER_SP := 2.8
+var stagger_sp := STAGGER_SP
+## recently shoved: walls, other bodies and long drops hurt
+var shoved_t := 0.0
+var fall_vy := 0.0
 # dying: a short crumple before the ragdoll takes over
 var dying_t := 0.0
 ## vaulting over waist-high cover
@@ -1070,6 +1076,9 @@ func _physics_process(dt: float) -> void:
 		velocity = Vector3(0, velocity.y - 15.0 * dt, 0)
 		move_and_slide()
 		return
+	_fall_tick(dt)
+	if not alive or state != "normal":
+		return
 	if shock_t > 0.0:
 		_shocked(dt)
 		return
@@ -1719,9 +1728,9 @@ func _finish_death(dir: Vector3, dmg: float, was_pinned: bool, flying: bool, fly
 	# gene samples: husks are already half-mutated and carry more
 	for i in (2 if kind == "husk" else 1):
 		var gp := global_position + Vector3(randf_range(-0.7, 0.7), 0, randf_range(-0.7, 0.7))
-		G.main.spawn_pickup("gene", Vector3(gp.x, 0.0, gp.z))
+		G.main.drop_pickup("gene", gp)
 	if kind == "warden" and randf() < 0.6:
-		G.main.spawn_pickup("ammo", Vector3(global_position.x, 0.0, global_position.z) - away.normalized() * 0.6)
+		G.main.drop_pickup("ammo", global_position - away.normalized() * 0.6)
 
 
 # --------------------------------------------------------- wounded states ----
@@ -2391,10 +2400,16 @@ func _shocked(dt: float) -> void:
 func _stagger(dt: float) -> void:
 	stagger_t -= dt
 	var k := clampf(stagger_t / 0.45, 0.0, 1.0)
-	velocity.x = stagger_dir.x * 2.8 * k
-	velocity.z = stagger_dir.z * 2.8 * k
+	velocity.x = stagger_dir.x * stagger_sp * k
+	velocity.z = stagger_dir.z * stagger_sp * k
 	velocity.y = maxf(velocity.y - 15.0 * dt, -20.0)
 	move_and_slide()
+	if stagger_sp > STAGGER_SP:
+		_shove_hits(k)
+		if not alive or state != "normal":
+			return
+	if stagger_t <= 0.0:
+		stagger_sp = STAGGER_SP
 	var s1 := sin(time * 18.0)
 	model.rotation.x = lerpf(model.rotation.x, -0.32 * k, dt * 14.0)
 	model.rotation.z = s1 * 0.06 * k
@@ -2671,7 +2686,8 @@ func _crawl_pose() -> void:
 
 ## Shield troopers: does the shield stop a hit coming along `dir` at `pos`?
 func shield_blocks(pos: Vector3, dir: Vector3) -> bool:
-	if not has_shield or state != "normal" or not alive:
+	# (stumbling from a kick, his guard is open)
+	if not has_shield or state != "normal" or not alive or stagger_t > 0.0:
 		return false
 	var fwd := -model.global_transform.basis.z
 	var h := pos.y - global_position.y
@@ -3103,6 +3119,69 @@ func knock(dir: Vector3, sp: float) -> void:
 	velocity += Vector3(dir.x, 0.0, dir.z) * sp * 0.45 / bs + Vector3(0, 3.0, 0)
 	if kind == "warden" and variant != "shield" and randf() < 0.5 - 0.35 * float(trt("toughness")):
 		go_down()
+
+
+## Shoved by the player (a kick, a slide): a little damage and a long stumble.
+## Brutes, the Hunter and Oozes don't budge.
+func shove(dir: Vector3, sp: float, dmg: float) -> void:
+	if not alive:
+		return
+	var d := Vector3(dir.x, 0, dir.z).normalized()
+	take_damage(dmg, global_position + Vector3(0, 1.0 * bs, 0), d)
+	if not alive or state != "normal" or variant in ["brute", "hunter"] or self is Ooze:
+		return
+	stagger_t = 0.6
+	stagger_dir = d
+	stagger_sp = sp
+	shoved_t = 3.0
+	fall_vy = 0.0
+	burst = 0
+	wind = -1.0
+
+
+## Stumbling hard into something: a wall hurts, another body goes too.
+func _shove_hits(k: float) -> void:
+	var sp := stagger_sp * k
+	if sp < 3.0:
+		return
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		if stagger_dir.dot(-c.get_normal()) < 0.6:
+			continue
+		var o := c.get_collider()
+		if o is Enemy:
+			var other: Enemy = o
+			stagger_sp = STAGGER_SP
+			if other.shoved_t <= 0.0:
+				other.shove(stagger_dir, sp * 0.75, 10.0)
+			G.sfx.play("thud_flesh", c.get_position(), 0.0, 0.1)
+		elif o is RigidBody3D:
+			(o as RigidBody3D).apply_central_impulse(stagger_dir * minf((o as RigidBody3D).mass, 40.0) * 2.0)
+			continue
+		else:
+			stagger_sp = STAGGER_SP
+			G.sfx.play("thud_concrete", c.get_position(), 0.0, 0.1)
+			take_damage(6.0 + sp * 2.0, global_position + Vector3(0, 1.0, 0), stagger_dir)
+		return
+
+
+## After a shove, a long drop does what a long drop does.
+func _fall_tick(dt: float) -> void:
+	if shoved_t <= 0.0:
+		return
+	if not is_on_floor():
+		fall_vy = minf(fall_vy, velocity.y)
+		return
+	shoved_t -= dt
+	if fall_vy < -9.0:
+		var hurt := (-fall_vy - 7.0) * 16.0
+		fall_vy = 0.0
+		shoved_t = 0.0
+		G.sfx.play("thud_concrete", global_position, 2.0, 0.1)
+		G.fx.debris(global_position, 4)
+		take_damage(hurt, global_position + Vector3(0, 0.5, 0), Vector3.DOWN)
+	else:
+		fall_vy = 0.0
 
 
 ## Marksman: aim with the laser, then one heavy shot.
